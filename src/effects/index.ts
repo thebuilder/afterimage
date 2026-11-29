@@ -108,6 +108,8 @@ import { createCradle } from "./cradle/pipeline"
 import cradleScene from "./cradle/scene.wgsl"
 import { createMobile } from "./mobile/pipeline"
 import mobileScene from "./mobile/scene.wgsl"
+import { createLancet } from "./lancet/pipeline"
+import lancetScene from "./lancet/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2026,6 +2028,52 @@ const ENTRIES: readonly Entry[] = [
       ctl("light", "Light", 0.5, 1.5, 0.01, 1),
     ],
     create: (setup) => createMobile(setup, { scene: mobileScene }),
+  },
+  {
+    id: "lancet",
+    name: "Lancet",
+    published: "2026-11-29",
+    category: "Stained glass",
+    tagline: "Two stained glass windows in a dark stone nave, and the sun follows your hand.",
+    summary:
+      "Two tall pointed windows of old stained glass set deep in the wall of a dim stone nave, deep blue and ruby pieces in lead, a border of alternating panes, a roundel of ruby and gold petals in each, iron bars across them, and the painter's dark wash and trace lines on the glass. The sun is behind them: its light comes through as coloured beams in the dusty air and lays a long, soft picture of both windows on the worn flagstones, blurred by the width of the sun and the old glass, and the polished floor mirrors the windows faintly. Clouds pass over the sun, so the room brightens and dims. Move the pointer and you move the sun: across the screen swings it from side to side, up raises it, so the coloured picture slides, stretches and shortens across the floor and the beams swing with it. Haze sets how much dust hangs in the air, and Clouds how often they cover the sun.",
+    explanation: [
+      { title: "Glass and lead", body: "Each window is drawn as pieces: the nearest of a scattered set of points owns each spot of glass, and the lead runs along the lines halfway between. Every piece gets a colour, mostly deep blue and ruby, and a thickness that darkens it, with streaks and bubbles in the glass and the painter's dark wash against the lead." },
+      { title: "One question about the sun", body: "Everywhere in the room the picture asks the same thing: looking from here toward the sun, which piece of glass is in the way? The answer is the colour of the light that reaches that spot. The floor asks it four times across the sun's width, which is what softens the picture there." },
+      { title: "Beams in the dust", body: "Along the line from your eye into the room, eighteen points ask the same question. Where the sun reaches one, the dust there glows in the glass's colour, brightest when you look toward the sun, and together the points make the beams." },
+    ],
+    rationale: {
+      idea: "Sunlight through two old stained glass windows in a dark stone nave, laying coloured beams through the dust and a picture of the glass on the floor, and the pointer is the sun.",
+      firstSeconds: "A dark nave, two glowing windows of blue and ruby glass, coloured beams slanting through the dust onto the flagstones, and the light slowly swelling and fading as clouds pass the sun.",
+      interaction: "Moving the pointer moves the sun, so the coloured picture on the floor slides, stretches and shortens and the beams swing, which is exactly the thing you watch happen in a church over an afternoon, done in seconds.",
+      headline: "The dark stone wall on the left of a wide screen and the shadowed upper wall of a tall one, both nearly black.",
+      nearest: "Prism, where glass shards bend an image into colour, and Lido, which lays light on a floor. Here the glass colours the light instead of bending it, and the picture is a whole room: windows, beams and a projection that moves with the sun.",
+      risks: "Stained glass easily looks like clip art, so the pieces vary in tint and thickness, carry streaks, bubbles, painter's wash and trace lines, and the floor picture is properly blurred. Volumetric beams can be expensive, so they are eighteen samples of a cheap two-dimensional lookup, one pass, with no marching through geometry.",
+    },
+    technical: {
+      insight: "Sunlight through a window onto any point is a lookup: follow the line from the point toward the sun to the glass plane and read the glass there, which gives the floor projection and the beams from one function.",
+      pipeline: [
+        "cpu · the sun's direction eased toward the pointer (azimuth across, elevation up) or a slow drift, and its brightness from three slow waves thresholded by Clouds",
+        "fragment · rays hit the floor or the wall; inside the splayed opening they go on to the glass plane 0.4 back, where the glass is pieces of a jittered grid with lead along their bisectors, a border, a roundel and iron bars, lit from behind by sky and sun glow",
+        "fragment · floor and air both look toward the sun through the opening to the glass: the floor with four taps across a blur disc that grows with distance, the air at eighteen jittered points along the view ray with a forward-scattering phase",
+      ],
+      techniques: [
+        "procedural stained glass",
+        "projected light",
+        "volumetric light shafts",
+        "soft shadows",
+        "voronoi",
+      ],
+      notes:
+        "The lancets are 1.0 wide with equilateral arches springing at 4.0, sills at 1.55, centres 1.44 apart; the opening is splayed 0.22 wider at the room face and both faces must pass the light. Leads are 0.0096 wide and saddle bars every 0.52. The blur is 0.006 + 0.006 per unit of distance to the glass, the sun's half degree plus scattering in the glass. The beams use an interleaved gradient noise jitter that stays fixed per pixel, so there is no shimmer. Pointer x sets azimuth over plus or minus 0.45 rad, y the elevation from 0.42 to 0.92 rad.",
+      source: "src/effects/lancet",
+    },
+    accent: "#2a3fa8",
+    controls: [
+      ctl("haze", "Haze", 0, 1.5, 0.01, 0.6),
+      ctl("clouds", "Clouds", 0, 1, 0.01, 0.4),
+    ],
+    create: (setup) => createLancet(setup, { scene: lancetScene }),
   },
 ]
 
