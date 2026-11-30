@@ -84,6 +84,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 39 | **Cradle** | a Newton's cradle, ray traced: five steel balls, eyelets, a capsule frame, a walnut box and a linen plane intersected exactly, up to five mirror bounces and two rays a pixel in a studio of softbox, strip and card; area-light soft shadows from disc overlap; CPU pendulums with sequential-impulse knocks swept from the side of the blow, grab a ball on its arc, synthesized clacks | volume, air |
 | 40 | **Mobile** | a hanging mobile in a gallery: six arms balanced from the plates' areas turning under room air, the hand's air (pointer velocity, passed up the chain) and a grabbed plate; plates as bent-ellipse outlines on vertical planes and wires as capsules, antialiased from neighbouring rays; two spotlights with cones, wall and floor shadows from outline distance against a lamp-size penumbra | air, light |
 | 41 | **Lancet** | two stained glass lancets in a stone nave: voronoi pieces with lead on their bisectors, border, roundel, saddle bars, matting and trace lines; floor and dust both look toward the sun through the splayed opening to the glass, the floor with a four-tap distance-scaled blur, the air at eighteen jittered samples; pointer is the sun, clouds from slow waves | haze, clouds |
+| 42 | **Swell** | op art chequer screen printed on paper that swells toward you: each swelling is a bump warp pulling board coordinates toward its centre, with superellipse dots that open from square to round with height, inks graded foot to crown, slope shading and a cast shadow from the height field; the hand's swelling rides damped springs, two wanderers breathe and make way | rows, colour |
 
 ## Copy
 
@@ -187,7 +188,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "41 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "42 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
