@@ -2085,24 +2085,24 @@ const ENTRIES: readonly Entry[] = [
     category: "Op art",
     tagline: "A printed chequerboard that swells into coloured spheres wherever your hand goes.",
     summary:
-      "A chequerboard screen printed in black ink on off-white paper, in the manner of the op art of the sixties, with a slow current running through it. In places the paper swells toward you: the squares near each crown grow, those round its foot crowd together, the grid bends but never breaks, and as the paper rises a dot of the opposite colour opens in every square, square at the foot and round at the crown, while black and white give way to two inks graded from foot to crown. Two swellings wander and breathe by themselves. A third follows your hand on a soft spring: it rises as the pointer arrives, swells further while you press, overshoots when you flick, and the others sink and lean aside when it comes close. Rows sets how fine the board is printed and Colour how far the inks come in.",
+      "A chequerboard screen printed in black ink on off-white paper, in the manner of the op art of the sixties, with a slow current running through it. In places the paper swells toward you: the squares near each crown grow, those round its foot crowd together, the grid bends but never breaks, and as the paper rises a dot of the opposite colour opens in every square, square at the foot and round at the crown, while black and white give way to two inks graded from foot to crown. By itself the board swells in turns: a sphere rises somewhere on the right, holds and breathes, and sinks flat again as the next one rises somewhere else. A third follows your hand on a soft spring: it rises as the pointer arrives, swells further while you press, overshoots when you flick, and the others sink and lean aside when it comes close. Rows sets how fine the board is printed and Colour how far the inks come in.",
     explanation: [
       { title: "A lens in the board", body: "Nothing is built in 3D. Every pixel asks which square of the flat board it would show if the paper were pushed out there: near a crown it reads a point pulled in toward the centre, so the squares look magnified, and round the foot the squares crowd. The pull is never more than two and a half times, so the board can bend but not fold." },
       { title: "Dots that open", body: "Each square carries a dot of the other colour whose size follows the height of the paper. At the foot it is a small square, and toward the crown it grows and rounds into a circle, which is what makes the swelling read as a sphere even before the shading does." },
-      { title: "Springs", body: "The hand's swelling has a position and a height, each pulled toward the pointer by a spring with a little too little damping, so it lags, overshoots and settles with a wobble. The wanderers drift on slow waves and breathe, and yield to the hand's swelling by leaning aside and sinking." },
+      { title: "Springs", body: "The hand's swelling has a position and a height, each pulled toward the pointer by a spring with a little too little damping, so it lags, overshoots and settles with a wobble. The other two take turns: each rises somewhere new with a fresh size, holds, breathes and sinks flat, kept clear of the other, and both yield to the hand's swelling by leaning aside and sinking." },
     ],
     rationale: {
       idea: "A sixties op art print, black and white chequer on paper, that swells into coloured spheres under your hand as if the paper were pushed from behind.",
-      firstSeconds: "A crisp chequerboard rippling very slightly, and on the right two coloured spheres of squares and dots slowly breathing in and out of the flat board.",
+      firstSeconds: "A crisp chequerboard rippling very slightly, and on the right a coloured sphere of squares and dots breathing in the board, which sinks flat as another rises somewhere else.",
       interaction: "The pointer raises a third swelling that you can push around the board, press to swell it further and flick to make it wobble, and the others make way for it, so you are reshaping the print rather than moving a cursor over it.",
       headline: "The plain black and white board on the left of a wide screen and the top of a tall one: the swellings stay right and low, and the title sits over flat chequer with its text shadow.",
       nearest: "Moiré, also optics on printed patterns, but there the interference comes from two sheets sliding; Overprint, also print, but about risograph inks slipping out of register. Swell is graphic op art, flat pattern made to bulge by distortion alone.",
-      risks: "A chequerboard can shimmer and alias as it warps, so every edge is antialiased against the warped grid's own pixel size. It could look like clip-art balls stuck on a board, so the swellings are lenses in the same continuous grid with soft feet and no outline. And too many swellings would make it busy, so there are three at most, two of them slow.",
+      risks: "A chequerboard can shimmer and alias as it warps, so every edge is antialiased against the warped grid's own pixel size. It could look like clip-art balls stuck on a board, so the swellings are lenses in the same continuous grid with soft feet and no outline. And too many swellings would make it busy, so there are three at most, and by itself the board mostly shows one at a time.",
     },
     technical: {
       insight: "A bulge in a flat pattern needs no geometry: pull each pixel's board coordinate toward the bulge's centre by a smooth bump, and the same bump gives the dot size, the colour and the shading.",
       pipeline: [
-        "cpu · the hand's swelling: position and height on damped springs toward the pointer and press; two wanderers on slow waves that breathe, lean aside and sink near it",
+        "cpu · the hand's swelling: position and height on damped springs toward the pointer and press; two wanderers that rise in turns at fresh places and sizes, hold, sink flat, and lean aside and sink near it",
         "fragment · board coordinate from the pixel through a faint wave current and three bump warps, then a chequer with an antialiased edge and a superellipse dot sized by the summed height",
         "fragment · inks blended by each swelling's share, shading from the slope of the height field, a soft cast shadow from the field toward the light, paper fibre and ink mottle",
       ],
@@ -2114,7 +2114,7 @@ const ENTRIES: readonly Entry[] = [
         "analytic antialiasing",
       ],
       notes:
-        "Each swelling's bump is w(1 - r²/R²)², zero with zero slope at the foot, and its warp is c + (p - c)(1 - 0.6 bump), so the crown is magnified 2.5x at full height. Dots run from exponent 7 (square) to 2 (round) and up to 0.4 of a cell. Springs: position k 60, c 8; height k 70, c 5 pressed and 9 released. Rows count down a wide screen; a tall one keeps about 13 squares across. One pass, no textures.",
+        "Each swelling's bump is w(1 - r²/R²)², zero with zero slope at the foot, and its warp is c + (p - c)(1 - 0.6 bump), so the crown is magnified 2.5x at full height. Dots run from exponent 7 (square) to 2 (round) and up to 0.4 of a cell. Springs: position k 60, c 8; height k 70, c 5 pressed and 9 released. Each wanderer runs a 16 s cycle (rise 3 s, hold, sink by 9.5 s, rest), the two half a cycle apart. Rows count down a wide screen; a tall one keeps about 13 squares across. One pass, no textures.",
       source: "src/effects/swell",
     },
     accent: "#1a7fd1",
