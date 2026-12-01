@@ -7,8 +7,8 @@
 // Moving the offsets along the "phason" direction (a shift that keeps their
 // sum fixed) leaves the tiling Penrose but flips small groups of tiles: three
 // rhombs filling a hexagon turn over to fill it the other way. That is what
-// the hand does here. Tiles that flipped in the last moment glow as they
-// settle.
+// the hand does here. Tiles that flipped in the last moment dissolve from
+// the old shape to the new and glow as they settle.
 import { hash21 } from "../../shaders/common.wgsl";
 
 struct View {
@@ -99,33 +99,20 @@ fn tileId(t: Tile) -> vec4f {
   return vec4f(f32(t.r * 5 + t.s), t.k, t.base.x + t.base.y * 0.37);
 }
 
-@fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let scr = vec2f((uv.x - 0.5) * view.aspect, 0.5 - uv.y);
-  let c = cos(view.frame.w);
-  let sn = sin(view.frame.w);
-  let q = scr - view.frame.xy;
-  let p = vec2f(c * q.x - sn * q.y, sn * q.x + c * q.y) * view.frame.z;
-  // One pixel in tiling units, for edges that stay one pixel soft.
-  let px = view.frame.z / view.res.y;
-
-  let now = locate(p, gammas(view.phase.xy));
-  let was = locate(p, gammas(view.phase.zw));
-  if (!now.found) {
-    return vec4f(0.93, 0.9, 0.82, 1.0);
-  }
-
-  let thick = abs(now.s - now.r) == 1 || abs(now.s - now.r) == 4;
-  let er = dirE(now.r);
-  let es = dirE(now.s);
+/// A tile's glaze, bevel, inset line and joint; w is the joint's share.
+fn shade(t: Tile, p: vec2f, px: f32) -> vec4f {
+  let thick = abs(t.s - t.r) == 1 || abs(t.s - t.r) == 4;
+  let er = dirE(t.r);
+  let es = dirE(t.s);
   let sinA = abs(er.x * es.y - er.y * es.x);
   // Distance to the nearest edge, in tiling units.
-  let ab = now.ab;
+  let ab = t.ab;
   let edge = min(min(ab.x, 1.0 - ab.x), min(ab.y, 1.0 - ab.y)) * sinA;
 
   // Colours: thick rhombs in deep inks graded by their orientation, thin
   // ones in warm ones, each tile a touch different as if hand glazed.
-  let orient = f32(now.r + now.s) / 7.0;
-  let id = tileId(now);
+  let orient = f32(t.r + t.s) / 7.0;
+  let id = tileId(t);
   let h = hash21(id.yz * 0.173 + id.x);
   var thickCol = mix(vec3f(0.07, 0.14, 0.32), vec3f(0.05, 0.36, 0.42), orient);
   var thinCol = mix(vec3f(0.93, 0.62, 0.2), vec3f(0.86, 0.3, 0.22), orient);
@@ -133,10 +120,8 @@ fn tileId(t: Tile) -> vec4f {
   // the tiles turn tone on tone, cream relief on cream, which leaves a calm
   // field for the headline.
   let bloom = smoothstep(9.5, 3.0, length(p)) * view.glow.y;
-  let creamThick = vec3f(0.86, 0.83, 0.76);
-  let creamThin = vec3f(0.93, 0.9, 0.84);
-  thickCol = mix(creamThick, thickCol, bloom);
-  thinCol = mix(creamThin, thinCol, bloom);
+  thickCol = mix(vec3f(0.86, 0.83, 0.76), thickCol, bloom);
+  thinCol = mix(vec3f(0.93, 0.9, 0.84), thinCol, bloom);
   var col = select(thinCol, thickCol, thick) * (1.0 + (0.2 * h - 0.1) * (0.3 + 0.7 * bloom));
 
   // A soft rise toward the middle of each tile, lit from the upper left.
@@ -149,19 +134,46 @@ fn tileId(t: Tile) -> vec4f {
   col = mix(col, col * 1.35 + 0.04, (1.0 - smoothstep(0.004, 0.004 + px * 1.5, inset)) * mix(0.25, 0.55, bloom));
   let joint = 1.0 - smoothstep(0.022, 0.022 + px * 1.5, edge);
   col = mix(col, mix(vec3f(0.76, 0.73, 0.66), vec3f(0.95, 0.92, 0.84), bloom), joint);
+  return vec4f(col, joint);
+}
 
-  // Tiles that just flipped glow white-gold and settle.
-  let changed = !was.found || any(tileId(was) != id);
+@fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
+  let scr = vec2f((uv.x - 0.5) * view.aspect, 0.5 - uv.y);
+  let c = cos(view.frame.w);
+  let sn = sin(view.frame.w);
+  let q = scr - view.frame.xy;
+  let p = vec2f(c * q.x - sn * q.y, sn * q.x + c * q.y) * view.frame.z;
+  // One pixel in tiling units, for edges that stay one pixel soft.
+  let px = view.frame.z / view.res.y;
+
+  // The shift now, a moment ago, and halfway between. A tile that differs
+  // between them flipped in that moment: it crossfades from the old tile to
+  // the new one, a quarter of the way if it flipped just now and three
+  // quarters if it flipped in the earlier half, so a flip dissolves over
+  // about half a second instead of popping.
+  let now = locate(p, gammas(view.phase.xy));
+  let was = locate(p, gammas(view.phase.zw));
+  if (!now.found) {
+    return vec4f(0.93, 0.9, 0.82, 1.0);
+  }
+  var col = shade(now, p, px);
+  let changed = was.found && any(tileId(was) != tileId(now));
   if (changed) {
+    let half = locate(p, gammas(0.5 * (view.phase.xy + view.phase.zw)));
+    let recent = !half.found || any(tileId(half) != tileId(now));
+    let fresh = select(0.25, 0.75, !recent);
+    let old = shade(was, p, px);
+    col = mix(old, col, fresh);
+    // and a warm glow that settles as the tile does.
+    let g = view.glow.x * (1.0 - fresh * 0.6);
     let gold = vec3f(0.98, 0.8, 0.42);
-    col = mix(col, gold * mix(0.95, 1.1, bloom), 0.4 * view.glow.x * (1.0 - joint));
-    col += gold * 0.25 * view.glow.x * (1.0 - smoothstep(0.004, 0.004 + px * 2.0, inset));
+    col = vec4f(mix(col.rgb, gold, 0.3 * g * (1.0 - col.w)), col.w);
   }
 
   // Paper-like grain and a soft vignette.
-  col *= 0.97 + 0.03 * hash21(floor(uv * view.res));
+  var rgb = col.rgb * (0.97 + 0.03 * hash21(floor(uv * view.res)));
   let e = uv * (1.0 - uv);
-  col *= mix(0.82, 1.0, pow(clamp(e.x * e.y * 16.0, 0.0, 1.0), 0.3));
-  col += (hash21(uv * view.res + 3.1) - 0.5) / 255.0;
-  return vec4f(col, 1.0);
+  rgb *= mix(0.82, 1.0, pow(clamp(e.x * e.y * 16.0, 0.0, 1.0), 0.3));
+  rgb += (hash21(uv * view.res + 3.1) - 0.5) / 255.0;
+  return vec4f(rgb, 1.0);
 }

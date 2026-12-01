@@ -12,9 +12,9 @@ export interface PenroseSources {
  * moves. Left alone it rests near zero, so the tiling shows its five-fold
  * star, and it breathes a little, so now and then a hexagon of three tiles
  * turns over. The pointer pulls it: moving across the screen moves the
- * shift, and every tile whose hexagon it crosses flips. Pressing shakes it.
+ * shift, and every tile whose hexagon it crosses flips. Pressing stirs it.
  * A lagging copy of the shift marks which tiles flipped in the last moment,
- * so they glow and go out one by one as the lag catches up.
+ * so they dissolve from old to new and glow as the lag catches up.
  */
 const smooth = (e0: number, e1: number, x: number) => {
   const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
@@ -38,16 +38,17 @@ export function createPenrose(setup: EffectSetup, src: PenroseSources): EffectIn
 
     // Where the shift wants to be: under the hand, or resting and breathing.
     let want: [number, number] = [0.025 * Math.sin(t * 0.21), 0.025 * Math.sin(t * 0.17 + 1.3)]
-    if (live) want = [(inputs.mouse[0] - 0.5) * 0.9 * reach, (0.5 - inputs.mouse[1]) * 0.9 * reach]
+    if (live) want = [(inputs.mouse[0] - 0.5) * 0.4 * reach, (0.5 - inputs.mouse[1]) * 0.4 * reach]
     if (pressed) {
-      want[0] += 0.22 * Math.sin(t * 7.3)
-      want[1] += 0.22 * Math.cos(t * 5.9)
+      want[0] += 0.12 * Math.sin(t * 2.3)
+      want[1] += 0.12 * Math.cos(t * 1.9)
     }
-    // A soft spring, so a quick move carries on a little and settles.
+    // A slow, well damped spring, so the shift glides after the hand and the
+    // flips arrive a few at a time rather than all at once.
     for (let i = 0; i < 2; i++) {
-      vel[i] += ((want[i] - phase[i]) * 40 - vel[i] * 10) * dt
+      vel[i] += ((want[i] - phase[i]) * 9 - vel[i] * 6) * dt
       phase[i] += vel[i] * dt
-      lag[i] += (phase[i] - lag[i]) * (1 - Math.exp(-dt / 0.45))
+      lag[i] += (phase[i] - lag[i]) * (1 - Math.exp(-dt / 0.5))
     }
     glow += ((live || pressed ? 1 : 0.7) - glow) * (1 - Math.exp(-dt * 3))
 
