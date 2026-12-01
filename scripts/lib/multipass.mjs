@@ -97,6 +97,10 @@ export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
       const { createSwell } = await import(path.join(root, "src/effects/swell/pipeline.ts"))
       return createSwell({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/swell/scene.wgsl") })
     },
+    penrose: async () => {
+      const { createPenrose } = await import(path.join(root, "src/effects/penrose/pipeline.ts"))
+      return createPenrose({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/penrose/scene.wgsl") })
+    },
     koi: async () => {
       const { createKoi } = await import(path.join(root, "src/effects/koi/pipeline.ts"))
       return createKoi({ gpu, target: tgt, quality: 1 }, { water: await load("src/effects/koi/water.wgsl"), pond: await load("src/effects/koi/pond.wgsl") })
