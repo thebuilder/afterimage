@@ -112,6 +112,9 @@ import { createLancet } from "./lancet/pipeline"
 import lancetScene from "./lancet/scene.wgsl"
 import { createSwell } from "./swell/pipeline"
 import swellScene from "./swell/scene.wgsl"
+import { createChamber } from "./chamber/pipeline"
+import chamberVapour from "./chamber/vapour.wgsl"
+import chamberPresent from "./chamber/present.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2123,6 +2126,53 @@ const ENTRIES: readonly Entry[] = [
       ctl("colour", "Colour", 0, 1, 0.01, 1),
     ],
     create: (setup) => createSwell(setup, { scene: swellScene }),
+  },
+  {
+    id: "chamber",
+    touch: "drag",
+    name: "Cloud Chamber",
+    published: "2026-12-01",
+    category: "Particle physics",
+    tagline: "The invisible radiation passing through the room, drawn in vapour as it happens.",
+    summary:
+      "A cloud chamber: a black box of supersaturated alcohol vapour lit from the side, where every charged particle that passes through leaves a trail of droplets. Cosmic muons from the upper atmosphere cross the whole chamber as long, faint, dotted lines; electrons knocked loose wander in thin, wiggling threads; now and then a radon atom decays and fires a short, thick alpha track. Each trail appears in a tenth of a second, then sinks, bends and spreads with the slow currents of the vapour until it is gone, while a fine rain of droplets falls through the light. The pointer holds a weak alpha source, which sprays short bright tracks from where it is. Press and the magnet under the chamber turns up: the electrons curl into spirals that wind tighter as they slow, and the rare positron curls the other way. Activity sets how much is passing through, Field how strong the magnet is at rest.",
+    explanation: [
+      { title: "Paths, not particles", body: "Each particle is worked out as the path it takes, the moment it arrives: a straight line across the box for a muon, a short straight rope for an alpha, and for an electron a walk of small steps, each bent by the field in proportion to how slowly it is going and kicked a little by the atoms it hits, so it wanders and, in a strong field, winds into a spiral." },
+      { title: "Condensing", body: "For a tenth of a second the path is handed to the vapour, which lays droplets along it: densely for a slow, heavy alpha, sparsely for a fast muon, so one looks like a rope and the other like a dotted line. From then on the droplets belong to the vapour." },
+      { title: "The vapour", body: "Every frame the whole vapour is carried back along a slow current, a gentle sinking plus the curl of a drifting noise, so the trails sink, bend and soften as they age, while the fresh droplets turn into a fainter mist and the mist thins away." },
+    ],
+    rationale: {
+      idea: "A cloud chamber, the physicist's window on the radiation that passes through everything, drawing every particle as a trail of mist the moment it goes by.",
+      firstSeconds: "A dark chamber already busy with tracks: long dotted lines falling from above, thin threads curling, a few short bright ropes, all appearing out of nowhere and sinking away as mist.",
+      interaction: "The pointer is a radioactive source that sprays alpha tracks from your hand, and pressing turns on the magnet, which shows what the particles are: the electrons wind into spirals while the heavy alphas and fast muons barely bend.",
+      headline: "The left of the screen, where the light sheet coming in from the right has faded and the tracks are dim, over a near-black ground.",
+      nearest: "Tesla Arc, also thin lines of light that appear and fade, but those are discharges drawn as filaments; here every line is a particle's real path condensing in vapour and drifting away, closer to a photograph of physics than to electricity.",
+      risks: "It could look like random scratches, so each kind of particle has its own true character: dotted straight muons, wandering electrons, thick short alphas, spirals only in the field. It could be empty for the first visitor, so the chamber starts busy. And it must stay cheap: a few dozen segments a frame are laid into one vapour texture, and the picture is a single read of it.",
+    },
+    technical: {
+      insight: "A particle track is a path laid into a fluid once, after which only the fluid moves, so the expensive part (the path) is done on the CPU once per particle and the GPU only carries a texture along a slow current.",
+      pipeline: [
+        "cpu · Poisson arrivals of muons (with delta rays), electrons and radon alphas, plus alphas from the pointer's source; electron paths stepped with curvature charge·B/p, multiple scattering ∝ √ds/p and p falling to zero over the range",
+        "vapour · rgba16float ping-pong: semi-Lagrangian advection along a sinking curl-noise current, fresh droplets (r) decaying into mist (g), and up to 128 segments a frame deposited with per-texel droplet hashing for dotted or solid tracks",
+        "present · light sheet from the right with a bright layer low in the chamber, haze, a falling droplet rain, the source's glint and a soft box vignette",
+      ],
+      techniques: [
+        "ping-pong simulation",
+        "semi-Lagrangian advection",
+        "curl noise",
+        "particle tracks",
+        "multiple scattering",
+      ],
+      notes:
+        "Rates per second at Activity 1: muons 1.2, electrons 3.5 (one in ten a positron), alphas 1.0, and about 3 from the held source; four times busier for the first two seconds. Electron momentum 0.03 to 0.15 in screen heights of curvature radius per unit field; the field eases to at least 1.8 while pressed. Condensing takes 0.12 s, droplets turn to mist with a 0.8 s time constant and mist thins over 3 s. The vapour grid's long edge is capped at 1400 texels.",
+      source: "src/effects/chamber",
+    },
+    accent: "#9fb7d9",
+    controls: [
+      ctl("activity", "Activity", 0.3, 2, 0.01, 1),
+      ctl("field", "Field", 0, 1, 0.01, 0.15),
+    ],
+    create: (setup) => createChamber(setup, { vapour: chamberVapour, present: chamberPresent }),
   },
 ]
 
