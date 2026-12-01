@@ -3,9 +3,10 @@
 //
 // A charged particle leaves a line of ions; the supersaturated alcohol
 // vapour condenses on them within a tenth of a second, so the track appears
-// as a string of droplets where the particle went. The droplets (r) sink
-// and spread with the slow currents of the vapour, a gentle downward drift
-// and a curl of slow noise, and thin into mist (g) until they are gone.
+// as a string of droplets where the particle went. Seen from above, the
+// droplets (r) bend and spread with the slow swirl of the vapour and thin
+// into mist (g) as they rain down onto the plate. The texture is the plate
+// itself, x across it and y away from you.
 import { hash21 } from "../../shaders/common.wgsl";
 
 struct Sim {
@@ -38,7 +39,7 @@ fn current(p: vec2f, t: f32) -> vec2f {
   let n0 = vnoise(q);
   let nx = vnoise(q + vec2f(e, 0.0));
   let ny = vnoise(q + vec2f(0.0, e));
-  return vec2f(ny - n0, -(nx - n0)) / e * 0.004 + vec2f(0.0, -0.014);
+  return vec2f(ny - n0, -(nx - n0)) / e * 0.007;
 }
 
 fn segDist(p: vec2f, a: vec2f, b: vec2f) -> f32 {
@@ -55,7 +56,7 @@ fn segDist(p: vec2f, a: vec2f, b: vec2f) -> f32 {
   let p = vec2f(uv.x * sim.aspect, 1.0 - uv.y);
 
   // Everything drifts with the vapour: carried back along the current, so
-  // tracks sink, bend and spread as they age. Fresh droplets turn to mist.
+  // tracks bend and spread as they age. Fresh droplets turn to mist.
   let v = current(p, sim.time);
   let back = uv - vec2f(v.x / sim.aspect, -v.y) * sim.dt;
   let was = textureSampleLevel(state, samp, back, 0.0);

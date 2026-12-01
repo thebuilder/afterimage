@@ -12,8 +12,8 @@ export interface ChamberSources {
  * Two passes: the vapour, then the picture. The particles are worked out
  * here, as the paths they take, and handed to the vapour to condense on.
  *
- * Background radiation never stops: cosmic muons cross the whole chamber as
- * long, faint, dotted lines from above; electrons knocked loose wander in
+ * Background radiation never stops: cosmic muons cross the layer as faint,
+ * dotted straight lines, long where they come in shallow; electrons knocked loose wander in
  * thin wiggling threads, bending in the magnet's field and winding tighter
  * as they slow; now and then a radon atom decays and fires a short, thick
  * alpha track. The pointer holds a weak alpha source, which sprays short
@@ -32,6 +32,59 @@ interface Track {
 }
 
 const MAX_EDGE = 1400
+/** The plate, in the vapour texture's units: x across, y away from you. */
+const PW = 1.6
+type V3 = [number, number, number]
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+const norm = (a: V3): V3 => {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1
+  return [a[0] / l, a[1] / l, a[2] / l]
+}
+const smooth = (e0: number, e1: number, x: number) => {
+  const k = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
+  return k * k * (3 - 2 * k)
+}
+
+interface Camera {
+  eye: V3
+  look: V3
+  focal: number
+  shift: [number, number]
+}
+
+/**
+ * Looking down into the tank from the front. Wide screens set it right of
+ * centre and leave the left for the headline; tall ones step back and set
+ * it in the lower half.
+ */
+function camera(aspect: number): Camera {
+  const wide = smooth(1.0, 1.6, aspect)
+  const tall = 1 - smooth(0.6, 1.0, aspect)
+  const pitch = 0.78 + 0.3 * tall
+  const yaw = -0.12 * wide
+  const dist = 2.95 + 0.65 * tall
+  const look: V3 = [0.02, 0.0, 0.02]
+  const eye: V3 = [look[0] + dist * Math.sin(yaw) * Math.cos(pitch), look[1] + dist * Math.sin(pitch), look[2] + dist * Math.cos(yaw) * Math.cos(pitch)]
+  const focal = Math.min(1.9, Math.max(0.95, aspect * 1.15))
+  return { eye, look, focal, shift: [-0.14 * wide, 0.12 * tall] }
+}
+
+/** Where the pointer's ray meets the vapour layer, in plate units. */
+function onPlate(cam: Camera, aspect: number, m: readonly [number, number]): [number, number] | null {
+  const ww = norm(sub(cam.look, cam.eye))
+  const uu = norm(cross(ww, [0, 1, 0]))
+  const vv = cross(uu, ww)
+  const sx = (m[0] - 0.5) * aspect + cam.shift[0]
+  const sy = 0.5 - m[1] + cam.shift[1]
+  const rd = norm([0, 1, 2].map((i) => sx * uu[i] + sy * vv[i] + cam.focal * ww[i]) as V3)
+  if (rd[1] >= -1e-4) return null
+  const k = (0.03 - cam.eye[1]) / rd[1]
+  const x = cam.eye[0] + rd[0] * k
+  const z = cam.eye[2] + rd[2] * k
+  if (Math.abs(x) > 0.8 || Math.abs(z) > 0.5) return null
+  return [x + 0.8, 0.5 - z]
+}
 const MAX_SEGS = 128
 /** How long a track takes to condense, in seconds. */
 const CONDENSE = 0.12
@@ -39,9 +92,11 @@ const CONDENSE = 0.12
 export function createChamber(setup: EffectSetup, src: ChamberSources): EffectInstance {
   const { gpu, target, quality } = setup
 
+  // The vapour lives on the plate, so its grid has the plate's shape
+  // whatever the screen; only its detail follows the screen's size.
   const dims = (w: number, h: number): [number, number] => {
-    const scale = Math.min(quality, MAX_EDGE / Math.max(w, h, 1))
-    return [Math.max(8, Math.round(w * scale)), Math.max(8, Math.round(h * scale))]
+    const edge = Math.min(MAX_EDGE, Math.max(w, h, 1) * quality)
+    return [Math.max(8, Math.round(edge)), Math.max(8, Math.round(edge / PW))]
   }
   const [w0, h0] = dims(target.size[0], target.size[1])
   const state = pingPong(gpu, w0, h0, { format: "rgba16float" })
@@ -64,7 +119,7 @@ export function createChamber(setup: EffectSetup, src: ChamberSources): EffectIn
   let tracks: Track[] = []
   let field = 0.35
   let glint = 0
-  let sourceAt: V2 = [0, 0]
+  let sourceAt: V2 = [-9, -9]
   let sourceDue = 0
 
   function add(segs: number[], hw: number, ions: number, dotted: number, t: number) {
@@ -90,15 +145,20 @@ export function createChamber(setup: EffectSetup, src: ChamberSources): EffectIn
     return out
   }
 
-  function muon(t: number, aspect: number) {
-    const ang = -Math.PI / 2 + gauss() * 0.35
-    const x = -0.2 + rnd() * (aspect + 0.4)
-    const segs = straight([x, 1.08], ang, 1.5, 1, 0)
-    add(segs, 0.0016, 2.6, 1, t)
+  /**
+   * A muon. They arrive from the sky at every angle, so seen from above some
+   * cross the layer in a long shallow line and others steeply in a short one.
+   */
+  function muon(t: number) {
+    const ang = rnd() * Math.PI * 2
+    const len = 0.12 + Math.pow(rnd(), 1.6) * 1.1
+    const c: V2 = [rnd() * PW, rnd()]
+    const a: V2 = [c[0] - (Math.cos(ang) * len) / 2, c[1] - (Math.sin(ang) * len) / 2]
+    add(straight(a, ang, len, 1, 0), 0.0016, 2.6, 1, t)
     // Sometimes it knocks an electron loose on the way: a delta ray.
     if (rnd() < 0.35) {
-      const k = 0.15 + rnd() * 0.6
-      electron(t, [x + Math.cos(ang) * 1.5 * k, 1.08 + Math.sin(ang) * 1.5 * k], 0.02 + rnd() * 0.04, ang + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd()))
+      const k = 0.15 + rnd() * 0.7
+      electron(t, [a[0] + Math.cos(ang) * len * k, a[1] + Math.sin(ang) * len * k], 0.02 + rnd() * 0.04, ang + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd()))
     }
   }
 
@@ -137,7 +197,8 @@ export function createChamber(setup: EffectSetup, src: ChamberSources): EffectIn
     const live = inputs.pointer > 0.05
     const pressed = inputs.pressed ?? false
     const activity = inputs.controls.activity ?? 1
-    const hand: V2 = [inputs.mouse[0] * aspect, 1 - inputs.mouse[1]]
+    const cam = camera(aspect)
+    const hand = live ? onPlate(cam, aspect, inputs.mouse) : null
 
     // The magnet eases up while pressed and back down when let go.
     const base = inputs.controls.field ?? 0.15
@@ -148,16 +209,16 @@ export function createChamber(setup: EffectSetup, src: ChamberSources): EffectIn
     // seconds so the chamber is never empty when it comes on screen.
     const warm = 1 + 3 * Math.max(0, 1 - t / 2)
     const rate = (r: number) => rnd() < r * activity * warm * dt
-    if (rate(1.2)) muon(t, aspect)
+    if (rate(1.2)) muon(t)
     if (rate(3.5)) {
       const charge = rnd() < 0.1 ? 1 : -1
-      electron(t, [rnd() * aspect, 0.05 + rnd() * 0.9], 0.03 + rnd() * 0.12, rnd() * Math.PI * 2, charge)
+      electron(t, [rnd() * PW, rnd()], 0.03 + rnd() * 0.12, rnd() * Math.PI * 2, charge)
     }
-    if (rate(1.0)) alpha(t, [rnd() * aspect, 0.1 + rnd() * 0.8], rnd() * Math.PI * 2)
+    if (rate(1.0)) alpha(t, [rnd() * PW, rnd()], rnd() * Math.PI * 2)
 
     // The source in your hand.
-    glint += ((live ? 1 : 0) - glint) * (1 - Math.exp(-dt * 6))
-    if (live) {
+    glint += ((hand ? 1 : 0) - glint) * (1 - Math.exp(-dt * 6))
+    if (hand) {
       sourceAt = hand
       if (t >= sourceDue) {
         alpha(t, hand, rnd() * Math.PI * 2)
@@ -186,7 +247,7 @@ export function createChamber(setup: EffectSetup, src: ChamberSources): EffectIn
 
     sim.set({
       state: state.read.color,
-      sim: { aspect, dt, init: needInit ? 1 : 0, count, time: t, _p0: 0, _p1: 0, _p2: 0, seg, prm },
+      sim: { aspect: PW, dt, init: needInit ? 1 : 0, count, time: t, _p0: 0, _p1: 0, _p2: 0, seg, prm },
     })
     needInit = false
     frame.pass(state.write, sim)
@@ -198,8 +259,10 @@ export function createChamber(setup: EffectSetup, src: ChamberSources): EffectIn
         res: tgt.size,
         aspect,
         time: t,
-        source: [sourceAt[0], sourceAt[1], glint, Math.min(1, Math.max(0, (field - base) / 1.5))],
-        light: [aspect + 0.15, 0.32, 1.0, 1.0],
+        eye: [cam.eye[0], cam.eye[1], cam.eye[2], cam.focal],
+        look: [cam.look[0], cam.look[1], cam.look[2], Math.min(1, Math.max(0, (field - base) / 1.5))],
+        shift: [cam.shift[0], cam.shift[1], 1, 1],
+        source: [sourceAt[0], sourceAt[1], glint, 0],
       },
     })
     frame.pass(tgt, present)
