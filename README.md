@@ -85,7 +85,6 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 40 | **Mobile** | a hanging mobile in a gallery: six arms balanced from the plates' areas turning under room air, the hand's air (pointer velocity, passed up the chain) and a grabbed plate; plates as bent-ellipse outlines on vertical planes and wires as capsules, antialiased from neighbouring rays; two spotlights with cones, wall and floor shadows from outline distance against a lamp-size penumbra | air, light |
 | 41 | **Lancet** | two stained glass lancets in a stone nave: voronoi pieces with lead on their bisectors, border, roundel, saddle bars, matting and trace lines; floor and dust both look toward the sun through the splayed opening to the glass, the floor with a four-tap distance-scaled blur, the air at eighteen jittered samples; pointer is the sun, clouds from slow waves | haze, clouds |
 | 42 | **Swell** | op art chequer screen printed on paper that swells toward you: each swelling is a bump warp pulling board coordinates toward its centre, with superellipse dots that open from square to round with height, inks graded foot to crown, slope shading and a cast shadow from the height field; the hand's swelling rides damped springs, two more rise, hold and sink in turns at fresh places and make way | rows, colour |
-| 43 | **Cloud Chamber** | particle tracks condensing in vapour: muons, electrons (stepped with curvature from the field, multiple scattering and slowing into spirals) and alphas worked out on the CPU, laid as droplets into an rgba16float vapour on the plate, advected along a curl-noise swirl, and seen from above through a ray-traced glass tank lit by a bar on one wall; pointer holds an alpha source, press turns the magnet up | activity, field |
 
 ## Copy
 
@@ -189,7 +188,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "43 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "42 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
