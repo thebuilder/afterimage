@@ -86,6 +86,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 41 | **Lancet** | two stained glass lancets in a stone nave: voronoi pieces with lead on their bisectors, border, roundel, saddle bars, matting and trace lines; floor and dust both look toward the sun through the splayed opening to the glass, the floor with a four-tap distance-scaled blur, the air at eighteen jittered samples; pointer is the sun, clouds from slow waves | haze, clouds |
 | 42 | **Swell** | op art chequer screen printed on paper that swells toward you: each swelling is a bump warp pulling board coordinates toward its centre, with superellipse dots that open from square to round with height, inks graded foot to crown, slope shading and a cast shadow from the height field; the hand's swelling rides damped springs, two more rise, hold and sink in turns at fresh places and make way | rows, colour |
 | 43 | **Quasicrystal** | Penrose tiling of glazed rhombs solved per pixel from de Bruijn's pentagrid: four candidate crossings per family pair find the rhomb, colour blooms round the ten-fold star into cream relief; the pointer drives the phason shift on a spring so hexagons of tiles flip while the tiling stays perfect, and tiles that differ from a lagging copy crossfade old to new with a warm glow | scale, colour, reach |
+| 44 | **Isobar** | live weather chart: a pressure field of drifting Gaussian highs and lows gives isobars every 4 hPa and a geostrophic wind with frictional inflow, shaded by speed and drawn as streaks read from a jittered dot grid at x - v·φT in three staggered layers, with seven segment H/L pressure labels; the pointer is a low on springs that deepens while pressed | storm, density, colour |
 
 ## Copy
 
@@ -189,7 +190,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "43 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "44 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

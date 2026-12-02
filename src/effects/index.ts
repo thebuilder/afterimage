@@ -114,6 +114,8 @@ import { createSwell } from "./swell/pipeline"
 import swellScene from "./swell/scene.wgsl"
 import { createPenrose } from "./penrose/pipeline"
 import penroseScene from "./penrose/scene.wgsl"
+import { createIsobar } from "./isobar/pipeline"
+import isobarScene from "./isobar/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2167,6 +2169,48 @@ const ENTRIES: readonly Entry[] = [
       ctl("reach", "Reach", 0.3, 2, 0.01, 1),
     ],
     create: (setup) => createPenrose(setup, { scene: penroseScene }),
+  },
+  {
+    id: "isobar",
+    touch: "drag",
+    name: "Isobar",
+    published: "2026-12-02",
+    category: "Weather",
+    tagline: "A live weather chart where your hand is a storm, and the wind wheels round it.",
+    summary:
+      "A synoptic weather chart in motion. Highs and lows drift east across it, the isobars bend round them every 4 hPa, and the wind is everywhere: shaded by its speed from still navy through teal and green to yellow, orange and magenta, and drawn as thousands of fine streaks that run along the isobars, anticlockwise round each low and slowly turning in toward it. Each centre carries its H or L and its pressure. A broad high keeps the air calm under the headline. Your hand brings a storm of its own: it rises where the pointer arrives, follows it on a soft spring, and deepens while you press, so the isobars crowd round it, the pressure at its centre falls and the winds spin up into a magenta ring with a calm eye. Storm sets how deep it goes, Density how many streaks fly and Colour how much of the speed shading shows.",
+    explanation: [
+      { title: "One pressure field", body: "Everything comes from one number per point: the pressure, a slow fall toward the north plus a Gaussian bump for each high and low. Its contours are the isobars, and its slope gives the wind." },
+      { title: "Wind from the slope", body: "Away from the ground, wind blows along the isobars rather than down the slope, because the Earth turns under it: anticlockwise round a low in the northern hemisphere, faster where the isobars are close. A little friction turns it in toward the low, as surface wind does." },
+      { title: "Streaks without particles", body: "Dots sit in a fixed grid that is read through the wind: each pixel looks back along the wind by however far a dot has travelled this cycle. So every dot rides the wind for a second and a half, drawing its tail, and three sets of dots take turns so births and deaths never line up." },
+    ],
+    rationale: {
+      idea: "A live weather chart, isobars, H and L and wind streaks over speed shading, where your hand is a storm the whole chart reorganises around.",
+      firstSeconds: "A deep blue chart with two lows glowing green and yellow, fine white streaks spinning round them, isobars bending as the systems drift east, and a calm high on the left.",
+      interaction: "The pointer is a low: the isobars and wind wrap round it wherever it goes, its pressure shows under its L, and pressing deepens it into a magenta storm with an eye, so you feel like you are steering weather, not a cursor.",
+      headline: "A broad high sits lower left on a wide screen and low in the middle of a tall one, and high pressure means light winds, so the title sits over calm navy with only faint slow streaks.",
+      nearest: "Flux Field, also streams of light along a flow, but abstract currents; Survey, also a map, but of coastline and terrain. Isobar is a data chart, the wind field read off a real pressure map and drawn the way forecasters draw it.",
+      risks: "Rainbow speed shading can look garish, so idle winds stay in blues and greens and the hot colours are kept for the storm you make. Streaks could swim or pop, so dots fade in and out over their lifetime in three staggered sets. It could be heavy, so it is one pass with no textures: a handful of Gaussians and twenty-seven short segment tests a pixel.",
+    },
+    technical: {
+      insight: "Moving wind streaks need no particle system: sample a static jittered dot grid at x - v(x)·φT, so each dot rides the local wind for one cycle, and draw its tail as a segment back along v.",
+      pipeline: [
+        "cpu · six pressure systems: a calm high under the headline, two lows and a high drifting east and wrapping, a wandering trough, and the hand's storm on springs that deepens while pressed",
+        "fragment · pressure and its analytic gradient, geostrophic wind with frictional inflow, speed shading, a graticule, isobars every 4 hPa with every 20 hPa heavier",
+        "fragment · three staggered layers of streaks from a jittered dot grid read back along the wind, seven segment H, L and pressure labels at each centre",
+      ],
+      techniques: ["geostrophic wind", "flow map advection", "analytic contours", "seven segment type", "spring physics"],
+      notes:
+        "Pressure is 1013 - 7(y - 0.5) plus a exp(-r²/R²) per system; wind is 0.0016 (k × ∇p - 0.28 ∇p), eased by tanh to at most 0.17 board units a second. Isobar distance is |fract(p/4 + 0.5) - 0.5|·4 / |∇p|, so lines stay one pixel wide however close they crowd. A dot lives 1.6 s with a 0.55 s tail; the cell search is 3 by 3 round the tail's middle. Labels of centres within 0.16 of a deeper one are hidden. On narrow screens systems shrink and grow shallower together, so the wind keeps its speed.",
+      source: "src/effects/isobar",
+    },
+    accent: "#e0533f",
+    controls: [
+      ctl("storm", "Storm", 0.3, 2, 0.01, 1),
+      ctl("density", "Density", 0.4, 1.8, 0.01, 1),
+      ctl("colour", "Colour", 0, 1, 0.01, 1),
+    ],
+    create: (setup) => createIsobar(setup, { scene: isobarScene }),
   },
 ]
 
