@@ -20,6 +20,8 @@ const SOURCE = /^ {6}source: "(.+)",$/
 const PUBLISHED = /^ {4}published: "(.*)",$/
 const NAME = /^ {4}name: "(.+)",$/
 const TAGLINE = /^ {4}tagline: "(.+)",$/
+const SUMMARY = /^ {4}summary:(?: "(.*)",)?$/
+const SUMMARY_NEXT = /^ {6}"(.*)",$/
 const RATIONALE = /^ {4}rationale: \{$/
 const RATIONALE_KEY = /^ {6}(\w+):( "|$)/
 const ACCENT = /^ {4}accent: "(.+)",$/
@@ -53,6 +55,7 @@ export function parseEffects(sourcePath) {
   const effects = []
   let current = null
   let inRationale = false
+  let inSummary = false
 
   const close = () => {
     if (current) effects.push(current)
@@ -73,12 +76,28 @@ export function parseEffects(sourcePath) {
         rationale: null,
         name: "",
         tagline: "",
+        summary: "",
         accent: "",
         controls: [],
       }
       continue
     }
     if (!current) continue
+
+    if (inSummary) {
+      inSummary = false
+      const next = SUMMARY_NEXT.exec(line)
+      if (next) {
+        current.summary = next[1]
+        continue
+      }
+    }
+    const summary = SUMMARY.exec(line)
+    if (summary) {
+      if (summary[1] === undefined) inSummary = true
+      else current.summary = summary[1]
+      continue
+    }
 
     const wgsl = WGSL.exec(line)
     if (wgsl) {

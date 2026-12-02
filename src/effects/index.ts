@@ -779,7 +779,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Print",
     tagline: "A three-ink risograph sunset, slipping out of register under your hand.",
     summary:
-      "A poster printed in fluorescent pink, blue and yellow, where every tone is made of dots. Move the pointer and the three plates slide apart like loose sheets while a loupe shows the dots up close. Screen sets the dot size, Register how far the plates drift, and Ink how heavily each one prints.",
+      "A fluorescent risograph poster where every tone is made of dots. Move the pointer and the three plates slide out of register while a loupe shows the dots up close.",
     explanation: [
       { title: "Separate", body: "The picture is drawn as three tones, one for each ink, the way a printer splits artwork into plates." },
       { title: "Screen", body: "Each tone becomes a field of dots on its own tilted grid, bigger where the ink is darker." },
@@ -824,7 +824,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Type",
     tagline: "A turning sculpture set entirely in letters, relit by the lamp in your hand.",
     summary:
-      "A twisted column turns in a dark room, drawn only in letters: heavy capitals where the light lands, thin ones and dots where it falls away, strokes along the edges and a typed shadow on the wall. Move the pointer to carry the lamp. Type size sets how many lines of letters fill the screen, Lamp how bright it burns, and Spin how fast the sculpture turns.",
+      "A twisted column turning in a dark room, drawn only in letters: heavy capitals where the light lands, thin ones where it falls away. Move the pointer to carry the lamp.",
     explanation: [
       { title: "Light the form", body: "The screen is divided into letter-sized cells, and each one works out how much lamp light lands on the sculpture behind it." },
       { title: "Choose a letter", body: "Fourteen letters are lined up by how much ink they use, from a full stop to an @, and each cell takes the one that matches its brightness. Edges get a stroke that follows the outline." },
@@ -870,7 +870,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Kinetic",
     tagline: "A facade of metal fins rippling in the wind, with warm light hidden behind it.",
     summary:
-      "A dark facade of hinged metal fins ripples as wind rolls across it, each fin catching the light for an instant as a gust passes. Move the pointer to blow on it: the fins lift and warm light spills out from behind. Wind sets how hard it blows, Fins how many rows cover the wall, and Glow how bright the light behind them burns.",
+      "A dark facade of hinged metal fins ripples as wind rolls across it. Move the pointer to blow on it, and the fins lift to let warm light spill out from behind.",
     explanation: [
       { title: "Blow", body: "A slow field of gusts rolls across the wall with ripples running through it, and each fin works out how far it should swing." },
       { title: "Swing", body: "Each fin hangs from its top edge, so as it lifts it gets shorter from the front and its face tilts toward the ground." },
@@ -917,7 +917,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Window",
     tagline: "A fogged window on a city at night. Wipe it to see out.",
     summary:
-      "A pane of glass fogged over on a cold night, the city behind it reduced to soft blooms of light. Wipe the glass with the pointer and the lights snap into crisp bokeh, while drips slide down on their own and the fog slowly creeps back. Brush sets the size of your hand, Refog how fast the glass mists over, and Drips how often water runs.",
+      "A pane fogged over on a cold night, the city behind it reduced to soft blooms of light. Wipe it with the pointer and the lights snap into crisp bokeh before the fog creeps back.",
     explanation: [
       { title: "Remember the glass", body: "A small texture records how clear each part of the window is. Every frame the fog creeps back a little, faster in some patches than others." },
       { title: "Wipe and drip", body: "The pointer clears a soft stroke from where it was to where it is, and drips slide down their own columns, each leaving a thin clear trail." },
@@ -965,7 +965,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Garden",
     tagline: "A raked stone garden that only shows its lines when the sun is low.",
     summary:
-      "Three stones sit in raked gravel, ringed by the lines a rake drew around them. Nothing in the garden moves except the sun: hold the pointer near the middle and it climbs overhead until the garden goes pale and flat, push it out to an edge and it sinks, raking long shadows across every groove. Rake sets the spacing of the lines, Depth how deep they are cut, and Drift how fast the sun circles when you let go.",
+      "Three stones in raked gravel, and only the sun moves. Hold the pointer near the middle to raise it until the garden goes flat, or push it to an edge to rake long shadows across every groove.",
     explanation: [
       { title: "Rake the gravel", body: "The ground is a height field of rounded ridges: rings drawn round the stones, merging where stones sit close, and straight rows that stop just short of the outermost ring." },
       { title: "Place the stones", body: "Each stone is a lumpy dome standing far taller than the ridges, with a thin collar of moss where it meets the gravel." },
@@ -1013,7 +1013,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Magnetism",
     tagline: "A pool of black ferrofluid that bristles into spikes over the magnet in your hand.",
     summary:
-      "A glossy black pool sits on a white plinth with a magnet beneath it. Where the field is strong enough the surface breaks into a crown of spikes, and as the magnet moves the crown follows while the rest of the pool is dragged along behind. Field sets the magnet's strength, Spikes how densely they pack, and Pull how slowly and stretchily the pool follows.",
+      "A glossy black pool on a white plinth with a magnet beneath it. Where the field is strong the surface breaks into a crown of spikes, and the crown follows your hand.",
     explanation: [
       { title: "Pour the pool", body: "The fluid is a soft blob with a rounded edge, joined by a tapering arm to wherever the magnet is, so it reaches toward it." },
       { title: "Switch on the field", body: "Spikes stand on a hexagonal grid. Each one only grows where the magnet's field at its foot passes a threshold, which is how real ferrofluid decides between smooth and spiked." },
@@ -1060,7 +1060,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Sound",
     tagline: "Sand on a singing steel plate, gathering into the figure of whichever note you play.",
     summary:
-      "A square steel plate is clamped at its centre and bowed into a note. Sand hops off the parts that move and comes to rest along the lines that stay still, drawing the note's figure grain by grain. Move across the screen to tune the plate: between notes the sand only shivers, and on the next one it races into a new figure. Bow sets how hard the plate is driven, Sand how much is scattered on it, and Tempo how quickly it changes note when left alone.",
+      "Sand on a bowed steel plate, gathering along the lines that stay still. Move across the screen to tune the plate: between notes the sand shivers, and on the next one it races into a new figure.",
     explanation: [
       { title: "Find the still lines", body: "Each note sets the plate ringing in a standing wave. Most of the plate moves up and down, but along certain lines it never moves at all." },
       { title: "Shake the sand", body: "Grains on a moving patch are tossed about and land a little further downhill of the motion, so over a few seconds they all end up on the still lines." },
@@ -1109,7 +1109,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Heat",
     tagline: "A black liquid crystal sheet that blooms through the spectrum wherever it is touched.",
     summary:
-      "A sheet of thermochromic film over a black backing. Where it is warmed it turns rust, gold, green, blue and violet, and as it cools it runs back down the spectrum to black. Left alone, an unseen hand presses a palm print onto it now and then. Your touch is a fingertip: move slowly and it burns hot and blue, swipe quickly and it leaves only a copper line. Warmth sets how much heat a touch gives, and Cooling how fast the sheet forgets.",
+      "A sheet of thermochromic film that runs through rust, gold, green, blue and violet wherever it is warmed, then cools back to black. Move slowly to burn it blue, or swipe for a copper line.",
     explanation: [
       { title: "Remember the heat", body: "The sheet keeps a temperature for every patch. A touch adds heat, it spreads a little sideways through the film, and it slowly bleeds away into the room." },
       { title: "Speed is temperature", body: "Each frame a fingertip gives the same heat, spread along however far it moved, so lingering burns hot and a quick swipe barely warms the film." },
@@ -1156,7 +1156,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Drawing",
     tagline: "Two pendulums swing a pen across cream paper, and a sweep of your hand flings it wide.",
     summary:
-      "A Victorian drawing machine: two pendulums swing a pen over a sheet of laid paper on a slowly turning table. Each swing dies away, so the pen spirals inward through dozens of loops and leaves a fine figure in blue-black ink, darker where lines cross. When the swing has died, the sheet clears and a new figure begins. Moving the pointer pushes the pendulums in the direction you move, so the pen flies out on a new path and the figure carries your gesture as it winds back in. Speed sets how fast the pen moves, Weight the line, and Damping how quickly each swing dies.",
+      "Two pendulums swing a pen over laid paper, spiralling inward into a fine figure of blue-black ink. Move the pointer to push the pendulums, and the figure carries your gesture as it winds back in.",
     explanation: [
       { title: "Swing the pendulums", body: "Each axis is driven by two pendulums at nearly the same rate. Their sum beats slowly, and x against y in a simple ratio, such as two to three, sets the figure." },
       { title: "Let it die away", body: "Every swing loses a little energy each cycle, so the loops shrink toward the middle, and the paper table turns slowly beneath the pen so they never retrace." },
@@ -1205,7 +1205,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Optics",
     tagline: "Two sheets of printed rings on a light table, and broad fringes that swing with the slightest move.",
     summary:
-      "Two clear acetate sheets, each printed with hundreds of fine concentric rings, lie on a warm light table, one on top of the other. Where the rings cross, big soft fringes appear that are printed on neither sheet. The top sheet slides with your hand, and because a shift of a single ring width moves every fringe across the disc, the smallest movement sends them sweeping. Pitch sets how fine the rings are, Scale how much larger the top sheet's rings are than the bottom's.",
+      "Two acetate sheets of fine rings on a light table, and big soft fringes printed on neither. The top sheet slides with your hand, so the smallest move sends the fringes sweeping.",
     explanation: [
       { title: "Print the rings", body: "Each sheet is a set of concentric rings, drawn from the distance to its centre. The lines are box-filtered over each pixel, so they stay crisp up close and fade to an even grey where they get finer than a pixel." },
       { title: "Stack the sheets", body: "Light from the table passes through the bottom ink and then the top, so the two multiply. Where rings fall between each other the light is blocked; where they line up it gets through. That slow alternation is the moiré." },
@@ -1251,7 +1251,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Caustics",
     tagline: "A sunlit pool seen from above, its tiled floor laced with light, and a fingertip trailing through the water.",
     summary:
-      "Looking straight down at an outdoor pool on a bright day: warm stone deck on one side, then the water, whose white mosaic floor and dark lane line are covered in a moving net of sunlight. Trail the pointer through the water and a wake spreads out behind it, bending the net and the tiles beneath it, and bouncing back off the pool wall. Left alone, a drop falls now and then. Sun sets how bright the caustics are, Depth how deep and blue the pool reads, and Wake how hard your finger pushes the water.",
+      "Looking down into an outdoor pool on a bright day, its mosaic floor covered in a moving net of sunlight. Trail the pointer through the water and the wake bends the light and bounces off the wall.",
     explanation: [
       { title: "Ripple the water", body: "A wave equation runs on a coarse grid twice a frame. Your fingertip presses the surface down along its path, a drop makes a sharp dimple, and the wall holds the water flat so ripples reflect off it." },
       { title: "Bend the light", body: "Where the surface is concave it focuses sunlight and where it is convex it spreads it, so each ripple shows on the floor as a ring of light and a ring of shade, worked out from the surface's curvature." },
@@ -1301,7 +1301,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Cartography",
     tagline: "A coast drawn live as a survey map, and a hand that raises islands out of the sea.",
     summary:
-      "A topographic map on cream paper: pale blue sea ringed with water-lines on one side, land on the other in brown contours, every fifth one heavier, over soft hypsometric tints and hill shading. The terrain is never quite still, so ridges creep and the coast slowly redraws itself. Move the pointer and the ground under it rises: sweep over the sea and an island surfaces, ringed at once by new contours, and a loop leaves an atoll with a lagoon. What you raise slowly wears back down. Detail sets the contour interval, Lift how fast the hand raises land, and Wear how quickly it erodes.",
+      "A coast drawn live as a topographic map, contours creeping as the terrain shifts. Sweep the pointer over the sea and an island surfaces, ringed at once by new contours, then slowly wears away.",
     explanation: [
       { title: "Shape the land", body: "The terrain is five octaves of smooth noise, each drifting its own way so the land morphs rather than slides, tilted so the sea lies on the left, plus whatever the hand has raised." },
       { title: "Raise it by hand", body: "A small grid remembers how much the pointer has lifted each spot. The hand pushes up a broad mound along its path, and each frame the raised land slumps toward its neighbours and wears a little lower." },
@@ -1350,7 +1350,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Fire",
     tagline: "One candle in a dark room, and the pointer is the air around it.",
     summary:
-      "A single ivory candle burns in a near-dark room. Its flame breathes and sways, and the warm light it throws flickers over the wax, the wall behind and the table beneath. The pointer is moving air: pass a hand near the flame and it bows away and sways back upright, sweep past quickly and it gutters, the room darkens, and a thin ribbon of smoke curls up before the flame steadies. Breath sets how strongly the air moves it, and Warmth the colour of the light.",
+      "A single candle in a near-dark room, its light flickering over wax, wall and table. The pointer is moving air: pass near and the flame bows, sweep past quickly and it gutters and smokes.",
     explanation: [
       { title: "Move the air", body: "The pointer's speed is air, felt more weakly the further it passes from the flame. It pushes the flame on an underdamped spring, so it bows, overshoots and sways back through upright." },
       { title: "Shape the flame", body: "The flame is a teardrop, round at the root and drawn to a tip, bent further the higher up you go, with turbulence that grows as the air disturbs it: a blue root, a white core and an orange envelope." },
@@ -1397,7 +1397,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Botanical",
     tagline: "A field of tall grass at golden hour that you can run your hand through.",
     summary:
-      "Low sun over a meadow: six rows of grass from hazy distance to a dark foreground, every blade outlined in gold where the light shines through it, wild oat heads nodding, pollen drifting, and gusts rolling across the field. Trail the pointer through the grass and the blades you pass are dragged along and parted around your hand, then spring back and sway past upright, so every sweep sends a wave through the field. Wind sets how hard it blows, Glow how strongly the sun comes through, and Brush how firmly your hand moves the grass.",
+      "Tall grass at golden hour, every blade outlined in gold and gusts rolling across the field. Trail the pointer through it and the blades part around your hand, then spring back in a wave.",
     explanation: [
       { title: "Plant the rows", body: "Six rows of grass, from short and dense near the horizon to tall and sparse up close. Each pixel only looks at the five blades nearest it in each row, picked by hashing which slot along the row it falls in." },
       { title: "Bend each blade", body: "A blade bends as a curve that leans more toward its tip. Its bend is the wind, a steady lean plus swells and gust fronts that roll across the field, plus whatever the hand has pushed it." },
@@ -1446,7 +1446,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Bioluminescence",
     tagline: "A beach at night where the breaking surf glows blue, and so does your touch.",
     summary:
-      "Standing on a dark beach under the stars, looking out to sea. The water is full of plankton that flash blue when disturbed, so every breaker lights up along its lip, whitewater pours glowing down its face as it collapses, the swash carries the light up the sand and drains it back, and the glow dies away in a second or two. Move the pointer over the water and it leaves a trail of thousands of blue sparks that drifts with the swash; brush the wet sand and it sparkles too. Surf sets how big and fast the waves are, Glow how bright the plankton are, and Linger how long their light lasts.",
+      "A dark beach where the plankton flash blue, so every breaker lights up along its lip and the swash carries the glow up the sand. Move over the water and you leave a trail of blue sparks.",
     explanation: [
       { title: "Stand on the beach", body: "The camera stands a step up the sand looking out to sea, so every pixel below the horizon maps to a point on the ground, from the sand at your feet to the far water." },
       { title: "Roll the waves in", body: "Three waves cycle in turn. Each crest travels in, rises and breaks, then runs up the sand as swash at exactly the speed it arrived, slows to a stop and drains back, so the motion never jumps." },
@@ -1496,7 +1496,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Ceramics",
     tagline: "A broken black bowl you mend with liquid gold.",
     summary:
-      "A close look into a glossy black tenmoku bowl, crazed and broken along wandering fractures. Gold runs into the breaks: it arrives molten and orange, flows along the fracture and into its branches, cools to a raised polished bead, and after half a minute slowly sinks back so the bowl never fills for good. The bowl pours a little on its own; touch near any crack and gold pours from your fingertip into the network, while the pointer also carries a small lamp whose glint slides along the gold and across the glaze. Reach sets how far a pour runs, Pour how wide the pointer pours, and Shine how bright the studio light is.",
+      "A broken black tenmoku bowl, mended with gold that flows molten along each fracture and cools to a polished bead. Touch near a crack to pour, and the lamp you carry glints along the gold.",
     explanation: [
       { title: "Break the bowl", body: "The fractures are the edges of a warped Voronoi pattern, with about a third of the edges left whole, so the breaks wander, branch and dead-end like a real break. A finer, fainter crazing pattern sits in the glaze but never carries gold." },
       { title: "Let the gold run", body: "A texture marks which texels lie on a fracture. Each step, gold moves one texel along the fracture from its richest neighbour, losing a little, so a pour runs a fair way and then stops. Steps are uneven on purpose, so the front creeps rather than marches." },
@@ -1548,7 +1548,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Horology",
     tagline: "A watch movement ticking under a lamp you hold.",
     summary:
-      "A close look through the caseback of a mechanical watch. The round main plate is grained in overlapping circles, the bridges carry Geneva stripes and polished bevels, and the gilt wheels, blued screws and rubies sit between them. The balance swings back and forth, its hairspring breathing, and each swing lets the escape wheel go by half a tooth, so the train moves in ticks. The pointer carries a small lamp, so every finish lights up in its own way as you pass over it. Press and drag to wind the mainspring: the ratchet wheel turns and the balance swings wider, then slowly runs down. Lamp sets the brightness and Rate the speed of the beat.",
+      "A watch movement seen through the caseback, its balance swinging and its train moving in ticks. The pointer carries a lamp across the finishes, and a press and drag winds the mainspring.",
     explanation: [
       { title: "Build it in layers", body: "Everything is a 2D distance field, drawn from the plate up: barrel, three gilt wheels, the steel escape wheel and lever, the balance and hairspring, then the bridges, ratchet wheel and balance cock. Each layer first darkens what is below it with a shadow offset toward the lamp by its height." },
       { title: "Cut real teeth", body: "A wheel's teeth come from folding the angle into one tooth's sector and measuring a tapered tooth there, so a wheel of 143 teeth costs the same as one of 15. The escape wheel's teeth lean and widen into clubs, and the ratchet wheel's sawtooth measures its steep faces across, not radially, so they stay sharp." },
@@ -1595,7 +1595,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Calligraphy",
     tagline: "A brush, a sheet of washi, and one circle of ink.",
     summary:
-      "A sheet of warm washi paper with long fibres in it. An unseen hand paints an ensō, the Zen circle made in one stroke: heavy and wet where the brush first presses down, thinning as it travels, and running out of ink at the end so the last of it splits into dry bristle marks. A vermilion seal goes on beside it, and after a while the sheet is lifted and a new circle begins. Press and drag to paint yourself. A slow hand presses the brush harder and lays a wide, wet line; a quick one lifts it to the tip, and as the ink runs out along a stroke the bristles split. Ink sets how dark the ink is, and Brush the size of the brush.",
+      "Warm washi paper and one circle of ink, wet where the brush lands and splitting into dry bristle marks where it runs out. Press and drag to paint your own: a slow hand lays a wide, wet line.",
     explanation: [
       { title: "Model a brush", body: "Each frame the brush stamps one segment from where it was to where it is. Across the segment, the brush is split into 38 bristles, and each one keeps painting only while the brush still holds more ink than that bristle's own threshold, so a running-dry brush leaves streaks that follow the stroke." },
       { title: "Let the ink soak", body: "The sheet keeps suspended pigment, settled pigment and water per texel. Water wicks from wet paper into dry, faster along the fibres, and carries pigment with it while the fibres filter some out, so every wet stroke bleeds into a pale grey feather. Pigment settles as the water goes, a little more at the drying edge." },
@@ -1644,7 +1644,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Festival",
     tagline: "Paper lanterns rising from a still lake, and your hand is the warm air.",
     summary:
-      "A night lake under a dark sky. Paper sky lanterns rise from boats across the water, each lit from the flame inside, swaying as they climb and slowly drifting away, while hundreds more rise as tiny sparks above the far hills. The lake mirrors all of it, broken into long streaks by slow ripples. Moving the pointer is a breath of warm air: lanterns near your hand are pushed along its path and lifted. Press to let a lantern go from under your hand, and hold to release more. Glow sets how much light the lanterns throw into the night, and Lanterns how many are released.",
+      "Paper sky lanterns rising from boats on a still night lake, mirrored in its slow ripples. The pointer is warm air that lifts the lanterns near it, and a press lets a new one go.",
     explanation: [
       { title: "Move the near lanterns on the CPU", body: "Up to 44 near lanterns are kept in a list. Each rises at a pace set by its size, sways on two slow sines, drifts away as it climbs so it shrinks, and is pushed by the air the pointer stirs. They are sorted far to near and sent to the shader as a uniform array." },
       { title: "Draw a paper lantern", body: "A lantern is a small distance field: a bag wider at the top and open at the bottom. Inside it is lit by the flame, brightest at the mouth and dimmer toward the top, with faint ribs, a darker wire ring at the mouth, a flame point and a halo in the air." },
@@ -1691,7 +1691,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Marbling",
     tagline: "Drop paint on water, pull a stylus through it, and watch it marble.",
     summary:
-      "A tray of dark size with paint floating on it, the way Turkish ebru paper is marbled. Drops of cream, oxblood, ochre, indigo and verdigris spread into rings, combs pull them into stripes and back again, and wide waves bend the stripes into chevrons, all with edges that stay razor sharp however thin they are drawn. Little flowers appear where a drop is laid inside another and a stylus is drawn up through them. Press to drop paint and hold to let it spread; drag to pull a stylus through the paint. Left alone, the tray is skimmed clean with a strip of paper and a new pattern begins. Drop size sets how much paint each drop carries, and Stylus how wide a line the stylus pulls.",
+      "Paint floating on a dark tray, marbled the Turkish way into rings, stripes and chevrons with razor sharp edges. Press to drop paint, and drag to pull a stylus through it.",
     explanation: [
       { title: "Every move is a map", body: "A drop of paint pushes everything around it outward without changing its area, and a stylus or comb slides the paint near it along its line. Both are exact formulas, so the tray is kept as a list of moves rather than a grid of paint." },
       { title: "Walk the list backwards", body: "For each pixel the moves are undone from newest to oldest. If the point lands inside a drop, that is its colour; otherwise it carries on, and past the oldest move it reads the tray as it was last baked." },
@@ -1740,7 +1740,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Photography",
     tagline: "A night avenue through a fast lens, and focus follows your hand.",
     summary:
-      "A long city avenue at night, seen from a balcony through a fast lens. Brick, stone, concrete and glass buildings line the avenue in perspective, some set back behind their neighbours, with cornices, window reveals and lit offices and shopfronts. Lamp posts light pools on the wet road, cars, vans, taxis and buses come and go with their bodies catching the street light, their headlights throwing beams ahead and their tail lights streaking in the reflections, signals change at the crossings, towers rise at the far end, and string lights hang across the balcony. Only one depth is ever sharp: everything else spreads into bokeh, hexagonal from the aperture blades, brighter at the rim, squeezed into cat's eyes toward the corners and fringed magenta in front of focus and green behind it. Point at anything and the lens pulls focus to it, melting the rest. Left alone, it racks slowly between the far end of the avenue, the near blocks and the bulbs. Aperture sets how shallow the focus is, and Exposure how bright the lights.",
+      "A night avenue seen through a fast lens, with only one depth sharp and everything else melting into bokeh. Point at anything and the lens pulls focus to it.",
     explanation: [
       { title: "A street in perspective", body: "The camera stands on a balcony fourteen metres up, looking down an avenue. Facades, road, lamps, cars and windows all sit at real distances in metres and are projected to the screen, so the street converges on a vanishing point as a real one does, and every light knows how far away it is." },
       { title: "The circle of confusion", body: "A light that is out of focus spreads into a disc whose radius is the aperture times how far it is from the focus distance, measured in diopters, one over the distance. A lit window is a small rectangle spread the same way. The same light spread wider is dimmer, so out-of-focus lights melt into large soft discs while the ones in focus are small and sharp." },
@@ -1791,7 +1791,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Pond",
     tagline: "A garden pond seen from above, and the koi come to your hand.",
     summary:
-      "Looking straight down into a shallow garden pond on a bright day. Koi of several varieties, red and white kohaku, three coloured sanke and showa, gold ogon, platinum, brown chagoi, tancho with its single red crown and blue asagi, swim over a bed of river stones and weed, their fins trailing and their bodies flexing with every stroke. Sunlight breaks into caustics on the stones, the sky and the trees overhead reflect off the surface, lily pads float in one corner and ginkgo leaves drift across. Hold still over the water and the nearest fish come to look; move fast and they scatter. Press to scatter food, and they race to it and gulp at the surface. Sunlight sets the brightness of the day and Ripples how much the water moves.",
+      "Looking down into a sunlit garden pond, koi of many varieties gliding over river stones. Hold still and the nearest fish come to look, move fast and they scatter, press to scatter food.",
     explanation: [
       { title: "A head and a spine", body: "Each koi is a head that steers and ten points that follow it at fixed spacing, so the body bends along the path it swam. A travelling wave added on top, growing toward the tail and faster when the fish hurries, makes it swim rather than slide." },
       { title: "Simple wants, added up", body: "Every fish adds up a few pulls: a slow wander, the nearest food, a quiet hand to look at, a quick hand to flee, room from the others and the pond's edges. Turning is limited, so they arc rather than snap." },
@@ -1843,7 +1843,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Hi-fi",
     tagline: "A record turning under a still lamp; lean in and the light swings across the grooves.",
     summary:
-      "A record deck seen from straight above on a walnut veneer plinth, under one warm lamp and a window. The record turns at thirty-three and a third, its grooves throwing the lamp back as a bow tie of light through the spindle, fringed with the faint rainbow a groove makes as a grating. Track gaps, the run-out loop and a scratched matrix number show in the vinyl, dust and fine scratches turn with it and flash as they cross the light, and the cream label carries its print around. The deck is machined: chamfered black keys with their legends and speed light, a brushed pitch plate with its scale and ridged fader, a turned pivot housing and anti-skate knob, a chrome arm tube, a steel counterweight, and the headshell and cartridge, all casting soft shadows from the lamp. Move and you move your head over the deck, so the bow tie swings as it does when you lean in to look; press on the record to hold it, drag to scratch it back and forth, and let go for the motor to bring it back up to speed. The deck works: START stops and starts the platter, 33 and 45 pick the speed, and the pitch fader trims it by up to 8%. Touch the deck and it starts to sound, with a speaker button to mute it and Volume for the level: surface crackle that follows the platter's speed, a whistle of noise under a dragging hand, and the clicks of the keys. Lamp sets how bright the light is.",
+      "A record turning on a walnut deck under one warm lamp, its grooves throwing back a bow tie of light. Move to lean in and swing the light; press the record to hold it or drag to scratch. The keys and pitch fader work.",
     explanation: [
       { title: "Light off the grooves", body: "The grooves are tiny concentric ridges, so they only reflect the lamp where the direction halfway between the lamp and your eye is square to them. That happens along the line through the spindle toward the lamp, which is why a record shows a bow tie of light that stays put while the record turns under it." },
       { title: "A rainbow from a grating", body: "Grooves a tenth of a millimetre apart split light by wavelength, like a CD. Either side of the white streak each colour peaks at a slightly different angle, so the light fringes into faint red, green and blue." },
@@ -1895,7 +1895,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Winter",
     tagline: "Fresh snow on a garden bench; write in it and the falling snow fills your writing back in.",
     summary:
-      "A teak garden bench seen from straight above under a fresh fall of snow, the snow cushioned over each slat and slumping round its edges, with dark gaps between. A low winter sun throws the long blue shadow of a bare tree across it, trunk first and then every limb and twig, softer the higher they are, swaying a little in the wind. Flakes still drift down past you, a few dry maple leaves lie dusted with snow, and here and there a crystal catches the sun. Press and drag to write: the fingertip digs a trench down to the wet wood, its walls lit on one side and blue on the other, the snow it moves heaped along both sides. New snow keeps settling, so whatever you write fills back in over a minute or two. Left alone, an unseen finger draws a heart. Finger sets how wide the fingertip is, Sun how high the sun stands, and Snowfall how many flakes are falling.",
+      "Fresh snow on a teak bench under the shadow of a bare tree. Press and drag to write down to the wet wood, and the falling snow fills your writing back in over a minute or two.",
     explanation: [
       { title: "A depth of snow", body: "The bench is a grid of numbers: how deep the snow lies at each point. It is laid once, a little uneven from the wind and rounded off over every slat's edge, and the picture is lit from it as a surface." },
       { title: "A fingertip through it", body: "Each frame the fingertip sweeps a short stroke. Inside it the snow drops to a thin film with rounded walls. A blurred copy of how much has been dug out spreads outward, and wherever it is more than what was dug right there, just outside the walls, the snow stands up as a ridge, so crossing strokes stay smooth. Every frame the whole grid also creeps back toward the depth it fell to, which is the new snow filling your marks in." },
@@ -1948,7 +1948,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Desk",
     tagline: "A Newton's cradle on a desk; take hold of a ball, or three, and let go.",
     summary:
-      "A Newton's cradle under a studio softbox: five polished steel balls hung on fine nylon lines from a chrome frame, standing in a lacquered walnut base on a dark linen desk. Every ball is a mirror, so each one carries the softbox, a cool strip light, a white card, the walnut and its neighbours, and the neighbours inside them; the lacquer mirrors the balls back at a glancing angle, and the softbox lays a soft shadow of each ball and rod on the wood. It starts with one ball let go, so it clacks at once, one in and one out, and an unseen hand lifts an end again once it has nearly settled. Press a ball to take hold of it and drag to lift it; pull a middle one and the balls beside it come too, so you can let go of two or three and watch the same number fly out the other side. Moving the pointer leans the camera a little, so the reflections slide over the steel. Touch it and it starts to sound, with a speaker button to mute it: each knock is a click of steel on steel, louder and brighter the harder they meet. Air sets how quickly the swing dies away and Volume the level of the clacks.",
+      "A Newton's cradle of polished steel balls, each one a mirror of the room and its neighbours. Take hold of one, or three, and let go to watch the same number fly out the other side.",
     explanation: [
       { title: "Five pendulums", body: "Each ball hangs on a line, and gravity pulls it back toward the bottom. The swing is worked out sixteen times a frame from the true pull at each angle, so a high lift swings a little slower than a low one, as a real pendulum does." },
       { title: "Knocks pass straight through", body: "Where two balls meet, their speeds are traded: equal steel balls swap almost exactly, so the moving one stops dead and the one it hit takes over, and that happens down the row in one instant. Two balls in send two out because the second one arrives a moment later and goes through the same way. Each knock loses a little, which slowly gets the middle balls moving." },
@@ -1996,7 +1996,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Sculpture",
     tagline: "A hanging mobile in a white gallery, turning in the air your hand moves.",
     summary:
-      "A hanging mobile in a white gallery: seven enamelled steel plates, red, black, yellow, blue and white, on a chain of six balanced wire arms, each arm turning freely on the wire it hangs from. A warm spotlight high on the left and a weak cool one on the right throw two shadows of every plate and wire onto the plaster wall, crisp where the piece is close to it and softer as it turns away, and a plate seen from behind falls into its own shade. Slow room air keeps it turning from the first frame. Sweep the pointer past it and the air you move pushes the plates nearest your hand, and the push carries up the chain; press a plate and drag sideways to turn it by hand, then let go and watch the whole piece settle into a new arrangement. Air sets how much the air holds the arms back, and Light how bright the spotlights are.",
+      "A hanging mobile of enamelled plates in a white gallery, turning slowly and throwing two shadows on the wall. Sweep the pointer past to push it with air, or press a plate and drag to turn it.",
     explanation: [
       { title: "Balanced by weight", body: "Each arm carries a plate at one end and the rest of the chain at the other, and its hanging point sits exactly where the two balance. The weights come from the plates' sizes, so the long and short ends fall out the way a sculptor would find them, by balancing." },
       { title: "Turning in the air", body: "Every arm turns about its wire, slowed by its own weight spread along it and by the air. A sweep of the hand pushes on the plates near it, hardest on those turned broadside to the push, and each push also turns the arms above a little, so the whole piece answers." },
@@ -2042,7 +2042,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Stained glass",
     tagline: "Two stained glass windows in a dark stone nave, and the sun follows your hand.",
     summary:
-      "Two tall pointed windows of old stained glass set deep in the wall of a dim stone nave, deep blue and ruby pieces in lead, a border of alternating panes, a roundel of ruby and gold petals in each, iron bars across them, and the painter's dark wash and trace lines on the glass. The sun is behind them: its light comes through as coloured beams in the dusty air and lays a long, soft picture of both windows on the worn flagstones, blurred by the width of the sun and the old glass, and the polished floor mirrors the windows faintly. Clouds pass over the sun, so the room brightens and dims. Move the pointer and you move the sun: across the screen swings it from side to side, up raises it, so the coloured picture slides, stretches and shortens across the floor and the beams swing with it. Haze sets how much dust hangs in the air, and Clouds how often they cover the sun.",
+      "Two stained glass windows in a dim stone nave, laying a soft coloured picture of themselves on the floor through dusty beams. Move the pointer to move the sun, and the picture slides and stretches.",
     explanation: [
       { title: "Glass and lead", body: "Each window is drawn as pieces: the nearest of a scattered set of points owns each spot of glass, and the lead runs along the lines halfway between. Every piece gets a colour, mostly deep blue and ruby, and a thickness that darkens it, with streaks and bubbles in the glass and the painter's dark wash against the lead." },
       { title: "One question about the sun", body: "Everywhere in the room the picture asks the same thing: looking from here toward the sun, which piece of glass is in the way? The answer is the colour of the light that reaches that spot. The floor asks it four times across the sun's width, which is what softens the picture there." },
@@ -2089,7 +2089,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Op art",
     tagline: "A printed chequerboard that swells into coloured spheres wherever your hand goes.",
     summary:
-      "A chequerboard screen printed in black ink on off-white paper, in the manner of the op art of the sixties, with a slow current running through it. In places the paper swells toward you: the squares near each crown grow, those round its foot crowd together, the grid bends but never breaks, and as the paper rises a dot of the opposite colour opens in every square, square at the foot and round at the crown, while black and white give way to two inks graded from foot to crown. By itself the board swells in turns: a sphere rises somewhere on the right, holds and breathes, and sinks flat again as the next one rises somewhere else. A third follows your hand on a soft spring: it rises as the pointer arrives, swells further while you press, overshoots when you flick, and the others sink and lean aside when it comes close. Rows sets how fine the board is printed and Colour how far the inks come in.",
+      "An op art chequerboard printed in black on off-white, swelling in places into coloured spheres while the grid bends but never breaks. One sphere follows your hand, and swells further while you press.",
     explanation: [
       { title: "A lens in the board", body: "Nothing is built in 3D. Every pixel asks which square of the flat board it would show if the paper were pushed out there: near a crown it reads a point pulled in toward the centre, so the squares look magnified, and round the foot the squares crowd. The pull is never more than two and a half times, so the board can bend but not fold." },
       { title: "Dots that open", body: "Each square carries a dot of the other colour whose size follows the height of the paper. At the foot it is a small square, and toward the crown it grows and rounds into a circle, which is what makes the swelling read as a sphere even before the shading does." },
@@ -2136,7 +2136,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Tiling",
     tagline: "A Penrose tiling that never repeats, whose tiles turn over in waves under your hand.",
     summary:
-      "A floor of glazed rhombs, thick ones in indigo and teal and thin ones in saffron and coral, laid as a Penrose tiling: it fills the plane edge to edge and never repeats, yet the same ten-pointed star recurs at every scale. Colour radiates from the star at its centre of symmetry and fades into cream tiles in relief further out. The tiling is not drawn, it is solved per pixel from five families of parallel lines. Your hand moves the lines, and as it does small groups of three tiles filling a hexagon turn over to fill it the other way. Every arrangement along the way is still a perfect Penrose tiling. Each flip dissolves from the old tiles to the new over about half a second with a warm glow. Pressing slowly stirs the lines so flips keep running through the floor. Scale sets the tile size, Colour how far the glaze reaches and Reach how far your hand moves the lines.",
+      "Glazed rhombs laid as a Penrose tiling that never repeats. Your hand shifts the lines it is solved from, so groups of tiles turn over in glowing waves, and every step is still a perfect tiling.",
     explanation: [
       { title: "Five sets of lines", body: "De Bruijn showed that a Penrose tiling is a grid in disguise: draw five families of evenly spaced parallel lines at 72 degrees to each other, and every crossing of two lines becomes one rhomb. Thick where the families meet at 72 degrees, thin where they meet at 144." },
       { title: "Finding the tile", body: "For each pixel the shader guesses where it lands in the grid, then tries the four nearest crossings for each of the ten pairs of families and keeps the rhomb that contains it. Forty small tests, no textures and no lookup tables." },
@@ -2178,7 +2178,7 @@ const ENTRIES: readonly Entry[] = [
     category: "Weather",
     tagline: "A live weather chart where your hand is a storm, and the wind wheels round it.",
     summary:
-      "A synoptic weather chart in motion. Highs and lows drift east across it, the isobars bend round them every 4 hPa, and the wind is everywhere: shaded by its speed from still navy through teal and green to yellow, orange and magenta, and drawn as thousands of fine streaks that run along the isobars, anticlockwise round each low and slowly turning in toward it. Each centre carries its H or L and its pressure. A broad high keeps the air calm under the headline. Your hand brings a storm of its own: it rises where the pointer arrives, follows it on a soft spring, and deepens while you press, so the isobars crowd round it, the pressure at its centre falls and the winds spin up into a magenta ring with a calm eye. Storm sets how deep it goes, Density how many streaks fly and Colour how much of the speed shading shows.",
+      "A live weather chart, its highs and lows drifting east and thousands of wind streaks shaded by speed. Your hand is a storm that deepens while you press, crowding the isobars into a magenta ring.",
     explanation: [
       { title: "One pressure field", body: "Everything comes from one number per point: the pressure, a slow fall toward the north plus a Gaussian bump for each high and low. Its contours are the isobars, and its slope gives the wind." },
       { title: "Wind from the slope", body: "Away from the ground, wind blows along the isobars rather than down the slope, because the Earth turns under it: anticlockwise round a low in the northern hemisphere, faster where the isobars are close. A little friction turns it in toward the low, as surface wind does." },

@@ -94,7 +94,7 @@ Each effect carries three layers, and the page reveals them in that order:
 
 ```ts
 tagline      // one sentence about the image. Hero and card.
-summary      // what makes it, and what the controls do. "How it works" panel.
+summary      // the lead of "How it works": what it is and what the pointer does, at most 240 characters
 explanation  // three named stages, in plain language.
 technical    // insight, pipeline, techniques, notes, source. Collapsed.
 ```

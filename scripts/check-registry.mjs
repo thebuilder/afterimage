@@ -15,6 +15,10 @@ const REQUIRED_PARAMS = ["res", "mouse", "time"]
 // The original thirteen effects predate the one-a-day run and carry no date.
 // Everything after them is a daily drop and must say which day it went live.
 const UNDATED = 13
+// The summary is the lead paragraph of How it works, set large. Past this it
+// fills a phone screen before any of the article shows. The detail belongs in
+// the explanation and the rationale, which sit below it.
+const MAX_SUMMARY = 240
 const RATIONALE_KEYS = ["idea", "firstSeconds", "interaction", "headline", "nearest", "risks"]
 
 const arg = process.argv[2]
@@ -61,6 +65,12 @@ for (const [index, e] of effects.entries()) {
   {
     const missing = RATIONALE_KEYS.filter((k) => !e.rationale?.includes(k))
     if (missing.length) problems.push(`${at}: rationale is missing ${missing.join(", ")}`)
+  }
+
+  // 3c. A lead, not an essay.
+  if (!e.summary) problems.push(`${at}: empty or missing summary`)
+  else if (e.summary.length > MAX_SUMMARY) {
+    problems.push(`${at}: summary is ${e.summary.length} characters, keep it to ${MAX_SUMMARY}`)
   }
 
   // 3. Shape of the entry and of every control.

@@ -946,11 +946,11 @@ function HowItWorks({
         <h2 className="mt-3 font-medium text-6xl leading-[0.9] tracking-tighter sm:text-8xl">
           {effect.name}
         </h2>
-        <p className="mt-8 max-w-[38ch] text-fg/85 text-xl leading-snug tracking-tight sm:text-2xl">
+        <p className="mt-6 max-w-[38ch] text-fg/85 text-lg leading-snug tracking-tight sm:mt-8 sm:text-2xl">
           {effect.summary}
         </p>
 
-        <div className="mt-16 grid gap-14">
+        <div className="mt-12 grid gap-14 sm:mt-16">
           <Passage title="How it is made">
             <p className="text-dim leading-relaxed">
               {effect.explanation.map((stage) => (
