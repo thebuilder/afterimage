@@ -116,6 +116,8 @@ import { createPenrose } from "./penrose/pipeline"
 import penroseScene from "./penrose/scene.wgsl"
 import { createIsobar } from "./isobar/pipeline"
 import isobarScene from "./isobar/scene.wgsl"
+import { createGlyph } from "./glyph/pipeline"
+import glyphScene from "./glyph/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2211,6 +2213,47 @@ const ENTRIES: readonly Entry[] = [
       ctl("colour", "Colour", 0, 1, 0.01, 1),
     ],
     create: (setup) => createIsobar(setup, { scene: isobarScene }),
+  },
+  {
+    id: "glyph",
+    touch: "drag",
+    name: "Glyph Tide",
+    published: "2026-12-03",
+    category: "Typography",
+    tagline: "A tide of dot matrix type, and waves of scrambling letters wherever your hand goes.",
+    summary:
+      "The screen is a grid of dot matrix characters on near black, and a slow, warped tide flows through it. Each cell shows the character whose ink matches the tide there, from a single dot through colon, dash, equals, plus, star, hash and percent to a dense at sign, so the flow reads as shades of type, cream at the edges and coral where it runs thickest. The dots that are off still glow faintly, as on a display at rest. Every few seconds a wave runs out from somewhere on the right, and where it passes the characters scramble through letters and digits in a warm signal colour before settling back into the tide. Your hand lifts the ink beneath it and leaves a wake of waves as it moves, and pressing drops strong ones that open a whole field of scrambling type. Rows sets how large the type is and Colour how far the coral and signal colours come in.",
+    explanation: [
+      { title: "Shades of type", body: "Ten characters, from a dot to an at sign, are ordered by how much ink they carry. A field of warped noise picks one for each cell, nudged by a per-cell random amount so the steps between shades never line up into bands." },
+      { title: "A font in numbers", body: "Every character is a 5 by 7 dot matrix stored as 35 bits, 46 of them for the shade ramp, the letters and the digits. Each pixel finds its cell, its dot in the cell, and whether that bit is set, then draws a round dot." },
+      { title: "Waves", body: "Eight rings at a time grow from where they were dropped and fade as they go. Where a ring passes a cell its strength beats a per-cell threshold, and the cell swaps its shade for a letter or digit that changes many times a second." },
+    ],
+    rationale: {
+      idea: "A screen of dot matrix type that flows like a tide, and your hand sends waves through it that scramble the characters into letters.",
+      firstSeconds: "A dark display of glowing characters, shades of type drifting slowly with a coral core, and a wave of amber letters rippling out from one spot and settling back.",
+      interaction: "Moving the pointer lifts the type beneath it and leaves a wake of scrambling letters, and pressing drops waves that open a whole field of them, so you are writing into the screen rather than steering a cursor.",
+      headline: "The tide is held back from the lower left of a wide screen and the bottom of a tall one, where only faint dots and dashes remain, and the waves start on the right, so the title sits over a quiet dark field.",
+      nearest: "Letterlight, also made of letters, but a lit sculpture; Lowlight Harbor, also a pixel display, but a dithered picture. Glyph Tide is pure type: shades and scrambles of a dot matrix font with nothing depicted.",
+      risks: "Type everywhere could be noisy, so the shade ramp is calm and only waves bring letters. Scrambling could look like a cheap hacker trope, so it stays brief, warm and in rings that settle. And small dots can alias, so every dot is drawn round with a one-pixel soft edge and the type is sized from the screen height.",
+    },
+    technical: {
+      insight: "A dot matrix font fits in uniforms as two 32-bit words per character, so a full screen of live, changing type costs one bit test per pixel.",
+      pipeline: [
+        "cpu · eight wave slots: a soft wave whenever the hand moves far enough, strong ones while pressed, and one every few seconds by itself on the right",
+        "fragment · cell from the pixel, the tide as domain-warped noise at the cell's centre, faded lower left, lifted under the hand, ring strengths from the eight waves",
+        "fragment · a shade glyph dithered by cell or, where a wave beats the cell's threshold, a letter or digit re-chosen many times a second; then the cell's dot, its bit, and a round antialiased dot",
+      ],
+      techniques: ["dot matrix font", "ASCII shading", "domain warping", "expanding rings", "analytic antialiasing"],
+      notes:
+        "Cells are 6 by 9 dots, the 5 by 7 glyph with spacing. The shade ramp is space . : - = + * # % @ and the scramble set is A to Z and 0 to 9, 46 glyphs as vec2u bitmaps. A ring's radius grows 0.42 board units a second over 3.5 s with a widening Gaussian band. A tall screen scales rows by 0.62 over aspect so a phone keeps about 30 columns.",
+      source: "src/effects/glyph",
+    },
+    accent: "#ff6133",
+    controls: [
+      ctl("rows", "Rows", 20, 56, 1, 32),
+      ctl("colour", "Colour", 0, 1, 0.01, 1),
+    ],
+    create: (setup) => createGlyph(setup, { scene: glyphScene }),
   },
 ]
 
