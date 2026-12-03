@@ -6,9 +6,14 @@
 //
 // Moving the offsets along the "phason" direction (a shift that keeps their
 // sum fixed) leaves the tiling Penrose but flips small groups of tiles: three
-// rhombs filling a hexagon turn over to fill it the other way. That is what
-// the hand does here. Tiles that flipped in the last moment dissolve from
-// the old shape to the new and glow as they settle.
+// rhombs filling a hexagon turn over to fill it the other way. Here the
+// shift is a field over the plane, not one number, so flips happen only
+// where the field changes: in a lens under the hand and along rings that a
+// press sends out. Each tile reads the field at its pentagrid crossing.
+// The three tiles of a hexagon about to flip have crossings that meet at
+// the moment of the flip, so they always agree and the hexagon turns over
+// whole. Tiles that flipped in the last moment dissolve from the old shape
+// to the new and glow as they settle.
 import { hash21 } from "../../shaders/common.wgsl";
 
 struct View {
@@ -16,8 +21,11 @@ struct View {
   aspect: f32,
   time: f32,
   frame: vec4f,  // origin x, origin y (screen units), tiles per screen height, rotation
-  phase: vec4f,  // phason shift now (xy) and a moment ago (zw)
-  glow: vec4f,   // flip glow strength, colour 0..1, _, _
+  base: vec4f,   // phason shift of the whole floor (xy), lens radius, ring speed
+  lens: array<vec4f, 3>,  // now, halfway, a moment ago: hand xy (tiles), direction, strength
+  rip: array<vec4f, 4>,   // ring origin xy (tiles), age now (s, negative when unused), sheen
+  ripD: array<vec4f, 4>,  // the shift each ring leaves behind it
+  glow: vec4f,   // flip glow strength, colour 0..1, lag seconds, ring front half width
 }
 @group(0) @binding(0) var<uniform> view: View;
 
@@ -46,6 +54,7 @@ struct Tile {
   k: vec2f,     // the two line indices
   ab: vec2f,    // position inside the rhomb along e_r and e_s, 0..1
   base: vec2f,  // the rhomb's corner in tiling space
+  x: vec2f,     // the crossing in pentagrid space
 }
 
 /// Which rhomb holds tiling point p, for offsets g: for each pair of line
@@ -86,10 +95,70 @@ fn locate(p: vec2f, g: array<f32, 5>) -> Tile {
           t.k = vec2f(kr, ks);
           t.ab = ab;
           t.base = base;
+          t.x = xs;
           return t;
         }
       }
     }
+  }
+  return t;
+}
+
+/// The phason shift at tiling point x, for state k: 0 now, 1 halfway, 2 a
+/// moment ago. The floor's base, plus the lens under the hand, plus every
+/// ring that has passed x.
+fn field(x: vec2f, k: i32) -> vec2f {
+  var f = view.base.xy;
+  let L = view.lens[k];
+  let R = view.base.z;
+  let w = 1.0 - smoothstep(0.35 * R, R, length(x - L.xy));
+  f += L.w * w * vec2f(cos(L.z), sin(L.z));
+  let back = f32(k) * 0.5 * view.glow.z;
+  for (var i = 0; i < 4; i++) {
+    let r = view.rip[i];
+    let age = r.z - back;
+    if (age > 0.0) {
+      let front = age * view.base.w;
+      f += view.ripD[i].xy * smoothstep(front + view.glow.w, front - view.glow.w, length(x - r.xy));
+    }
+  }
+  return f;
+}
+
+/// Whether the field changes anywhere near x, so a tile there has to read
+/// it at its own crossing rather than at the pixel.
+fn busy(x: vec2f, k: i32) -> bool {
+  let L = view.lens[k];
+  if (L.w > 0.002 && length(x - L.xy) < view.base.z + 2.0) { return true; }
+  let back = f32(k) * 0.5 * view.glow.z;
+  for (var i = 0; i < 4; i++) {
+    let r = view.rip[i];
+    let age = r.z - back;
+    if (age > 0.0 && abs(length(x - r.xy) - age * view.base.w) < view.glow.w + 2.0) { return true; }
+  }
+  return false;
+}
+
+/// The tile at p for state k. Where the field varies, start from the tile
+/// of the floor's base shift, which is one clean tiling, read the field at
+/// that tile's crossing and solve again, until the tile agrees with itself.
+/// Starting from a tile rather than the pixel keeps every pixel of a tile
+/// on the same answer, and the crossings of a hexagon's three tiles close
+/// in on one point as it nears its flip, so the hexagon turns over whole.
+fn solve(p: vec2f, k: i32) -> Tile {
+  if (!busy(p, k)) { return locate(p, gammas(field(p, k))); }
+  var g = gammas(view.base.xy);
+  var t = locate(p, g);
+  if (!t.found) { return t; }
+  for (var i = 0; i < 3; i++) {
+    var sumG = vec2f(0.0);
+    for (var j = 0; j < 5; j++) { sumG += g[j] * dirE(j); }
+    g = gammas(field(2.5 * t.x + sumG, k));
+    let t2 = locate(p, g);
+    if (!t2.found) { break; }
+    let same = all(tileId(t2) == tileId(t));
+    t = t2;
+    if (same) { break; }
   }
   return t;
 }
@@ -100,7 +169,7 @@ fn tileId(t: Tile) -> vec4f {
 }
 
 /// A tile's glaze, bevel, inset line and joint; w is the joint's share.
-fn shade(t: Tile, p: vec2f, px: f32) -> vec4f {
+fn shade(t: Tile, p: vec2f, px: f32, hand: f32) -> vec4f {
   let thick = abs(t.s - t.r) == 1 || abs(t.s - t.r) == 4;
   let er = dirE(t.r);
   let es = dirE(t.s);
@@ -119,7 +188,11 @@ fn shade(t: Tile, p: vec2f, px: f32) -> vec4f {
   // Colour radiates from the star at the centre of symmetry; further out
   // the tiles turn tone on tone, cream relief on cream, which leaves a calm
   // field for the headline.
-  let bloom = smoothstep(9.5, 3.0, length(p)) * view.glow.y;
+  // The hand wakes the glaze too, tile by tile, so you can see where it is.
+  let centre = t.base + 0.5 * (er + es);
+  let R = view.base.z;
+  let near = smoothstep(R * 1.35, R * 0.45, length(centre - view.lens[0].xy) + (h - 0.5) * 0.8);
+  let bloom = max(smoothstep(9.5, 3.0, length(p)), near * hand) * view.glow.y;
   thickCol = mix(vec3f(0.86, 0.83, 0.76), thickCol, bloom);
   thinCol = mix(vec3f(0.93, 0.9, 0.84), thinCol, bloom);
   var col = select(thinCol, thickCol, thick) * (1.0 + (0.2 * h - 0.1) * (0.3 + 0.7 * bloom));
@@ -146,29 +219,43 @@ fn shade(t: Tile, p: vec2f, px: f32) -> vec4f {
   // One pixel in tiling units, for edges that stay one pixel soft.
   let px = view.frame.z / view.res.y;
 
-  // The shift now, a moment ago, and halfway between. A tile that differs
+  // The tile now, a moment ago, and halfway between. A tile that differs
   // between them flipped in that moment: it crossfades from the old tile to
   // the new one, a quarter of the way if it flipped just now and three
-  // quarters if it flipped in the earlier half, so a flip dissolves over
-  // about half a second instead of popping.
-  let now = locate(p, gammas(view.phase.xy));
-  let was = locate(p, gammas(view.phase.zw));
+  // quarters if it flipped in the earlier half, so a flip dissolves instead
+  // of popping.
+  let now = solve(p, 0);
   if (!now.found) {
     return vec4f(0.93, 0.9, 0.82, 1.0);
   }
-  var col = shade(now, p, px);
+  let hand = clamp(view.lens[0].w / 0.26, 0.0, 1.0) * 0.85;
+  var col = shade(now, p, px, hand);
+  let was = solve(p, 2);
   let changed = was.found && any(tileId(was) != tileId(now));
   if (changed) {
-    let half = locate(p, gammas(0.5 * (view.phase.xy + view.phase.zw)));
+    let half = solve(p, 1);
     let recent = !half.found || any(tileId(half) != tileId(now));
     let fresh = select(0.25, 0.75, !recent);
-    let old = shade(was, p, px);
+    let old = shade(was, p, px, hand);
     col = mix(old, col, fresh);
     // and a warm glow that settles as the tile does.
     let g = view.glow.x * (1.0 - fresh * 0.6);
     let gold = vec3f(0.98, 0.8, 0.42);
-    col = vec4f(mix(col.rgb, gold, 0.3 * g * (1.0 - col.w)), col.w);
+    // The body warms a little and the joints round it run gold.
+    col = vec4f(mix(col.rgb, gold, g * mix(0.2, 0.85, col.w)), col.w);
   }
+
+  // A faint warm sheen rides each ring front, so a wave reads even where
+  // few tiles turn.
+  var sheen = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let r = view.rip[i];
+    if (r.z > 0.0) {
+      let d = (length(p - r.xy) - r.z * view.base.w) / (view.glow.w * 1.6);
+      sheen += r.w * exp(-d * d) * exp(-r.z * 0.35);
+    }
+  }
+  col = vec4f(col.rgb + vec3f(0.1, 0.07, 0.02) * min(sheen, 1.2) * (1.0 - 0.6 * col.w), col.w);
 
   // Paper-like grain and a soft vignette.
   var rgb = col.rgb * (0.97 + 0.03 * hash21(floor(uv * view.res)));
