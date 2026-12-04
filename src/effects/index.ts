@@ -118,6 +118,8 @@ import { createIsobar } from "./isobar/pipeline"
 import isobarScene from "./isobar/scene.wgsl"
 import { createGlyph } from "./glyph/pipeline"
 import glyphScene from "./glyph/scene.wgsl"
+import { createPapercut } from "./papercut/pipeline"
+import papercutScene from "./papercut/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2254,6 +2256,47 @@ const ENTRIES: readonly Entry[] = [
       ctl("colour", "Colour", 0, 1, 0.01, 1),
     ],
     create: (setup) => createGlyph(setup, { scene: glyphScene }),
+  },
+  {
+    id: "papercut",
+    touch: "drag",
+    name: "Papercut",
+    published: "2026-12-04",
+    category: "Paper",
+    tagline: "A landscape cut from ten sheets of coloured paper that rises into a hill under your hand.",
+    summary:
+      "Ten sheets of coloured paper, each cut along a contour of a slowly shifting landscape and stacked, from deep blue to cream. They slide in parallax as you lean, cast soft shadows, and rise into a hill where you press.",
+    explanation: [
+      { title: "Contours as sheets", body: "A landscape of smooth noise is sliced at ten heights, and each slice becomes a sheet of paper cut along its contour. Higher sheets sit on lower ones, so the colours step from deep blue in the hollows to cream on the peaks." },
+      { title: "Three samples a pixel", body: "Each pixel reads the landscape and its slope once. Every sheet sits a little higher than the last and so shifts a little with the viewpoint, and its shadow falls a little way from it; both are small, so they are read from the slope instead of sampling the landscape again." },
+      { title: "Edges and light", body: "The distance to a sheet's cut edge is its height above the contour divided by the slope. Edges that face the light get a bright rim, the others a dark one, and the next sheets up cast shadows that grow softer the higher they sit." },
+    ],
+    rationale: {
+      idea: "A paper cut landscape of ten coloured sheets whose contours drift slowly, that tilts as you lean and rises into a hill where you press.",
+      firstSeconds: "A warm, tactile layered landscape from deep blue to coral and cream, swaying very slightly so the sheets slide over each other and the shadows breathe.",
+      interaction: "Leaning with the pointer turns the viewpoint so the stack shifts in parallax, and pressing raises the paper into a hill, opening new rings of coloured sheets around your hand that sink back when you let go.",
+      headline: "The landscape is held low in the lower left, so the title sits on the deepest blue sheets, a calm dark hollow with only a few soft edges.",
+      nearest: "Survey, also contours, but drawn as lines on a map; Swell, also graphic and raised by the hand, but a warped chequer. Papercut is material: stacked paper with real edges, shadows and fibre.",
+      risks: "Layered parallax could be heavy, so the landscape is sampled three times a pixel and everything else comes from its slope. Flat colour could look like clip art, so every sheet has a lit or shaded cut edge, a soft shadow and paper fibre, and the contours drift so it never sits still.",
+    },
+    technical: {
+      insight: "Small offsets do not need new samples: h(x + d) ≈ h(x) + ∇h · d, so ten parallax-shifted sheets and their shadows come from one landscape sample and its slope.",
+      pipeline: [
+        "cpu · a viewpoint on springs that sways by itself and leans toward the pointer, a light that swings the other way, and a hill under the hand that rises on hover and further while pressed",
+        "fragment · the landscape (warped value noise, a calm hollow lower left, the hand's hill) and its slope from three samples",
+        "fragment · the top sheet by testing ten shifted levels, shadows from the three sheets above, cut edge rim from distance and facing, paper fibre and vignette",
+      ],
+      techniques: ["layered contours", "first-order parallax", "soft shadows", "domain warping", "spring physics"],
+      notes:
+        "Levels run from 0.18 to 0.9 in ten steps. Each sheet shifts by 0.0042 board units per level per unit of lean. Shadows test the next three sheets at three distances toward the light. The edge distance is (h - level) / |∇h|, so rims stay one or two pixels wide. Tall screens see the landscape 1.45 times finer.",
+      source: "src/effects/papercut",
+    },
+    accent: "#e58a63",
+    controls: [
+      ctl("depth", "Depth", 0, 3, 0.01, 1),
+      ctl("colour", "Colour", 0, 1, 0.01, 1),
+    ],
+    create: (setup) => createPapercut(setup, { scene: papercutScene }),
   },
 ]
 

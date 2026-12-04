@@ -88,6 +88,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 43 | **Quasicrystal** | Penrose tiling of glazed rhombs solved per pixel from de Bruijn's pentagrid: four candidate crossings per family pair find the rhomb, colour blooms round the ten-fold star into cream relief; the pointer drives the phason shift on a spring so hexagons of tiles flip while the tiling stays perfect, and tiles that differ from a lagging copy crossfade old to new with a warm glow | scale, colour, reach |
 | 44 | **Isobar** | live weather chart: a pressure field of drifting Gaussian highs and lows gives isobars every 4 hPa and a geostrophic wind with frictional inflow, shaded by speed and drawn as streaks read from a jittered dot grid at x - v·φT in three staggered layers, with seven segment H/L pressure labels; the pointer is a low on springs that deepens while pressed | storm, density, colour |
 | 45 | **Glyph Tide** | a grid of 5x7 dot matrix characters stored as bitmaps in the shader; domain-warped noise picks a shade glyph per cell from a ten-step ink ramp, dithered per cell, and eight expanding rings from the hand and an idle timer scramble cells into fast-changing letters and digits | rows, colour |
+| 46 | **Papercut** | ten sheets of coloured paper cut along contours of a slowly warping noise landscape; the top sheet, parallax shifts and soft shadows all come from one landscape sample and its slope (h + ∇h · d), with lit and shaded cut edges and paper fibre; the pointer leans the viewpoint and raises a hill that grows while pressed | depth, colour |
 
 ## Copy
 
@@ -191,7 +192,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "45 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "46 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
