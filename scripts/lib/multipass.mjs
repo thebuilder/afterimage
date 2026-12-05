@@ -113,6 +113,10 @@ export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
       const { createPapercut } = await import(path.join(root, "src/effects/papercut/pipeline.ts"))
       return createPapercut({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/papercut/scene.wgsl") })
     },
+    rondo: async () => {
+      const { createRondo } = await import(path.join(root, "src/effects/rondo/pipeline.ts"))
+      return createRondo({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/rondo/scene.wgsl") })
+    },
     koi: async () => {
       const { createKoi } = await import(path.join(root, "src/effects/koi/pipeline.ts"))
       return createKoi({ gpu, target: tgt, quality: 1 }, { water: await load("src/effects/koi/water.wgsl"), pond: await load("src/effects/koi/pond.wgsl") })

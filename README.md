@@ -89,6 +89,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 44 | **Isobar** | live weather chart: a pressure field of drifting Gaussian highs and lows gives isobars every 4 hPa and a geostrophic wind with frictional inflow, shaded by speed and drawn as streaks read from a jittered dot grid at x - v·φT in three staggered layers, with seven segment H/L pressure labels; the pointer is a low on springs that deepens while pressed | storm, density, colour |
 | 45 | **Glyph Tide** | a grid of 5x7 dot matrix characters stored as bitmaps in the shader; domain-warped noise picks a shade glyph per cell from a ten-step ink ramp, dithered per cell, and eight expanding rings from the hand and an idle timer scramble cells into fast-changing letters and digits | rows, colour |
 | 46 | **Papercut** | ten sheets of coloured paper cut along contours of a slowly warping noise landscape; the top sheet, parallax shifts and soft shadows all come from one landscape sample and its slope (h + ∇h · d), with lit and shaded cut edges and paper fibre; the pointer leans the viewpoint and raises a hill that grows while pressed | depth, colour |
+| 47 | **Rondo** | a circular 16 step, 8 note sequencer of lamps: tap or drag to light and clear notes, a playhead flares each lit lamp, throws a ring and draws a light trail along its ring, with synthesized pentatonic plucks and echo once sound is on; untouched, it rewrites itself a lamp at a time | tempo, volume |
 
 ## Copy
 
@@ -192,7 +193,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "46 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "47 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

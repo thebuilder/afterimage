@@ -120,6 +120,8 @@ import { createGlyph } from "./glyph/pipeline"
 import glyphScene from "./glyph/scene.wgsl"
 import { createPapercut } from "./papercut/pipeline"
 import papercutScene from "./papercut/scene.wgsl"
+import { createRondo } from "./rondo/pipeline"
+import rondoScene from "./rondo/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2297,6 +2299,48 @@ const ENTRIES: readonly Entry[] = [
       ctl("colour", "Colour", 0, 1, 0.01, 1),
     ],
     create: (setup) => createPapercut(setup, { scene: papercutScene }),
+  },
+  {
+    id: "rondo",
+    touch: "drag",
+    sound: true,
+    name: "Rondo",
+    published: "2026-12-05",
+    category: "Music",
+    tagline: "A round of light you compose by touch: a playhead sweeps it, and every note you light flares, sings and trails colour.",
+    summary:
+      "A round score of 16 steps and 8 notes. A playhead sweeps it, and each lit lamp flares, throws a ring, trails colour along its ring and plays its note. Tap lamps to light or clear them, or drag to draw a run. Left alone it rewrites itself.",
+    explanation: [
+      { title: "A score in the round", body: "Sixteen steps run clockwise from twelve o'clock and eight notes run outward, low and blue at the centre to high and amber at the rim, on a minor pentatonic so any pattern sounds good. Each lamp is one bit the page keeps." },
+      { title: "Drawing notes", body: "A press on a lamp toggles it, and a drag keeps doing the same to every lamp you pass, so one stroke lights or clears a whole run. Left untouched for twenty seconds, the score changes one lamp every other turn, so it keeps evolving." },
+      { title: "Light that plays", body: "When the playhead reaches a lit lamp, the lamp flares white, throws a ring, and draws a comet of its colour along its ring that chases the playhead and fades. Once the sound is on, it also plays a plucked tone with an echo, panned by where it sits on the round." },
+    ],
+    rationale: {
+      idea: "A circular step sequencer made of light: you compose a loop by lighting lamps, and a sweeping playhead turns your pattern into flares, colour trails and music.",
+      firstSeconds: "A dark room with a round of small lamps on the right, a playhead sweeping it like radar, and every lit lamp it passes flaring and drawing a coloured comet along its ring, a loop already playing.",
+      interaction: "Not a field that follows the hand: you build something that persists. Tap a lamp to add a note, drag to draw a run, tap again to clear, and the next pass plays exactly what you made, in light and, with sound on, as music.",
+      headline: "The round sits right of centre on a wide screen and high on a tall one, so the lower left is plain near black, lit only faintly by the colour of what just played.",
+      nearest: "Side A and Cradle, the other effects with sound, but those are objects you handle. Chladni plays notes too, but you pick a frequency. Rondo is an instrument you compose on: discrete notes you place, in a loop.",
+      risks: "It could look like an app widget, so lamps glow, flare and leave trails and the room picks up their colour. It could get noisy, so the scale is pentatonic, the plucks are soft and the sound never starts until you press. And it is cheap: one pass, nine lamp tests and five trail tests a pixel.",
+    },
+    technical: {
+      insight: "A sequencer's whole state is 128 bits and 128 trigger times, small enough to hand the fragment shader every frame, so each pixel draws its own lamp and neighbours straight from the score.",
+      pipeline: [
+        "cpu · the score as 128 cells, a press toggles the cell under the hand and a drag paints that state, a playhead in steps at the tempo that stamps a trigger time on each lit cell it reaches and plucks its note, and a slow autopilot when untouched",
+        "fragment · polar cell from the pixel, the playhead's wake and hairline, ring guides and ticks, then the 3 by 3 lamps around the pixel: dark rims, lit bodies, flares, glows and thrown rings",
+        "fragment · light trails along the pixel's ring from the last five steps' notes, a beating hub, the room's wash, vignette and a soft shoulder",
+      ],
+      techniques: ["step sequencer", "polar layout", "Web Audio synthesis", "light trails", "analytic antialiasing"],
+      notes:
+        "Notes are D minor pentatonic from D3 over two octaves. Each pluck is a triangle and a quiet saw detuned by 9 cents through a lowpass that closes from nine times the pitch over half a second, with a 0.34 s echo fed back at 0.32 through a 2.2 kHz lowpass. Tempo is in beats a minute with four steps a beat. Trails run up to four steps ahead of their note at the playhead's speed and fade over about half a second.",
+      source: "src/effects/rondo",
+    },
+    accent: "#9b6bff",
+    controls: [
+      ctl("tempo", "Tempo", 60, 140, 1, 92),
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+    ],
+    create: (setup) => createRondo(setup, { scene: rondoScene }),
   },
 ]
 
