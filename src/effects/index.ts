@@ -122,6 +122,9 @@ import { createPapercut } from "./papercut/pipeline"
 import papercutScene from "./papercut/scene.wgsl"
 import { createRondo } from "./rondo/pipeline"
 import rondoScene from "./rondo/scene.wgsl"
+import { createPerihelion } from "./perihelion/pipeline"
+import perihelionDraw from "./perihelion/draw.wgsl"
+import perihelionPresent from "./perihelion/present.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2341,6 +2344,47 @@ const ENTRIES: readonly Entry[] = [
       ctl("volume", "Volume", 0, 1, 0.01, 0.6),
     ],
     create: (setup) => createRondo(setup, { scene: rondoScene }),
+  },
+  {
+    id: "perihelion",
+    touch: "drag",
+    name: "Perihelion",
+    published: "2026-12-06",
+    category: "Gravity",
+    tagline: "A slingshot for comets: pull back, aim along the dotted path, and let go to draw an orbit in light.",
+    summary:
+      "Three small suns, and comets that fall round them, every path kept as a long exposure. Press, pull back like a slingshot and the predicted orbit appears as dots; let go and the comet flies, drawing its path in light.",
+    explanation: [
+      { title: "Plain gravity", body: "Each comet is pulled toward three masses by the inverse square law and stepped twelve times a frame with velocity Verlet, so close passes stay true. Some loop for a while, some whip round a sun and are flung away, some strike one and flare out." },
+      { title: "A long exposure", body: "Each frame, every comet's flight since the last frame is laid onto a plate as a short stretch of light, cut flat at both ends so the joins never bead, and the whole plate fades a little, so paths linger for many seconds and slow arcs burn brightest." },
+      { title: "The slingshot", body: "A press sets the anchor; pulling back sets the throw, opposite to the pull and faster the further you go. While you aim, the same physics runs ahead for a few seconds and draws the path as dots, so you can thread a comet between the suns before you let go." },
+    ],
+    rationale: {
+      idea: "A slingshot for comets round three small suns: aim with a live predicted path, let go, and the orbit is drawn as a long exposure of coloured light.",
+      firstSeconds: "Near black space with three small hot suns on the right, coloured comets already looping and whipping round them, and their paths building into a glowing tangle of ellipses that slowly fades.",
+      interaction: "A throw, not a hover: you press, pull back, watch the dotted path bend round the suns as you adjust, and release, so every orbit on the screen is one you chose and the skill is in the aim.",
+      headline: "The suns sit right of centre on a wide screen and the idle comets are thrown round them, so the lower left stays near black, crossed only now and then by a fading path.",
+      nearest: "Harmonograph, also a path drawn as it moves, but by pendulums on paper; Flux Field, also streams of light, but following a flow. Perihelion is a throw: discrete comets you launch into real orbital mechanics.",
+      risks: "Comets could pile up into mush, so there are at most twelve, each fading after about 25 seconds, and the plate forgets over eight. Trails could bead or alias, so they are cut flat at their joins on a three quarter resolution plate. Physics on the CPU is tiny: twelve bodies, three masses, twelve steps.",
+    },
+    technical: {
+      insight: "A long exposure needs no particle history: keep one fading plate, and each frame add only the short segment every body flew since the last.",
+      pipeline: [
+        "cpu · three drifting masses, up to twelve comets under softened inverse-square gravity with 12 Verlet substeps a frame, the slingshot (anchor on press, throw on release), a 40 point predicted path while aiming, and idle throws near orbital speed",
+        "fragment · the plate at three quarter resolution: fade, then each comet's segment as a flat-ended Gaussian line with a faint halo, and a flare where one strikes a sun",
+        "fragment · night, the plate tone mapped toward white where paths cross, suns with cores, rings and halos, comet heads, the aiming band and predicted dots",
+      ],
+      techniques: ["n-body gravity", "velocity Verlet", "long exposure accumulation", "trajectory prediction", "tone mapping"],
+      notes:
+        "Acceleration is G m d / (r² + 0.012²)^1.5 with G 0.018 and masses 1, 0.55 and 0.4. A throw's speed is 2.4 times the pull. Idle throws start 0.18 to 0.3 from a sun at 0.85 to 1.3 times circular speed, mostly prograde. The plate is rgba16float and fades with an eight second time constant; trails are 0.0034 board units wide. Throws pause the idle ones for fifteen seconds.",
+      source: "src/effects/perihelion",
+    },
+    accent: "#5ac8ff",
+    controls: [
+      ctl("gravity", "Gravity", 0.5, 2, 0.01, 1),
+      ctl("exposure", "Exposure", 0.4, 2.5, 0.01, 1),
+    ],
+    create: (setup) => createPerihelion(setup, { draw: perihelionDraw, present: perihelionPresent }),
   },
 ]
 
