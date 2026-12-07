@@ -124,6 +124,10 @@ export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
         present: await load("src/effects/perihelion/present.wgsl"),
       })
     },
+    vanish: async () => {
+      const { createVanish } = await import(path.join(root, "src/effects/vanish/pipeline.ts"))
+      return createVanish({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/vanish/scene.wgsl") })
+    },
     koi: async () => {
       const { createKoi } = await import(path.join(root, "src/effects/koi/pipeline.ts"))
       return createKoi({ gpu, target: tgt, quality: 1 }, { water: await load("src/effects/koi/water.wgsl"), pond: await load("src/effects/koi/pond.wgsl") })

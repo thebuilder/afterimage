@@ -125,6 +125,8 @@ import rondoScene from "./rondo/scene.wgsl"
 import { createPerihelion } from "./perihelion/pipeline"
 import perihelionDraw from "./perihelion/draw.wgsl"
 import perihelionPresent from "./perihelion/present.wgsl"
+import { createVanish } from "./vanish/pipeline"
+import vanishScene from "./vanish/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2385,6 +2387,46 @@ const ENTRIES: readonly Entry[] = [
       ctl("exposure", "Exposure", 0.4, 2.5, 0.01, 1),
     ],
     create: (setup) => createPerihelion(setup, { draw: perihelionDraw, present: perihelionPresent }),
+  },
+  {
+    id: "vanish",
+    touch: "drag",
+    name: "Vanishing Point",
+    published: "2026-12-07",
+    category: "Flight",
+    tagline: "Fly down an endless corridor of thin glowing frames: hold to accelerate, steer with the pointer.",
+    summary:
+      "An endless corridor of thin glowing frames that morph from circles to hexagons to squares as you pass. Hold to accelerate until the dust streaks into light; move the pointer to steer round the bends.",
+    explanation: [
+      { title: "A corridor of frames", body: "Every half unit along a slowly winding path stands a thin frame of light. The 28 ahead of the camera are placed on screen by dividing their offset from the camera by their depth, so the nearest swing wide and the far ones crowd the vanishing point." },
+      { title: "Shapes that change", body: "Frames come in rooms of 24. Through the last eight of a room each frame morphs, by blending the outlines of two whole polygons, from circle to hexagon to square to triangle, so the corridor changes character as you fly." },
+      { title: "Speed", body: "Cruising, dust drifts by as points. Hold and the speed climbs on a spring to about seven times cruise: the motes stretch into radial streaks, the frames blur along their depth and the glow at the far end swells." },
+    ],
+    rationale: {
+      idea: "Camera flight down an endless corridor of glowing frames that change shape as you pass, where holding is the throttle and the pointer is the stick.",
+      firstSeconds: "A dark corridor of thin coloured frames receding to a bright vanishing point right of centre, gliding toward you and banking gently round bends, dust drifting past.",
+      interaction: "A flight, not a field: hold to accelerate and feel the dust streak and the frames rush by, let go to coast back to cruise, and steer into the bends, so the motion itself is what you control.",
+      headline: "The vanishing point sits right of centre and a little high on a wide screen, so the frames open wide and dim toward the lower left where the headline sits.",
+      nearest: "Wormhole, also a flight down a tunnel, but a textured tube you watch. Vanishing Point is sparse line frames that morph by room, with a throttle and steering you fly yourself.",
+      risks: "Wide near frames could flicker or alias, so lines are a depth-scaled width with a pixel floor and fade before they reach the camera. Speed could cause nausea, so it eases on a spring and the bank is small. Cost is one pass over 28 frames and two dust layers.",
+    },
+    technical: {
+      insight: "A tunnel needs no geometry: frames at fixed spacing along a path, divided by depth, are a perfect perspective corridor in a single fragment pass.",
+      pipeline: [
+        "cpu · speed and steering springs, roll banked into the turn, travel along a winding path, and the 28 frames ahead projected to screen centres and depths",
+        "fragment · glow at the vanishing point, two layers of radial dust streaking with speed, then each frame as a morphing polygon outline with corner beads, depth fade and motion blur",
+      ],
+      techniques: ["perspective projection", "polygon distance fields", "shape morphing", "radial motion blur", "springs"],
+      notes:
+        "Frames are 0.5 apart; the path is a sum of slow sines. Cruise is 1.1 units a second, a hold springs to 7.5. Line width is 0.0016 over depth plus 0.6 px, with blur growing by 0.004 times speed over depth. Rooms are 24 frames, morphing through the last eight, in the order 12 (a circle), 6, 4, 3.",
+      source: "src/effects/vanish",
+    },
+    accent: "#ff9a5a",
+    controls: [
+      ctl("cruise", "Cruise", 0.4, 2, 0.01, 1),
+      ctl("glow", "Glow", 0, 2, 0.01, 1),
+    ],
+    create: (setup) => createVanish(setup, { scene: vanishScene }),
   },
 ]
 
