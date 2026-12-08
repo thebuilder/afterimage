@@ -92,6 +92,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 47 | **Rondo** | a circular 16 step, 8 note sequencer of lamps: tap or drag to light and clear notes, a playhead flares each lit lamp, throws a ring and draws a light trail along its ring, with synthesized pentatonic plucks and echo once sound is on; untouched, it rewrites itself a lamp at a time | tempo, volume |
 | 48 | **Perihelion** | slingshot comets round three drifting suns: softened inverse-square gravity with Verlet substeps on the CPU, each frame's flight laid as a flat-ended Gaussian segment on a fading rgba16float plate for a long exposure; press and pull back to aim with a live predicted path, release to throw | gravity, exposure |
 | 49 | **Vanishing Point** | camera flight down an endless corridor of thin glowing frames: 28 frames along a winding path projected by depth in one fragment pass, each a blend of two polygon distance fields so rooms morph circle, hexagon, square, triangle; hold to accelerate as dust streaks radially, pointer steers and banks | cruise, glow |
+| 50 | **Lathe** | draw a silhouette beside the spindle and it is turned into a see-through vessel of light: 32 profile radii on springs, an orthographic ray marched through the open surface of revolution gathering etched rings, turning meridians and rim glow at up to four crossings; idle vessels morph every few seconds | spin, glow |
 
 ## Copy
 
@@ -195,7 +196,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "49 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "50 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

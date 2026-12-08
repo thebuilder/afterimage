@@ -127,6 +127,8 @@ import perihelionDraw from "./perihelion/draw.wgsl"
 import perihelionPresent from "./perihelion/present.wgsl"
 import { createVanish } from "./vanish/pipeline"
 import vanishScene from "./vanish/scene.wgsl"
+import { createLathe } from "./lathe/pipeline"
+import latheScene from "./lathe/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2427,6 +2429,46 @@ const ENTRIES: readonly Entry[] = [
       ctl("glow", "Glow", 0, 2, 0.01, 1),
     ],
     create: (setup) => createVanish(setup, { scene: vanishScene }),
+  },
+  {
+    id: "lathe",
+    touch: "drag",
+    name: "Lathe",
+    published: "2026-12-08",
+    category: "Turning",
+    tagline: "Draw a silhouette and the lathe turns it into a vessel of light.",
+    summary:
+      "A see-through vessel of glowing rings and meridians, turning on a lathe. Press and drag beside the spindle to cut: the distance from the axis becomes the radius at that height, and the shape you draw stays.",
+    explanation: [
+      { title: "A drawn profile", body: "The vessel is 32 radii up its height. Dragging beside the spindle writes the pointer's distance from the axis into the samples at its height, brushed into its neighbours and filled in between frames, so a quick stroke down the side draws a whole silhouette." },
+      { title: "Spun into a body", body: "The surface is that profile turned round a vertical axis, seen from a little above through an orthographic camera, so its outline on screen is exactly what you drew. Each ray marches through the shell and gathers light at up to four crossings, front and back." },
+      { title: "Etched in light", body: "Rings of latitude and meridians that turn with the lathe are etched where a ray meets the wall, with a rim glow where it turns away. While you cut, the lathe speeds up, the band under the tool runs hot and sparks fly off it." },
+    ],
+    rationale: {
+      idea: "A lathe for light: draw a silhouette beside the spindle and it is turned into a glowing see-through vessel that keeps your shape.",
+      firstSeconds: "A slowly turning wireframe vessel of coloured light on near black, blue at the foot to gold at the lip, easing every few seconds into a new vase, gourd or goblet.",
+      interaction: "Drawing that builds something: your stroke is the profile, the lathe turns it into a body at once, and it stays until you cut again, so you make an object instead of disturbing a field.",
+      headline: "The lathe stands right of centre on a wide screen and high on a tall one, so the lower left is plain near black with only a faint dot grid.",
+      nearest: "Ensō and First Snow also keep what you draw, but as flat marks. Mobile is a sculpture you push. Lathe turns a 2D stroke into a 3D form you own.",
+      risks: "Marching a shell could be slow, so rays are clipped to the vessel's box and stop after four crossings. Steep cuts could crease the wall, so radii are clamped, softened on release and blended smoothly. Busy lines are kept to one pixel.",
+    },
+    technical: {
+      insight: "A surface of revolution needs only its profile: distance to the wall is the radial distance minus r(y), so 32 numbers in a uniform are the whole model.",
+      pipeline: [
+        "cpu · 32 profile radii on springs toward a target, the cutting tool brushing the pointer's radius into the target at its height, a new generated vessel every few seconds when idle, and the lathe's spin",
+        "fragment · night with a dot grid and dashed spindle, an orthographic ray clipped to the vessel's box and marched through the open shell, gathering etched rings, turning meridians and rim glow at up to four crossings, then the tool, its hot band and sparks",
+      ],
+      techniques: ["surface of revolution", "sphere tracing", "transparent shell accumulation", "profile drawing", "springs"],
+      notes:
+        "Radii run 0.035 to 0.46 of the vessel's height, interpolated with smoothstep between samples. The camera tilts down 0.3 radians. Under the tool the springs are stiff (k 160) so the wall follows the hand; idle morphs use k 9 for a slow ease. 22 rings and 28 meridians are etched one pixel wide.",
+      source: "src/effects/lathe",
+    },
+    accent: "#ff7aa8",
+    controls: [
+      ctl("spin", "Spin", 0, 3, 0.01, 1),
+      ctl("glow", "Glow", 0.3, 2, 0.01, 1),
+    ],
+    create: (setup) => createLathe(setup, { scene: latheScene }),
   },
 ]
 
