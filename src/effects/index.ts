@@ -129,6 +129,8 @@ import { createVanish } from "./vanish/pipeline"
 import vanishScene from "./vanish/scene.wgsl"
 import { createLathe } from "./lathe/pipeline"
 import latheScene from "./lathe/scene.wgsl"
+import { createDecoupe } from "./decoupe/pipeline"
+import decoupeScene from "./decoupe/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2469,6 +2471,46 @@ const ENTRIES: readonly Entry[] = [
       ctl("glow", "Glow", 0.3, 2, 0.01, 1),
     ],
     create: (setup) => createLathe(setup, { scene: latheScene }),
+  },
+  {
+    id: "decoupe",
+    touch: "drag",
+    name: "Découpé",
+    published: "2026-12-09",
+    category: "Collage",
+    tagline: "Gouache paper cut-outs on a cream sheet: pick them up, rearrange them, tap to cut another.",
+    summary:
+      "Shapes cut from gouache-painted paper lie on a cream sheet: stars, flowers, fronds and leaves. Press one to lift it, its shadow growing, and drag it into a new composition. Tap bare paper to cut a new piece.",
+    explanation: [
+      { title: "Cut by hand", body: "Each piece is a polar outline of a few lobes, rounded or pointed, stretched and turned. Its lobes are made uneven with noise read round a circle, so the outline closes without a seam, and a finer noise roughs up the scissor edge." },
+      { title: "Painted paper", body: "Like gouache brushed onto paper before cutting, each piece carries its own stroke direction and mottling over the sheet's fibres and tooth, and a hair of shade along its cut edge." },
+      { title: "Lifted and laid", body: "Pieces are drawn in stacking order; each casts a soft shadow on what lies below before laying its colour, and the shadow grows longer and softer the higher it is lifted. A picked up piece goes to the top, swings with the drag and settles where you let go." },
+    ],
+    rationale: {
+      idea: "A sheet of gouache paper cut-outs in full colour that you compose by hand: pick pieces up, move them, cut new ones.",
+      firstSeconds: "A warm cream sheet scattered with bold cobalt, vermilion, lemon and rose cut-outs, and every few seconds an unseen hand lifts one, its shadow swelling, and lays it down somewhere new.",
+      interaction: "Arranging discrete objects: you pick up one piece at a time, it lifts and swings as you carry it, and the composition you leave stays yours, with a tap to cut more.",
+      headline: "Pieces are only ever laid outside the lower left corner on a wide screen (the lower third on a tall one), so the headline sits on plain cream paper.",
+      nearest: "Papercut is stacked contour sheets you lean around; Ebru is marbled paint. Découpé is loose flat pieces of painted paper you carry and arrange.",
+      risks: "Sixteen shaped pieces with shadows could be costly, so each pixel skips pieces that cannot reach it. Clutter could pile up, so new spots prefer room round them and the oldest piece goes when a seventeenth is cut.",
+    },
+    technical: {
+      insight: "A cut-out is a polar function r(θ): lobes from a powered cosine, unevenness from noise sampled on a circle, so shape, hit test and shadow all come from one distance.",
+      pipeline: [
+        "cpu · up to 16 pieces with position, turn, lift, swing and pop springs, a stacking order, hit testing against the same outline, pick up and drop, tap to cut, and an idle hand that moves one piece every few seconds",
+        "fragment · cream paper with fibres and tooth, then each piece in order: a soft offset shadow scaled by its lift, and its gouache colour with brush strokes, mottling and a shaded cut edge",
+      ],
+      techniques: ["polar distance fields", "periodic noise", "soft shadows", "stacking order", "springs"],
+      notes:
+        "r(θ) = 0.62 + depth (|cos(kθ/2)|^sharp − 0.5)(1 + 0.7 n) + 0.06 n, with n noise round a circle. Shadows fall down and right, offset 0.0045 + 0.022 lift and blurred 0.0025 + 0.028 lift. Eight pigments: cobalt, vermilion, lemon, rose, leaf, black, orange and turquoise.",
+      source: "src/effects/decoupe",
+    },
+    accent: "#2140a3",
+    controls: [
+      ctl("shadow", "Shadow", 0, 2, 0.01, 1),
+      ctl("grain", "Grain", 0, 2, 0.01, 1),
+    ],
+    create: (setup) => createDecoupe(setup, { scene: decoupeScene }),
   },
 ]
 

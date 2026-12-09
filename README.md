@@ -93,6 +93,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 48 | **Perihelion** | slingshot comets round three drifting suns: softened inverse-square gravity with Verlet substeps on the CPU, each frame's flight laid as a flat-ended Gaussian segment on a fading rgba16float plate for a long exposure; press and pull back to aim with a live predicted path, release to throw | gravity, exposure |
 | 49 | **Vanishing Point** | camera flight down an endless corridor of thin glowing frames: 28 frames along a winding path projected by depth in one fragment pass, each a blend of two polygon distance fields so rooms morph circle, hexagon, square, triangle; hold to accelerate as dust streaks radially, pointer steers and banks | cruise, glow |
 | 50 | **Lathe** | draw a silhouette beside the spindle and it is turned into a see-through vessel of light: 32 profile radii on springs, an orthographic ray marched through the open surface of revolution gathering etched rings, turning meridians and rim glow at up to four crossings; idle vessels morph every few seconds | spin, glow |
+| 51 | **Découpé** | gouache paper cut-outs on cream paper that you pick up and rearrange: polar outlines with lobes from a powered cosine and seamless noise round a circle, soft shadows scaled by lift drawn in stacking order, brushed pigment over paper fibres; tap bare paper to cut a new piece | shadow, grain |
 
 ## Copy
 
@@ -196,7 +197,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "50 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "51 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

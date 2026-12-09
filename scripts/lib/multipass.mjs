@@ -132,6 +132,10 @@ export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
       const { createLathe } = await import(path.join(root, "src/effects/lathe/pipeline.ts"))
       return createLathe({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/lathe/scene.wgsl") })
     },
+    decoupe: async () => {
+      const { createDecoupe } = await import(path.join(root, "src/effects/decoupe/pipeline.ts"))
+      return createDecoupe({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/decoupe/scene.wgsl") })
+    },
     koi: async () => {
       const { createKoi } = await import(path.join(root, "src/effects/koi/pipeline.ts"))
       return createKoi({ gpu, target: tgt, quality: 1 }, { water: await load("src/effects/koi/water.wgsl"), pond: await load("src/effects/koi/pond.wgsl") })
