@@ -131,6 +131,8 @@ import { createLathe } from "./lathe/pipeline"
 import latheScene from "./lathe/scene.wgsl"
 import { createDecoupe } from "./decoupe/pipeline"
 import decoupeScene from "./decoupe/scene.wgsl"
+import { createQuarter } from "./quarter/pipeline"
+import quarterScene from "./quarter/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2511,6 +2513,46 @@ const ENTRIES: readonly Entry[] = [
       ctl("grain", "Grain", 0, 2, 0.01, 1),
     ],
     create: (setup) => createDecoupe(setup, { scene: decoupeScene }),
+  },
+  {
+    id: "quarter",
+    touch: "drag",
+    name: "Quarter Turn",
+    published: "2026-12-10",
+    category: "Poster",
+    tagline: "A printed poster of geometric tiles in red, blue, yellow and black: tap a tile to turn it, drag to turn a row.",
+    summary:
+      "A flat-ink poster of square tiles: quarter circles, half moons, rings, bars and dots in red, blue, yellow and black. Tap a tile and it spins a quarter turn; drag across the poster to turn every tile you cross.",
+    explanation: [
+      { title: "Tiles that meet", body: "Every tile is a simple figure in two inks, chosen from its place in the grid. At rest the tiles meet edge to edge, so arcs, discs and triangles run on across the joins and the whole reads as one printed sheet." },
+      { title: "A quarter turn", body: "A tile turns on a lively spring and shrinks exactly enough, one over the sum of its sine and cosine, to spin inside its own square. For a moment the paper underneath shows, with the tile's shadow on it, then it lands with a small overshoot." },
+      { title: "Printed by hand", body: "The edges are roughened with fine noise, the flat ink is mottled where the paper shows through it, and the lower left corner is printed cream on cream so the headline sits on a quiet ground." },
+    ],
+    rationale: {
+      idea: "A geometric poster in flat primary inks that you rewrite one quarter turn at a time.",
+      firstSeconds: "A bold sheet of red, blue, yellow and black figures on cream, and every few seconds a wave of tiles turns over, one after another like dominoes, spreading out from somewhere on the poster.",
+      interaction: "Discrete state changes: each tap is one definite quarter turn you can see and count, a drag rewrites a stroke of tiles, and the poster keeps every turn you made.",
+      headline: "The tiles in the lower left are printed cream on cream on a wide screen (the bottom third on a tall one), so the headline sits on quiet paper while the colour fills the rest.",
+      nearest: "Swell is also a printed sheet, but a chequer that swells round the hand. Quasicrystal flips tiles in a field. Quarter Turn is flat ink where each tap is one deliberate, lasting turn.",
+      risks: "Too busy, so the palette is four inks on cream and the quiet corner holds the headline. Cost: one pass, one tile per pixel and a single shadow test, with 160 angles in a uniform.",
+    },
+    technical: {
+      insight: "A square turning inside its own cell never overlaps its neighbours if it is scaled by 1 / (|cos θ| + |sin θ|), so a whole grid of turning tiles needs only one tile per pixel.",
+      pipeline: [
+        "cpu · up to 160 tile angles on springs toward whole quarter turns, taps and drags that add a quarter to the tile under the pointer, and idle waves of turns that spread out from one tile with a delay per tile of distance",
+        "fragment · paper, then the pixel's own tile: its shadow on the paper by lift, the tile rotated and scaled to fit its cell, its figure as a distance field in two inks with a roughened edge and mottled ink",
+      ],
+      techniques: ["Truchet tiles", "distance fields", "springs", "domino waves", "print texture"],
+      notes:
+        "Eight figures: quarter disc, half moon, triangle, disc, quarter ring, two quarter discs, bars, and arch with dot. Inks are red, blue, yellow and black on cream, with cream as the ground on just over half the tiles. Angle springs are k 150, c 15. Waves spread at 0.11 s per tile of distance.",
+      source: "src/effects/quarter",
+    },
+    accent: "#d8381f",
+    controls: [
+      ctl("size", "Tile size", 0.7, 1.4, 0.01, 1),
+      ctl("ink", "Ink", 0, 2, 0.01, 1),
+    ],
+    create: (setup) => createQuarter(setup, { scene: quarterScene }),
   },
 ]
 
