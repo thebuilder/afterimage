@@ -133,6 +133,8 @@ import { createDecoupe } from "./decoupe/pipeline"
 import decoupeScene from "./decoupe/scene.wgsl"
 import { createQuarter } from "./quarter/pipeline"
 import quarterScene from "./quarter/scene.wgsl"
+import { createWhirl } from "./whirl/pipeline"
+import whirlScene from "./whirl/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2553,6 +2555,46 @@ const ENTRIES: readonly Entry[] = [
       ctl("ink", "Ink", 0, 2, 0.01, 1),
     ],
     create: (setup) => createQuarter(setup, { scene: quarterScene }),
+  },
+  {
+    id: "whirl",
+    touch: "drag",
+    name: "Whirl",
+    published: "2026-12-11",
+    category: "Momentum",
+    tagline: "A spiral of glossy spheres on a coral studio sweep: flick it to spin, and the faster it turns the wider it flares.",
+    summary:
+      "A spiral column of glossy candy-coloured spheres turning on a coral studio sweep. Flick it sideways to spin it up: it keeps your momentum, flares out like a skirt as it speeds up and slowly winds down.",
+    explanation: [
+      { title: "Momentum", body: "The sculpture has one angular speed. A drag takes hold of it and turns it with the hand; let go and it keeps the speed of the flick, losing it slowly to friction, while a soft motor keeps it turning when nobody is near." },
+      { title: "Flare and lag", body: "The faster it spins the further the spheres swing out, the top ones most, like a dancer's skirt. A sudden change of speed makes the top of the spiral lag and catch up on a spring, and the column leans a little the way it was flicked." },
+      { title: "A studio shot", body: "Each pixel casts one ray and tests every sphere analytically. The nearest is lit by a big soft key, a strip light and the coloured sweep in reflection, darkened where its neighbours crowd it, and the floor takes a soft penumbra shadow from every sphere." },
+    ],
+    rationale: {
+      idea: "A kinetic sculpture in a photo studio that you spin with a flick, and it flares out with the speed you give it.",
+      firstSeconds: "A bright coral studio sweep with a spiral of glossy white, pink, blue and lime spheres turning slowly on the right, casting a soft coiled shadow, and every so often it gives itself a push and fans out.",
+      interaction: "Momentum and gesture speed: how hard you flick decides how fast it turns and how wide it flares, and the spin carries on after you let go, so the result is in the gesture, not in where the pointer is.",
+      headline: "The sculpture stands right of centre on a wide screen and high on a tall one, so the lower left is plain coral sweep.",
+      nearest: "Cradle is also glossy balls, but in a dark desk scene you grab one at a time. Mobile turns in moving air. Whirl is a bright studio shot driven by the speed of your flick.",
+      risks: "Too heavy, so spheres are hit analytically, the floor shadow work is skipped away from the sculpture, and there is one ray per pixel. Nausea at speed, so the spin is capped and flare and lean are eased on springs.",
+    },
+    technical: {
+      insight: "Thirty-six analytic spheres are cheaper to ray trace than one marched shape, and a soft shadow needs only how close the light ray passes each centre.",
+      pipeline: [
+        "cpu · angular speed with friction, a motor and idle pushes, the hand's flick as spin, flare from speed, top lag and lean on springs from acceleration, and 36 sphere centres on the spiral",
+        "fragment · a seamless coloured sweep, one ray tested against every sphere, soft penumbra shadows and contact occlusion on the floor near the sculpture, and on a sphere wrapped key light, neighbour occlusion, floor bounce and Fresnel studio reflections",
+      ],
+      techniques: ["analytic ray tracing", "soft shadows", "ambient occlusion", "Fresnel reflection", "angular momentum"],
+      notes:
+        "Spheres sit 0.05 apart in height and 0.42 radians apart round a radius of 0.3, flaring by up to 0.6 at the top at full speed. Spin is capped at 16 radians per second and friction has a three second time constant. The penumbra widens with distance from each sphere.",
+      source: "src/effects/whirl",
+    },
+    accent: "#f0805a",
+    controls: [
+      ctl("drive", "Drive", 0, 2, 0.01, 1),
+      ctl("gloss", "Gloss", 0, 2, 0.01, 1),
+    ],
+    create: (setup) => createWhirl(setup, { scene: whirlScene }),
   },
 ]
 

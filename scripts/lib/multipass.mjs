@@ -140,6 +140,10 @@ export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
       const { createQuarter } = await import(path.join(root, "src/effects/quarter/pipeline.ts"))
       return createQuarter({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/quarter/scene.wgsl") })
     },
+    whirl: async () => {
+      const { createWhirl } = await import(path.join(root, "src/effects/whirl/pipeline.ts"))
+      return createWhirl({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/whirl/scene.wgsl") })
+    },
     koi: async () => {
       const { createKoi } = await import(path.join(root, "src/effects/koi/pipeline.ts"))
       return createKoi({ gpu, target: tgt, quality: 1 }, { water: await load("src/effects/koi/water.wgsl"), pond: await load("src/effects/koi/pond.wgsl") })

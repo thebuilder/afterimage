@@ -95,6 +95,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 50 | **Lathe** | draw a silhouette beside the spindle and it is turned into a see-through vessel of light: 32 profile radii on springs, an orthographic ray marched through the open surface of revolution gathering etched rings, turning meridians and rim glow at up to four crossings; idle vessels morph every few seconds | spin, glow |
 | 51 | **Découpé** | gouache paper cut-outs on cream paper that you pick up and rearrange: polar outlines with lobes from a powered cosine and seamless noise round a circle, soft shadows scaled by lift drawn in stacking order, brushed pigment over paper fibres; tap bare paper to cut a new piece | shadow, grain |
 | 52 | **Quarter Turn** | a flat-ink geometric poster of tiles in red, blue, yellow and black: each tile a two-ink distance-field figure, turning on a spring and scaled by 1 / (|cos| + |sin|) to spin inside its own cell with its shadow on the paper; tap to turn a tile, drag to turn a row, idle domino waves | size, ink |
+| 53 | **Whirl** | a spiral of 36 glossy spheres in a coral photo studio that you flick to spin: analytic ray tracing with penumbra shadows, neighbour occlusion and Fresnel studio reflections; angular momentum with friction, flare with speed, top lag and lean on springs | drive, gloss |
 
 ## Copy
 
@@ -198,7 +199,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "52 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "53 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
