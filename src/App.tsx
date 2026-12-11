@@ -6,6 +6,7 @@ import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from
 import { ArchiveTrack, type TrackHandle, type TrackItem } from "@/components/archive-track"
 import { ShaderView } from "@/components/shader-view"
 import { EFFECTS } from "@/effects"
+import { preloadThree } from "@/effects/three/bridge"
 import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
 import { cn } from "@/lib/utils"
@@ -135,6 +136,12 @@ export default function App() {
   const sections = useRef<Array<HTMLElement | null>>([])
 
   const effect = FEED[active]
+
+  // A three.js screen needs its code downloaded before it can draw. Start
+  // that for the screen we open on and its neighbours, alongside the GPU.
+  useEffect(() => {
+    for (const i of [active, active - 1, active + 1]) if (FEED[i]) preloadThree(FEED[i].create)
+  }, [active])
 
   useEffect(() => {
     acquireGpu().then(setStatus)

@@ -114,6 +114,7 @@ void main() {
 const FINAL_FRAG = /* glsl */ `
 uniform sampler2D tScene; uniform sampler2D tShaft; uniform sampler2D tBloom;
 uniform vec2 uShaftTexel; uniform vec3 uShaftCol; uniform float uExposure; uniform float uTime; uniform vec2 uRes;
+uniform float uFade; uniform vec3 uFadeCol;
 varying vec2 vUv;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -135,6 +136,8 @@ void main() {
   c *= mix(0.72, 1.0, pow(clamp(e.x * e.y * 14.0, 0.0, 1.0), 0.35));
   c = srgb(c);
   c += (h(vUv * uRes + fract(uTime) * 61.0) - 0.5) * (1.5 / 255.0);
+  // The first frames rise out of the placeholder tone instead of popping in.
+  c = mix(uFadeCol, c, uFade);
   gl_FragColor = vec4(c, 1.0);
 }
 `
@@ -940,7 +943,11 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     uExposure: { value: 1 },
     uTime: { value: 0 },
     uRes: { value: new THREE.Vector2() },
+    uFade: { value: 0 },
+    uFadeCol: { value: new THREE.Vector3(0.2, 0.17, 0.13) },
   })
+  // Seconds of shown frames, for the fade in from the placeholder.
+  let shown = 0
 
   // ---- State.
   const slat = blind.uSlat.value
@@ -1001,7 +1008,29 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     camera.updateProjectionMatrix()
   }
 
+  /** Compile every program for `target` without blocking the page. */
+  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
+    renderer.setRenderTarget(target)
+    await renderer.compileAsync(root, cam)
+  }
+
   return {
+    // Shader programs are what keep the first frame waiting (a second or
+    // more on some GPUs). compileAsync hands them all to the driver at once
+    // and lets them build in parallel, off the main thread where the browser
+    // supports it, so the page keeps scrolling meanwhile.
+    async prepare() {
+      hourSet = 0.5
+      setHour(0.5)
+      await compileFor(scene, camera, hdr)
+      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
+        const q = new THREE.Mesh(fsQuad.geometry, mat)
+        q.frustumCulled = false
+        return compileFor(q, fsCam, rt)
+      }
+      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      renderer.setRenderTarget(null)
+    },
     render(inputs: FrameInputs, w: number, h: number) {
       if (w !== size[0] || h !== size[1]) resize(w, h)
       const t = inputs.time
@@ -1110,6 +1139,8 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
 
       finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 0.9 * haze)
       finalMat.uniforms.uExposure.value = 1.0
+      shown += dt
+      finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)
       finalMat.uniforms.uTime.value = t
       pass(finalMat, null)
     },
