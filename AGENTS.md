@@ -106,6 +106,28 @@ The effect is a hero, not a demo reel: it has to read at full screen with the
 title and controls over its lower left, respond to the pointer, and settle into
 something worth leaving on with the UI hidden. One to three controls.
 
+## three.js effects
+
+A three.js scene is a module whose default export takes a canvas and returns
+`{ render(inputs, width, height), dispose() }`; see `src/effects/siesta/scene.ts`.
+`threeEffect()` in `src/effects/three/bridge.ts` turns it into a hero effect: it
+draws on a WebGL canvas that never enters the page and copies each frame into
+the stage's WebGPU canvas, so pointer, fps cap, DPR cap and the Archive all
+work unchanged. three.js loads on demand; keep the scene behind a dynamic
+`import()` so it stays out of the main bundle.
+
+- Write display-ready pixels: tone-map and sRGB-encode in the scene's last
+  pass. The blit changes nothing.
+- Register the scene path in `THREE_SCENES` in `scripts/lib/three-scenes.mjs`,
+  or `npm run og` cannot draw its card. Its art runs in Chromium WebGL
+  (SwiftShader), not Dawn, so Playwright is required.
+- `npm run shot:three -- <id> --w=1440 --h=900 --t=6` writes a frame to `out/`
+  for looking at headless. `--tilt=y0,y1` drags the pointer over the last second.
+- A render-target texture cloned for its own `repeat` uploads nothing and
+  samples black. Tile in the geometry's UVs instead.
+- Keep the budget: draw the scene at about 2 megapixels and upscale in the
+  final pass, render static shadow maps once (`shadowMap.autoUpdate = false`).
+
 ## Verify in this order
 
 ```bash

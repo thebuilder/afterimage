@@ -1,0 +1,957 @@
+import * as THREE from "three"
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
+import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js"
+import type { FrameInputs } from "../types"
+import type { ThreeScene } from "../three/bridge"
+import { BLIND_GLSL, BLIND_Z, MULLION, SLATS, SLAT_PITCH, SLAT_TOP, SLAT_W, WALL, WIN, slatOpenness } from "./glsl"
+import { bakeAll } from "./textures"
+
+/**
+ * Siesta. A quiet room in the afternoon: sun comes in through a wooden
+ * venetian blind and lies in stripes across an oak desk and the floor, the
+ * beams stand in the dusty air, and a branch in a vase throws its leaves into
+ * the light. Drag up or down to tilt the slats: the stripes widen, narrow and
+ * close, the beams fade, and the whole room dims or fills with bounce light.
+ *
+ * Built after the lighting habits in the Skills repo's interior and material
+ * notes: one raking key through one window and little ambient, so the grain
+ * shows; the light everywhere comes from one function of the window and the
+ * slats, so stripes, shafts and dust agree; everything is lit in linear HDR and
+ * tone-mapped once (ACES) at the end, then dithered.
+ */
+
+const HALF_PI = Math.PI / 2
+
+const VERT_FS = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`
+
+const SHAFT_FRAG = /* glsl */ `
+uniform sampler2D tDepth;
+uniform mat4 uInvVP;
+uniform vec3 uCam;
+uniform float uTime;
+varying vec2 vUv;
+${BLIND_GLSL}
+float hash3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float n3(vec3 x) {
+  vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash3(i), hash3(i + vec3(1,0,0)), f.x), mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x), mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+void main() {
+  float d = texture2D(tDepth, vUv).x;
+  vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+  vec3 wp = w.xyz / w.w;
+  vec3 rd = wp - uCam;
+  float tEnd = length(rd);
+  rd /= tEnd;
+  // Only the part of the ray inside the room, in front of the first surface.
+  vec3 bmin = vec3(-3.0, 0.0, -0.06);
+  vec3 bmax = vec3(2.1, 2.7, 3.8);
+  vec3 inv = 1.0 / rd;
+  vec3 t0 = (bmin - uCam) * inv;
+  vec3 t1 = (bmax - uCam) * inv;
+  vec3 tmn = min(t0, t1);
+  vec3 tmx = max(t0, t1);
+  float tn = max(max(max(tmn.x, tmn.y), tmn.z), 0.0);
+  float tf = min(min(min(tmx.x, tmx.y), tmx.z), tEnd);
+  if (tf <= tn) { gl_FragColor = vec4(0.0); return; }
+  float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 7.31) * 0.0);
+  const int N = 28;
+  float ds = (tf - tn) / float(N);
+  float acc = 0.0;
+  for (int i = 0; i < N; i++) {
+    vec3 p = uCam + rd * (tn + (float(i) + ign) * ds);
+    float v = blindVis(p);
+    if (v > 0.002) {
+      float dens = 0.45 + 1.1 * n3(p * vec3(2.2, 1.6, 2.2) + vec3(uTime * 0.03, uTime * 0.05, -uTime * 0.04));
+      // Air thins near the floor and the desk so beams do not wash what they land on.
+      dens *= smoothstep(0.0, 0.25, p.y) * mix(0.55, 1.0, smoothstep(0.76, 0.95, p.y)) * smoothstep(-0.05, 0.6, p.z);
+      acc += v * dens * ds;
+    }
+  }
+  float c = dot(uSun, -rd);
+  float g = 0.45;
+  float ph = (1.0 - g * g) / (12.566 * pow(1.0 + g * g - 2.0 * g * c, 1.5));
+  gl_FragColor = vec4(vec3(acc * (ph + 0.02)), 1.0);
+}
+`
+
+const BRIGHT_FRAG = /* glsl */ `
+uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThreshold;
+varying vec2 vUv;
+void main() {
+  vec3 c = vec3(0.0);
+  c += texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb;
+  c += texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb;
+  c += texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb;
+  c += texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  c *= 0.25;
+  float l = max(c.r, max(c.g, c.b));
+  gl_FragColor = vec4(c * max(l - uThreshold, 0.0) / max(l, 1e-4), 1.0);
+}
+`
+
+const BLUR_FRAG = /* glsl */ `
+uniform sampler2D tSrc; uniform vec2 uDir;
+varying vec2 vUv;
+void main() {
+  vec3 c = texture2D(tSrc, vUv).rgb * 0.227027;
+  c += texture2D(tSrc, vUv + uDir * 1.3846).rgb * 0.316216;
+  c += texture2D(tSrc, vUv - uDir * 1.3846).rgb * 0.316216;
+  c += texture2D(tSrc, vUv + uDir * 3.2308).rgb * 0.070270;
+  c += texture2D(tSrc, vUv - uDir * 3.2308).rgb * 0.070270;
+  gl_FragColor = vec4(c, 1.0);
+}
+`
+
+const FINAL_FRAG = /* glsl */ `
+uniform sampler2D tScene; uniform sampler2D tShaft; uniform sampler2D tBloom;
+uniform vec2 uShaftTexel; uniform vec3 uShaftCol; uniform float uExposure; uniform float uTime; uniform vec2 uRes;
+varying vec2 vUv;
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void main() {
+  vec3 c = texture2D(tScene, vUv).rgb;
+  vec3 s = texture2D(tShaft, vUv).rgb * 0.4;
+  s += texture2D(tShaft, vUv + uShaftTexel * vec2(2.5, 1.0)).rgb * 0.15;
+  s += texture2D(tShaft, vUv + uShaftTexel * vec2(-1.0, 2.5)).rgb * 0.15;
+  s += texture2D(tShaft, vUv + uShaftTexel * vec2(-2.5, -1.0)).rgb * 0.15;
+  s += texture2D(tShaft, vUv + uShaftTexel * vec2(1.0, -2.5)).rgb * 0.15;
+  // Beams add light but never fog the room: compress them before adding.
+  s *= uShaftCol;
+  c += s / (1.0 + 1.6 * max(s.r, max(s.g, s.b)));
+  c += texture2D(tBloom, vUv).rgb * 0.16;
+  c *= uExposure;
+  c = aces(c);
+  vec2 e = vUv * (1.0 - vUv);
+  c *= mix(0.72, 1.0, pow(clamp(e.x * e.y * 14.0, 0.0, 1.0), 0.35));
+  c = srgb(c);
+  c += (h(vUv * uRes + fract(uTime) * 61.0) - 0.5) * (1.5 / 255.0);
+  gl_FragColor = vec4(c, 1.0);
+}
+`
+
+const DUST_VERT = /* glsl */ `
+attribute float aSeed;
+uniform float uTime; uniform float uPx;
+varying float vBright;
+${BLIND_GLSL}
+void main() {
+  vec3 p = position;
+  float s = aSeed * 6.2831;
+  // Slow drift on lazy currents, wrapped in the room's air.
+  p.x += sin(uTime * 0.05 + s) * 0.25 + uTime * 0.012;
+  p.y += sin(uTime * 0.037 + s * 1.7) * 0.18 - uTime * 0.006 * (0.5 + aSeed);
+  p.z += cos(uTime * 0.043 + s * 2.3) * 0.2;
+  p.x = mod(p.x + 2.2, 4.0) - 2.2;
+  p.y = mod(p.y, 2.4) + 0.1;
+  vec3 world = p;
+  float v = blindVis(world);
+  vec4 mv = viewMatrix * vec4(world, 1.0);
+  vec3 toEye = normalize(cameraPosition - world);
+  float c = dot(uSun, toEye);
+  float ph = 0.25 + 2.5 * pow(max(c, 0.0), 6.0);
+  vBright = v * ph * (0.4 + 0.6 * fract(aSeed * 13.7));
+  float size = (0.0026 + 0.003 * fract(aSeed * 7.3)) * uPx / -mv.z;
+  gl_PointSize = v > 0.01 ? clamp(size, 1.0, 9.0) : 0.0;
+  gl_Position = projectionMatrix * mv;
+}
+`
+
+const DUST_FRAG = /* glsl */ `
+uniform vec3 uSunCol;
+varying float vBright;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  float a = 1.0 - smoothstep(0.2, 1.0, length(q));
+  gl_FragColor = vec4(uSunCol * vBright * a * 0.9, 1.0);
+}
+`
+
+const SKY_FRAG = /* glsl */ `
+uniform float uTime; uniform vec3 uSky; uniform vec3 uLeaf;
+varying vec2 vUv;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * n(p); p *= 2.03; a *= 0.5; } return s; }
+void main() {
+  // A bright garden out of focus: hazy sky above, the soft mass of a tree.
+  vec2 p = vUv;
+  vec3 c = uSky * mix(1.15, 0.8, p.y);
+  float sway = sin(uTime * 0.4) * 0.01 + sin(uTime * 0.23 + 1.0) * 0.008;
+  float tree = fbm(vec2(p.x * 3.0 + sway, p.y * 3.0) + 2.0);
+  float mass = smoothstep(0.42, 0.62, tree + (0.55 - p.y) * 0.9);
+  c = mix(c, uLeaf * (0.7 + 0.6 * fbm(p * 9.0 + sway * 3.0)), mass);
+  gl_FragColor = vec4(c, 1.0);
+}
+`
+
+interface BlindUniforms {
+  uSlat: { value: number[] }
+  uSun: { value: THREE.Vector3 }
+  uSoft: { value: number }
+}
+
+/** Teach a standard material that the sun only gets in through the window and between the slats. */
+function withBlind<T extends THREE.MeshStandardMaterial>(mat: T, u: BlindUniforms): T {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSlat = u.uSlat
+    shader.uniforms.uSun = u.uSun
+    shader.uniforms.uSoft = u.uSoft
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vSiestaWorld;")
+      .replace(
+        "#include <project_vertex>",
+        `#include <project_vertex>
+        {
+          vec4 sw = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            sw = instanceMatrix * sw;
+          #endif
+          vSiestaWorld = (modelMatrix * sw).xyz;
+        }`
+      )
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vSiestaWorld;\n${BLIND_GLSL}`)
+      .replace(
+        "#include <lights_fragment_begin>",
+        THREE.ShaderChunk.lights_fragment_begin.replace(
+          "getDirectionalLightInfo( directionalLight, directLight );",
+          "getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= blindVis( vSiestaWorld );"
+        )
+      )
+  }
+  mat.customProgramCacheKey = () => "siesta-blind"
+  return mat
+}
+
+function boxAt(geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D) {
+  const m = new THREE.Mesh(geo, mat)
+  m.position.set(x, y, z)
+  parent.add(m)
+  return m
+}
+
+/** Slat geometry: a thin board with a slight crown across its width. */
+function slatGeometry(len: number) {
+  const g = new THREE.BoxGeometry(len, 0.0032, SLAT_W * 2, 1, 1, 8)
+  const pos = g.attributes.position
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i) / SLAT_W
+    pos.setY(i, pos.getY(i) + 0.0022 * (1 - z * z))
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+/** A smooth lathe from a list of [radius, height] points. */
+function lathe(points: [number, number][], segments = 48) {
+  const curve = new THREE.SplineCurve(points.map(([r, y]) => new THREE.Vector2(r, y)))
+  return new THREE.LatheGeometry(curve.getPoints(80), segments)
+}
+
+/** Deterministic random, so the branch grows the same every time. */
+function rng(seed: number) {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
+  }
+}
+
+export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    alpha: false,
+    depth: false,
+    stencil: false,
+    powerPreference: "high-performance",
+    preserveDrawingBuffer: false,
+  })
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+  renderer.toneMapping = THREE.NoToneMapping
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = THREE.PCFShadowMap
+  renderer.shadowMap.autoUpdate = false
+
+  const tex = bakeAll(renderer)
+  const blind: BlindUniforms = {
+    uSlat: { value: new Array<number>(SLATS).fill(-0.62) },
+    uSun: { value: new THREE.Vector3(0.3, -0.5, 0.8).normalize() },
+    uSoft: { value: 1 },
+  }
+
+  const scene = new THREE.Scene()
+  scene.background = new THREE.Color(0, 0, 0)
+  const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.05, 30)
+
+  // ---- Environment: a dark room holding one bright window card, a warm
+  // floor patch and a dim ceiling, prefiltered once. Gloss reads as gloss
+  // from contrast, and this keeps reflections from inventing light that the
+  // room does not have.
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const envScene = new THREE.Scene()
+  envScene.background = new THREE.Color(0.012, 0.013, 0.014)
+  const card = (w: number, h: number, c: [number, number, number], pos: [number, number, number], rot: [number, number, number]) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(...c), side: THREE.DoubleSide }))
+    m.position.set(...pos)
+    m.rotation.set(...rot)
+    envScene.add(m)
+  }
+  card(WIN.x1 - WIN.x0, WIN.y1 - WIN.y0, [5.0, 4.5, 3.8], [(WIN.x0 + WIN.x1) / 2, (WIN.y0 + WIN.y1) / 2, -0.05], [0, 0, 0])
+  card(2.0, 1.4, [0.5, 0.3, 0.16], [0.6, 0.01, 1.4], [-HALF_PI, 0, 0])
+  card(5, 4, [0.07, 0.075, 0.08], [0, 2.8, 1.5], [HALF_PI, 0, 0])
+  card(4, 2.8, [0.05, 0.055, 0.05], [2.1, 1.4, 1.5], [0, -HALF_PI, 0])
+  const env = pmrem.fromScene(envScene, 0.015)
+  pmrem.dispose()
+
+  // ---- Materials.
+  const std = (p: THREE.MeshStandardMaterialParameters, envI = 0.35) =>
+    withBlind(new THREE.MeshStandardMaterial({ envMap: env.texture, envMapIntensity: envI, ...p }), blind)
+  const phys = (p: THREE.MeshPhysicalMaterialParameters, envI = 0.5) =>
+    withBlind(new THREE.MeshPhysicalMaterial({ envMap: env.texture, envMapIntensity: envI, ...p }), blind)
+
+  // Render-target textures cannot be cloned with their own repeat (a clone
+  // loses the GPU image), so tiling is done in the geometry's UVs instead.
+  const scaleUv = (g: THREE.BufferGeometry, x: number, y: number) => {
+    const uv = g.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * x, uv.getY(i) * y)
+    return g
+  }
+
+  const floorMat = std(
+    {
+      map: tex.floor.map,
+      roughnessMap: tex.floor.data,
+      bumpMap: tex.floor.data,
+      bumpScale: 1.2,
+      roughness: 1,
+    },
+    0.3
+  )
+  const plasterMat = std(
+    {
+      map: tex.plaster.map,
+      roughnessMap: tex.plaster.data,
+      bumpMap: tex.plaster.data,
+      bumpScale: 0.7,
+      roughness: 1,
+    },
+    0.18
+  )
+  const skirtMat = std({ color: new THREE.Color(0.14, 0.165, 0.15), roughness: 0.42 }, 0.25)
+  const deskTopMat = phys(
+    {
+      map: tex.desk.map,
+      roughnessMap: tex.desk.data,
+      bumpMap: tex.desk.data,
+      bumpScale: 0.9,
+      roughness: 1,
+      clearcoat: 0.2,
+      clearcoatRoughness: 0.4,
+    },
+    0.32
+  )
+  const deskMat = std({ map: tex.desk.map, roughnessMap: tex.desk.data, roughness: 1 }, 0.3)
+  const frameMat = std({ color: new THREE.Color(0.62, 0.6, 0.55), roughness: 0.5 }, 0.3)
+  const slatMat = std({ color: new THREE.Color(0.56, 0.42, 0.27), roughness: 0.55 }, 0.25)
+  const cordMat = std({ color: new THREE.Color(0.55, 0.5, 0.42), roughness: 0.9 }, 0.1)
+  const glaze = phys({ color: new THREE.Color(0.018, 0.04, 0.11), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 }, 0.55)
+  const mugMat = phys({ color: new THREE.Color(0.58, 0.32, 0.2), roughness: 0.55, clearcoat: 0.8, clearcoatRoughness: 0.12 }, 0.7)
+  const brass = phys(
+    {
+      color: new THREE.Color().setRGB(0.89, 0.72, 0.36, THREE.LinearSRGBColorSpace),
+      metalness: 1,
+      roughness: 1,
+      roughnessMap: tex.brass.data,
+      map: tex.brass.map,
+    },
+    1.0
+  )
+  const waxMat = std({ color: new THREE.Color(0.8, 0.76, 0.68), roughness: 0.6 }, 0.3)
+  const bark = std({ color: new THREE.Color(0.11, 0.075, 0.05), roughness: 0.85 }, 0.15)
+  const leafMat = std({ color: new THREE.Color(0.17, 0.21, 0.12), roughness: 0.6, side: THREE.DoubleSide }, 0.25)
+  const clothMats = [
+    [0.04, 0.1, 0.065],
+    [0.36, 0.1, 0.05],
+    [0.42, 0.27, 0.05],
+  ].map(([r, g, b]) =>
+    phys({ color: new THREE.Color(r, g, b), map: tex.cloth.map, roughnessMap: tex.cloth.data, bumpMap: tex.cloth.data, bumpScale: 0.6, roughness: 1, sheen: 0.6, sheenColor: new THREE.Color(r * 1.6 + 0.08, g * 1.6 + 0.08, b * 1.6 + 0.08), sheenRoughness: 0.5 }, 0.3)
+  )
+  const pagesMat = std({ color: new THREE.Color(0.66, 0.6, 0.5), roughness: 0.9 }, 0.2)
+
+  const castable: THREE.Object3D[] = []
+  const room = new THREE.Group()
+  scene.add(room)
+
+  // ---- The room: floor, back wall with its opening, right wall, ceiling.
+  const floor = new THREE.Mesh(scaleUv(new THREE.PlaneGeometry(9, 9), 4.5, 4.5), floorMat)
+  floor.rotation.x = -HALF_PI
+  floor.position.set(-0.5, 0, 2.5)
+  floor.receiveShadow = true
+  room.add(floor)
+
+  const wallBox = (x0: number, x1: number, y0: number, y1: number) => {
+    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, WALL)
+    // Plaster tiles by metres, not by box.
+    const uv = g.attributes.uv
+    const pos = g.attributes.position
+    const nrm = g.attributes.normal
+    for (let i = 0; i < uv.count; i++) {
+      const px = pos.getX(i) + (x0 + x1) / 2
+      const py = pos.getY(i) + (y0 + y1) / 2
+      const pz = pos.getZ(i) - WALL / 2
+      const ax = Math.abs(nrm.getX(i))
+      uv.setXY(i, ax > 0.5 ? pz / 2.2 : px / 2.2, py / 2.2)
+    }
+    const m = new THREE.Mesh(g, plasterMat)
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2, -WALL / 2)
+    m.receiveShadow = true
+    room.add(m)
+  }
+  const RX = 2.1
+  wallBox(-4, WIN.x0, 0, 2.8)
+  wallBox(WIN.x1, RX + WALL, 0, 2.8)
+  wallBox(WIN.x0, WIN.x1, 0, WIN.y0)
+  wallBox(WIN.x0, WIN.x1, WIN.y1, 2.8)
+  const rightWall = new THREE.Mesh(scaleUv(new THREE.PlaneGeometry(6, 2.8), 6 / 2.2, 2.8 / 2.2), plasterMat)
+  rightWall.rotation.y = -HALF_PI
+  rightWall.position.set(RX, 1.4, 3)
+  rightWall.receiveShadow = true
+  room.add(rightWall)
+  const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), std({ color: new THREE.Color(0.3, 0.32, 0.3), roughness: 0.95 }, 0.15))
+  ceiling.rotation.x = HALF_PI
+  ceiling.position.set(-0.5, 2.8, 2.5)
+  room.add(ceiling)
+
+  // Skirting along both walls.
+  const skirtBack = new RoundedBoxGeometry(6.1, 0.1, 0.018, 2, 0.004)
+  boxAt(skirtBack, skirtMat, -0.95, 0.05, 0.009, room).receiveShadow = true
+  const skirtRight = new RoundedBoxGeometry(0.018, 0.1, 6, 2, 0.004)
+  boxAt(skirtRight, skirtMat, RX - 0.009, 0.05, 3, room).receiveShadow = true
+
+  // ---- The window: painted frame and glazing bar in the reveal, a sill.
+  const fz = MULLION.z
+  const fw = 0.045
+  const bar = (w: number, h: number, x: number, y: number) => boxAt(new RoundedBoxGeometry(w, h, 0.06, 2, 0.006), frameMat, x, y, fz, room)
+  bar(WIN.x1 - WIN.x0, fw, (WIN.x0 + WIN.x1) / 2, WIN.y0 + fw / 2)
+  bar(WIN.x1 - WIN.x0, fw, (WIN.x0 + WIN.x1) / 2, WIN.y1 - fw / 2)
+  bar(fw, WIN.y1 - WIN.y0, WIN.x0 + fw / 2, (WIN.y0 + WIN.y1) / 2)
+  bar(fw, WIN.y1 - WIN.y0, WIN.x1 - fw / 2, (WIN.y0 + WIN.y1) / 2)
+  bar(MULLION.half * 2, WIN.y1 - WIN.y0, MULLION.x, (WIN.y0 + WIN.y1) / 2)
+  const sill = boxAt(new RoundedBoxGeometry(WIN.x1 - WIN.x0 + 0.12, 0.028, 0.26, 3, 0.008), deskTopMat, (WIN.x0 + WIN.x1) / 2, WIN.y0 - 0.014, -0.08, room)
+  sill.receiveShadow = true
+
+  // The garden outside, bright and out of focus.
+  const skyMat = new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: SKY_FRAG,
+    uniforms: { uTime: { value: 0 }, uSky: { value: new THREE.Vector3(6, 5.6, 5) }, uLeaf: { value: new THREE.Vector3(0.9, 1.1, 0.55) } },
+  })
+  const sky = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), skyMat)
+  sky.position.set(-0.2, 1.6, -3.2)
+  scene.add(sky)
+
+  // ---- The blind: head rail, 26 crowned slats, ladder tapes, and the wand.
+  const slatLen = WIN.x1 - WIN.x0 - 0.024
+  const slats = new THREE.InstancedMesh(slatGeometry(slatLen), slatMat, SLATS)
+  scene.add(slats)
+  const head = boxAt(new RoundedBoxGeometry(WIN.x1 - WIN.x0 - 0.01, 0.045, 0.06, 2, 0.006), slatMat, (WIN.x0 + WIN.x1) / 2, WIN.y1 - 0.03, BLIND_Z, scene)
+  head.receiveShadow = false
+  const tapeGeo = new THREE.BoxGeometry(0.012, SLAT_TOP - (SLAT_TOP - (SLATS - 1) * SLAT_PITCH) + 0.03, 0.0012)
+  const tapes: THREE.Mesh[] = []
+  for (const x of [WIN.x0 + 0.22, WIN.x1 - 0.22]) {
+    for (const side of [-1, 1]) {
+      const m = boxAt(tapeGeo, cordMat, x, SLAT_TOP - ((SLATS - 1) * SLAT_PITCH) / 2, BLIND_Z + side * SLAT_W, scene)
+      m.userData.side = side
+      tapes.push(m)
+    }
+  }
+  const wand = new THREE.Group()
+  wand.position.set(WIN.x1 - 0.05, WIN.y1 - 0.055, BLIND_Z + 0.034)
+  const wandRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.72, 10), slatMat)
+  wandRod.position.y = -0.38
+  wand.add(wandRod)
+  const wandTip = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 8), slatMat)
+  wandTip.position.y = -0.745
+  wand.add(wandTip)
+  scene.add(wand)
+
+  // ---- The desk: an oak top on four tapered legs and an apron.
+  const DESK = { x0: -1.2, x1: 0.72, z0: 0.07, z1: 0.8, top: 0.76 }
+  const desk = new THREE.Group()
+  room.add(desk)
+  const topGeo = new RoundedBoxGeometry(DESK.x1 - DESK.x0, 0.034, DESK.z1 - DESK.z0, 3, 0.006)
+  const top = boxAt(topGeo, deskTopMat, (DESK.x0 + DESK.x1) / 2, DESK.top - 0.017, (DESK.z0 + DESK.z1) / 2, desk)
+  top.receiveShadow = true
+  top.castShadow = true
+  const legGeo = new THREE.CylinderGeometry(0.02, 0.014, DESK.top - 0.11, 4, 1)
+  legGeo.rotateY(Math.PI / 4)
+  for (const [x, z] of [
+    [DESK.x0 + 0.06, DESK.z0 + 0.05],
+    [DESK.x1 - 0.06, DESK.z0 + 0.05],
+    [DESK.x0 + 0.06, DESK.z1 - 0.05],
+    [DESK.x1 - 0.06, DESK.z1 - 0.05],
+  ]) {
+    const leg = boxAt(legGeo, deskMat, x, (DESK.top - 0.11) / 2, z, desk)
+    leg.castShadow = true
+    leg.receiveShadow = true
+  }
+  const apron = boxAt(new RoundedBoxGeometry(DESK.x1 - DESK.x0 - 0.1, 0.075, DESK.z1 - DESK.z0 - 0.08, 2, 0.004), deskMat, (DESK.x0 + DESK.x1) / 2, DESK.top - 0.072, (DESK.z0 + DESK.z1) / 2, desk)
+  apron.castShadow = true
+  apron.receiveShadow = true
+  castable.push(desk)
+
+  // ---- On the desk.
+  const things = new THREE.Group()
+  room.add(things)
+
+  // A glazed indigo vase with an olive branch.
+  const vase = new THREE.Mesh(
+    lathe([
+      [0.001, 0],
+      [0.05, 0.004],
+      [0.072, 0.05],
+      [0.078, 0.11],
+      [0.06, 0.18],
+      [0.028, 0.235],
+      [0.024, 0.262],
+      [0.032, 0.272],
+      [0.026, 0.275],
+    ]),
+    glaze
+  )
+  const VASE = new THREE.Vector3(-0.5, DESK.top, 0.36)
+  vase.position.copy(VASE)
+  vase.castShadow = true
+  vase.receiveShadow = true
+  things.add(vase)
+
+  const rand = rng(7)
+  const leafGeo = new THREE.SphereGeometry(1, 10, 6)
+  leafGeo.scale(0.0075, 0.0012, 0.032)
+  leafGeo.translate(0, 0, 0.03)
+  const leafMatrices: THREE.Matrix4[] = []
+  const stems: THREE.Mesh[] = []
+  const branch = (from: THREE.Vector3, dir: THREE.Vector3, len: number, depth: number) => {
+    const pts = [from.clone()]
+    const d = dir.clone().normalize()
+    let p = from.clone()
+    const n = 6
+    for (let i = 1; i <= n; i++) {
+      d.add(new THREE.Vector3((rand() - 0.5) * 0.35, (rand() - 0.35) * 0.18, (rand() - 0.5) * 0.25)).normalize()
+      p = p.clone().addScaledVector(d, len / n)
+      pts.push(p)
+    }
+    const curve = new THREE.CatmullRomCurve3(pts)
+    const r = depth === 0 ? 0.0045 : 0.0024
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, r, 5, false), bark)
+    tube.castShadow = true
+    stems.push(tube)
+    things.add(tube)
+    // Leaves in opposite pairs along the outer part of the stem.
+    const pairs = depth === 0 ? 9 : 7
+    for (let i = 0; i < pairs; i++) {
+      const t = 0.32 + (i / pairs) * 0.66
+      const at = curve.getPointAt(t)
+      const tan = curve.getTangentAt(t)
+      for (const side of [-1, 1]) {
+        const out = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 0, 1)).normalize().multiplyScalar(side)
+        const leafDir = out.clone().multiplyScalar(0.8).addScaledVector(tan, 0.75).add(new THREE.Vector3(0, -0.25, (rand() - 0.5) * 0.9)).normalize()
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), leafDir)
+        const roll = new THREE.Quaternion().setFromAxisAngle(leafDir, (rand() - 0.5) * 1.6)
+        const s = 0.75 + rand() * 0.5
+        leafMatrices.push(new THREE.Matrix4().compose(at, roll.multiply(q), new THREE.Vector3(s, s, s)))
+      }
+    }
+    if (depth === 0) {
+      for (let k = 0; k < 2; k++) {
+        const t = 0.35 + k * 0.25
+        branch(curve.getPointAt(t), curve.getTangentAt(t).add(new THREE.Vector3((k ? 1 : -1) * 0.7, 0.1, 0.2)), len * 0.45, 1)
+      }
+    }
+  }
+  const neck = VASE.clone().add(new THREE.Vector3(0, 0.26, 0))
+  branch(neck, new THREE.Vector3(0.25, 1, 0.05), 0.62, 0)
+  branch(neck, new THREE.Vector3(-0.45, 1, 0.15), 0.5, 0)
+  branch(neck, new THREE.Vector3(0.75, 0.7, 0.2), 0.42, 0)
+  const leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafMatrices.length)
+  leafMatrices.forEach((m, i) => leaves.setMatrixAt(i, m))
+  leaves.castShadow = true
+  things.add(leaves)
+
+  // A stack of cloth-bound books.
+  const books = new THREE.Group()
+  books.position.set(0.22, DESK.top, 0.5)
+  books.rotation.y = 0.22
+  things.add(books)
+  const bookDims: [number, number, number][] = [
+    [0.27, 0.042, 0.2],
+    [0.24, 0.03, 0.175],
+    [0.215, 0.036, 0.155],
+  ]
+  let by = 0
+  bookDims.forEach(([w, h, d], i) => {
+    const g = new THREE.Group()
+    g.position.y = by + h / 2
+    g.rotation.y = (i - 1) * 0.12
+    const cover = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, 0.004), clothMats[i])
+    cover.castShadow = true
+    cover.receiveShadow = true
+    g.add(cover)
+    const pages = new THREE.Mesh(new THREE.BoxGeometry(w - 0.012, h - 0.007, d - 0.004), pagesMat)
+    pages.position.set(0.0075, 0, 0)
+    pages.receiveShadow = true
+    g.add(pages)
+    books.add(g)
+    by += h
+  })
+
+  // A terracotta-glazed mug.
+  const mug = new THREE.Group()
+  mug.position.set(-0.05, DESK.top, 0.62)
+  const mugBody = new THREE.Mesh(
+    lathe([
+      [0.001, 0],
+      [0.036, 0.002],
+      [0.04, 0.02],
+      [0.041, 0.09],
+      [0.037, 0.092],
+      [0.034, 0.012],
+      [0.001, 0.014],
+    ]),
+    mugMat
+  )
+  mugBody.castShadow = true
+  mugBody.receiveShadow = true
+  mug.add(mugBody)
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 8, 20, Math.PI), mugMat)
+  handle.rotation.z = -HALF_PI
+  handle.position.set(0.04, 0.05, 0)
+  handle.castShadow = true
+  mug.add(handle)
+  mug.rotation.y = -0.6
+  things.add(mug)
+
+  // A turned brass candlestick, worn where hands hold it.
+  const stick = new THREE.Mesh(
+    lathe([
+      [0.001, 0],
+      [0.048, 0.002],
+      [0.05, 0.008],
+      [0.03, 0.016],
+      [0.012, 0.03],
+      [0.009, 0.12],
+      [0.016, 0.135],
+      [0.009, 0.15],
+      [0.02, 0.165],
+      [0.022, 0.172],
+      [0.012, 0.172],
+    ]),
+    brass
+  )
+  stick.position.set(-0.92, DESK.top, 0.5)
+  stick.castShadow = true
+  stick.receiveShadow = true
+  things.add(stick)
+  const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.011, 0.16, 20), waxMat)
+  candle.position.set(-0.92, DESK.top + 0.25, 0.5)
+  candle.castShadow = true
+  things.add(candle)
+  castable.push(things)
+
+  for (const o of castable) o.traverse((c) => ((c as THREE.Mesh).isMesh ? ((c as THREE.Mesh).castShadow = true) : null))
+
+  // ---- Lights. One sun, a dim cool sky fill, and the warm bounce off the
+  // sunlit boards, which rises and falls with how open the blind is.
+  const sun = new THREE.DirectionalLight(0xffffff, 6)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(2048, 2048)
+  const sc = sun.shadow.camera
+  sc.left = -2.2
+  sc.right = 2.2
+  sc.top = 2.2
+  sc.bottom = -2.2
+  sc.near = 0.5
+  sc.far = 12
+  sun.shadow.bias = -0.0003
+  sun.shadow.normalBias = 0.012
+  sun.shadow.radius = 3
+  scene.add(sun)
+  scene.add(sun.target)
+  const sky2 = new THREE.HemisphereLight(0x8a9cad, 0x4a3220, 0.13)
+  scene.add(sky2)
+  // Skylight through the blind: a soft area light the size of the window,
+  // as bright as the slats are open.
+  RectAreaLightUniformsLib.init()
+  const pane = new THREE.RectAreaLight(0xdfe6ee, 0, WIN.x1 - WIN.x0, WIN.y1 - WIN.y0)
+  pane.position.set((WIN.x0 + WIN.x1) / 2, (WIN.y0 + WIN.y1) / 2, -0.02)
+  pane.lookAt(pane.position.x, pane.position.y - 0.3, 2)
+  scene.add(pane)
+  const bounce = new THREE.PointLight(0xffb37a, 0, 5, 1.6)
+  scene.add(bounce)
+
+  // ---- Dust in the air.
+  const DUST = 1600
+  const dPos = new Float32Array(DUST * 3)
+  const dSeed = new Float32Array(DUST)
+  const dr = rng(11)
+  for (let i = 0; i < DUST; i++) {
+    dPos[i * 3] = -2.2 + dr() * 4
+    dPos[i * 3 + 1] = 0.1 + dr() * 2.4
+    dPos[i * 3 + 2] = 0.02 + dr() * 2.8
+    dSeed[i] = dr()
+  }
+  const dGeo = new THREE.BufferGeometry()
+  dGeo.setAttribute("position", new THREE.BufferAttribute(dPos, 3))
+  dGeo.setAttribute("aSeed", new THREE.BufferAttribute(dSeed, 1))
+  const dustMat = new THREE.ShaderMaterial({
+    vertexShader: DUST_VERT,
+    fragmentShader: DUST_FRAG,
+    uniforms: { uTime: { value: 0 }, uPx: { value: 800 }, uSunCol: { value: new THREE.Color() }, uSlat: blind.uSlat, uSun: blind.uSun, uSoft: blind.uSoft },
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    transparent: true,
+  })
+  const dust = new THREE.Points(dGeo, dustMat)
+  dust.frustumCulled = false
+  scene.add(dust)
+
+  // ---- Post: scene into a half-float MSAA target with depth; the beams in
+  // half resolution; a small bloom; one final tone map.
+  const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
+  hdr.depthTexture = new THREE.DepthTexture(4, 4)
+  const shaftRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
+  const bloomA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
+  const bloomB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
+
+  const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  const fsQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
+  fsQuad.frustumCulled = false
+  const fsScene = new THREE.Scene()
+  fsScene.add(fsQuad)
+  const pass = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
+    fsQuad.material = mat
+    renderer.setRenderTarget(rt)
+    renderer.render(fsScene, fsCam)
+  }
+  const fsMat = (frag: string, uniforms: Record<string, THREE.IUniform>) =>
+    new THREE.ShaderMaterial({ vertexShader: VERT_FS, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false })
+
+  const shaftMat = fsMat(SHAFT_FRAG, {
+    tDepth: { value: hdr.depthTexture },
+    uInvVP: { value: new THREE.Matrix4() },
+    uCam: { value: new THREE.Vector3() },
+    uTime: { value: 0 },
+    uSlat: blind.uSlat,
+    uSun: blind.uSun,
+    // In the air the stripes are drawn soft: a sheet of light seen edge-on
+    // every few pixels would alias into moire at half resolution.
+    uSoft: { value: 3.5 },
+  })
+  const brightMat = fsMat(BRIGHT_FRAG, { tSrc: { value: hdr.texture }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 2.2 } })
+  const blurMat = fsMat(BLUR_FRAG, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } })
+  const finalMat = fsMat(FINAL_FRAG, {
+    tScene: { value: hdr.texture },
+    tShaft: { value: shaftRT.texture },
+    tBloom: { value: bloomA.texture },
+    uShaftTexel: { value: new THREE.Vector2() },
+    uShaftCol: { value: new THREE.Color() },
+    uExposure: { value: 1 },
+    uTime: { value: 0 },
+    uRes: { value: new THREE.Vector2() },
+  })
+
+  // ---- State.
+  const slat = blind.uSlat.value
+  let tilt = -0.6
+  let tiltTarget = -0.6
+  let wasPressed = false
+  let lastY = 0
+  let lastTouch = -99
+  let hourSet = -1
+  let size: [number, number] = [0, 0]
+  const camPos = new THREE.Vector3()
+  const camLook = new THREE.Vector3()
+  const par = new THREE.Vector2(0, 0)
+  const sunCol = new THREE.Color()
+  const invVP = new THREE.Matrix4()
+  const sunDir = blind.uSun.value
+
+  function setHour(h: number) {
+    const e = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(64, 32, h))
+    const phi = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(-6, 24, h))
+    sunDir.set(Math.sin(phi) * Math.cos(e), -Math.sin(e), Math.cos(phi) * Math.cos(e)).normalize()
+    const k = Math.pow(h, 1.4)
+    sunCol.setRGB(THREE.MathUtils.lerp(1.0, 1.0, k), THREE.MathUtils.lerp(0.92, 0.6, k), THREE.MathUtils.lerp(0.82, 0.33, k))
+    sun.color.copy(sunCol)
+    sun.intensity = THREE.MathUtils.lerp(6.5, 5.2, h)
+    sun.target.position.set(-0.1, 0.6, 1.2)
+    sun.position.copy(sun.target.position).addScaledVector(sunDir, -6)
+    sun.target.updateMatrixWorld()
+    sun.updateMatrixWorld()
+    skyMat.uniforms.uSky.value.set(6.2, THREE.MathUtils.lerp(5.8, 4.6, k), THREE.MathUtils.lerp(5.3, 3.4, k))
+    renderer.shadowMap.needsUpdate = true
+  }
+
+  function resize(w: number, h: number) {
+    size = [w, h]
+    renderer.setPixelRatio(1)
+    renderer.setSize(w, h, false)
+    // The scene is drawn at no more than about 2.1 megapixels and scaled up
+    // in the final pass: a soft, photographic picture loses nothing, and a
+    // retina 4K screen costs the same as a laptop.
+    const s = Math.min(1, Math.sqrt(2.1e6 / (w * h)))
+    const sw = Math.max(4, Math.round(w * s))
+    const sh = Math.max(4, Math.round(h * s))
+    hdr.setSize(sw, sh)
+    shaftRT.setSize(Math.max(2, sw >> 1), Math.max(2, sh >> 1))
+    bloomA.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
+    bloomB.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
+    dustMat.uniforms.uPx.value = sh
+    finalMat.uniforms.uShaftTexel.value.set(1 / shaftRT.width, 1 / shaftRT.height)
+    finalMat.uniforms.uRes.value.set(w, h)
+    brightMat.uniforms.uTexel.value.set(1 / sw, 1 / sh)
+    const aspect = w / h
+    camera.aspect = aspect
+    // Keep the desk and window in frame on a tall screen: widen the lens.
+    const hfov = THREE.MathUtils.degToRad(62)
+    const vfov = 2 * Math.atan(Math.tan(hfov / 2) / aspect)
+    camera.fov = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(vfov), 38, 74)
+    camera.updateProjectionMatrix()
+  }
+
+  return {
+    render(inputs: FrameInputs, w: number, h: number) {
+      if (w !== size[0] || h !== size[1]) resize(w, h)
+      const t = inputs.time
+      const dt = Math.min(Math.max(inputs.dt, 1 / 240), 1 / 20)
+      const hour = inputs.controls.hour ?? 0.5
+      const haze = inputs.controls.haze ?? 1
+      if (Math.abs(hour - hourSet) > 1e-4) {
+        hourSet = hour
+        setHour(hour)
+      }
+
+      // The hand: drag up or down anywhere to tilt the slats, the way you
+      // would turn the wand. The tilt stays where you leave it.
+      const pressed = inputs.pressed ?? false
+      const my = inputs.mouse[1]
+      if (pressed) {
+        if (!wasPressed) lastY = my
+        tiltTarget = THREE.MathUtils.clamp(tiltTarget + (my - lastY) * 3.2, -1.35, 1.35)
+        lastY = my
+        lastTouch = t
+      } else if (t - lastTouch > 9) {
+        // Left alone, someone adjusts it now and then: a slow drift between
+        // wide open and nearly shut.
+        // Centred on the slats lying along the sun's rays, so the idle room is
+        // mostly lit, swinging to nearly shut and back.
+        const along = Math.asin(Math.min(1, -sunDir.y))
+        const idle = -along + 0.05 + 0.25 * Math.sin(t * 0.13) + 0.1 * Math.sin(t * 0.051 + 1.3)
+        tiltTarget += (idle - tiltTarget) * (1 - Math.exp(-dt * 0.6))
+      }
+      wasPressed = pressed
+      tilt += (tiltTarget - tilt) * (1 - Math.exp(-dt * 14))
+
+      // The top slat follows the mechanism, each slat below follows the one
+      // above on its ladder, so a turn runs down the blind; a draft from the
+      // open window rocks the lower slats a little.
+      const gust = 0.5 + 0.5 * Math.sin(t * 0.31) * Math.sin(t * 0.17 + 2.0)
+      for (let i = 0; i < SLATS; i++) {
+        const lead = i === 0 ? tilt : slat[i - 1]
+        const sway = 0.03 * gust * (i / SLATS) * Math.sin(t * 2.1 + i * 0.5)
+        slat[i] += (lead + sway - slat[i]) * (1 - Math.exp(-dt * 38))
+      }
+      const m = new THREE.Matrix4()
+      const q = new THREE.Quaternion()
+      const one = new THREE.Vector3(1, 1, 1)
+      for (let i = 0; i < SLATS; i++) {
+        // Slat angle th lifts the room-side edge: rotation about +x by -th.
+        q.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -slat[i])
+        m.compose(new THREE.Vector3((WIN.x0 + WIN.x1) / 2, SLAT_TOP - i * SLAT_PITCH, BLIND_Z), q, one)
+        slats.setMatrixAt(i, m)
+      }
+      slats.instanceMatrix.needsUpdate = true
+      const avg = slat[Math.floor(SLATS / 2)]
+      for (const tp of tapes) tp.position.z = BLIND_Z + (tp.userData.side as number) * SLAT_W * Math.cos(avg)
+      wand.rotation.y = tilt * 4
+
+      // How open the blind is sets the bounce and the reflections.
+      const open = slatOpenness(slat, [sunDir.x, sunDir.y, sunDir.z])
+      bounce.color.copy(sunCol)
+      bounce.intensity = 1.1 * (0.2 + open) * sun.intensity
+      bounce.position.set(0.3, 0.9, 1.7)
+      pane.intensity = 0.3 + 0.7 * open
+      const envGain = 0.35 + 0.65 * open
+
+      scene.traverse((o) => {
+        const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
+        if (mat && "envMapIntensity" in mat && mat.userData.envBase === undefined) mat.userData.envBase = mat.envMapIntensity
+        if (mat && mat.userData.envBase !== undefined) mat.envMapIntensity = mat.userData.envBase * envGain
+      })
+
+      // A slow look round as the pointer moves.
+      const px = inputs.mouse[0] - 0.5
+      const py = inputs.mouse[1] - 0.5
+      par.x += (px - par.x) * (1 - Math.exp(-dt * 2.5))
+      par.y += (py - par.y) * (1 - Math.exp(-dt * 2.5))
+      const aspect = w / h
+      const tall = 1 - THREE.MathUtils.smoothstep(aspect, 0.6, 1.2)
+      camPos.set(-1.6 + par.x * 0.22 + tall * 0.6, 1.4 - par.y * 0.07, 4.15 - tall * 0.15)
+      camLook.set(0.08 + tall * -0.23, 0.66 + tall * 0.14, 0.6)
+      camera.position.copy(camPos)
+      camera.lookAt(camLook)
+      camera.updateMatrixWorld()
+
+      skyMat.uniforms.uTime.value = t
+      dustMat.uniforms.uTime.value = t
+      dustMat.uniforms.uSunCol.value.copy(sunCol).multiplyScalar(sun.intensity * 0.35 * Math.min(haze, 1.4))
+
+      // Scene, beams, bloom, finish.
+      renderer.setRenderTarget(hdr)
+      renderer.render(scene, camera)
+
+      invVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert()
+      shaftMat.uniforms.uInvVP.value.copy(invVP)
+      shaftMat.uniforms.uCam.value.copy(camera.position)
+      shaftMat.uniforms.uTime.value = t
+      pass(shaftMat, shaftRT)
+
+      pass(brightMat, bloomA)
+      blurMat.uniforms.tSrc.value = bloomA.texture
+      blurMat.uniforms.uDir.value.set(1 / bloomA.width, 0)
+      pass(blurMat, bloomB)
+      blurMat.uniforms.tSrc.value = bloomB.texture
+      blurMat.uniforms.uDir.value.set(0, 1 / bloomA.height)
+      pass(blurMat, bloomA)
+
+      finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 1.25 * haze)
+      finalMat.uniforms.uExposure.value = 1.0
+      finalMat.uniforms.uTime.value = t
+      pass(finalMat, null)
+    },
+    dispose() {
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh
+        mesh.geometry?.dispose()
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined
+        if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
+        else mat?.dispose()
+      })
+      for (const k of Object.values(tex)) k.dispose()
+      env.dispose()
+      for (const rt of [hdr, shaftRT, bloomA, bloomB]) rt.dispose()
+      for (const mm of [shaftMat, brightMat, blurMat, finalMat]) mm.dispose()
+      fsQuad.geometry.dispose()
+      renderer.dispose()
+      renderer.forceContextLoss()
+    },
+  }
+}

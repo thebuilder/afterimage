@@ -19,7 +19,8 @@
     "render:multipass": "node scripts/render-multipass.mjs",
     "shots": "./scripts/shots.sh",
     "typecheck": "tsc -b --noEmit",
-    "og": "node scripts/og.mjs"
+    "og": "node scripts/og.mjs",
+    "shot:three": "node scripts/three-shot.mjs"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.17",
@@ -29,6 +30,7 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "tailwindcss": "^4.3.3",
+    "three": "^0.187.0",
     "vgpu": "^0.3.1"
   },
   "devDependencies": {
@@ -36,6 +38,7 @@
     "@types/node": "^24.13.3",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.0",
     "oxlint": "^1.79.0",
     "pngjs": "^7.0.0",

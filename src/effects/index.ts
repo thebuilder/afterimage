@@ -136,6 +136,9 @@ import quarterScene from "./quarter/scene.wgsl"
 import { createWhirl } from "./whirl/pipeline"
 import whirlScene from "./whirl/scene.wgsl"
 
+import { threeEffect } from "./three/bridge"
+import threeBlit from "./three/blit.wgsl"
+
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
   key: string,
@@ -2595,6 +2598,49 @@ const ENTRIES: readonly Entry[] = [
       ctl("gloss", "Gloss", 0, 2, 0.01, 1),
     ],
     create: (setup) => createWhirl(setup, { scene: whirlScene }),
+  },
+  {
+    id: "siesta",
+    touch: "drag",
+    name: "Siesta",
+    published: "2026-12-11",
+    category: "Daylight",
+    tagline: "Afternoon sun through a wooden blind, lying in stripes across an oak desk and the floor: drag to tilt the slats.",
+    summary:
+      "A quiet room in the afternoon. Sun comes through a wooden venetian blind, lies in stripes across an oak desk and the floor and stands in the dusty air. Drag up or down to tilt the slats.",
+    explanation: [
+      { title: "One window", body: "All the sunlight in the room is one question: does a straight line from this point to the sun get through the window and past the slats? The desk, the floor, the beams in the air and every mote of dust ask it the same way, so the stripes, the shafts and the glints always agree." },
+      { title: "The blind", body: "Each of the 26 slats has its own angle. Your drag turns the top one, and each slat below follows the one above on its ladder tape, so a turn runs down the blind. A draft from the window rocks the lower slats, and the stripes on the floor breathe with them." },
+      { title: "A photograph", body: "Oak, plaster, cloth, glaze and brass are baked once from noise at start-up. The room is lit by one sun, a little skylight and the warm bounce off the sunlit boards, all in linear light, then tone-mapped once like film and dithered." },
+    ],
+    rationale: {
+      idea: "A real room in the afternoon where you turn the blind and watch the sun change everywhere at once.",
+      firstSeconds: "A dim green plaster room, a bright window behind a wooden blind, sun stripes on an oak desk with a vase of olive branches, and a striped patch of light on the floor with leaf shadows in it, while the slats drift and dust turns in the beams.",
+      interaction: "Turning the slats is the light switch of the whole scene: the stripes widen, narrow and close on the desk and the floor, the beams fade, and the room dims or fills with warm bounce, so one small gesture changes everything you see.",
+      headline: "The window and desk sit centre right and the sun falls right of centre, so the lower left is dim floorboards in shade.",
+      nearest: "Lancet also throws window light on a floor, but through coloured glass with the pointer as the sun. Siesta is the first three.js scene: a furnished, photographic room where you operate the blind itself.",
+      risks: "Too heavy, so the scene is drawn at no more than about 2 megapixels, the shadows of the desk things are rendered once, the slats are a formula instead of a shadow map, and the beams run at half resolution. Fog, so the beams are compressed before they are added and thin out near the floor and the window.",
+    },
+    technical: {
+      insight: "Shadows of a blind need no shadow map: the slats are a known row of boards, so whether the sun gets through is a little formula of the point and the slat angles.",
+      pipeline: [
+        "start · oak, plaster, cloth and brass baked from periodic noise into mipmapped textures; a dark studio of window and floor cards prefiltered for reflections; the shadow map of the desk, vase, branches and books rendered once",
+        "cpu · drag to tilt, each slat following the one above, a draft on the lower slats, idle drift, how open the blind is, the camera's slow look round",
+        "three.js · the room in a half-float MSAA target: physical materials whose sun is multiplied by the window and slat formula, a skylight area light, warm bounce, dust motes lit by the same formula",
+        "post · beams marched at half resolution through the room's air up to the first surface, a small bloom, ACES tone mapping, sRGB and dither; then copied to the stage's WebGPU canvas",
+      ],
+      techniques: ["three.js", "analytic shadows", "volumetric light", "PBR materials", "tone mapping"],
+      notes:
+        "The sun's penumbra widens by its angular size times the distance to the slat that casts it. In the air the slat shadows are box-filtered five times wider, or sheets of light seen edge-on alias into moire. The beams are compressed before they are added so they never lift the black point.",
+      source: "src/effects/siesta",
+    },
+    accent: "#c8894a",
+    maxDpr: 1.25,
+    controls: [
+      ctl("hour", "Hour", 0, 1, 0.01, 0.5),
+      ctl("haze", "Haze", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./siesta/scene").then((m) => m.default), threeBlit, [0.2, 0.17, 0.13]),
   },
 ]
 

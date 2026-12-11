@@ -25,6 +25,7 @@ import { effect as fullscreen, frame, init, target } from "vgpu/node"
 import { multipassSpecs } from "./lib/multipass.mjs"
 import { parseEffects, root, wgslImports } from "./lib/registry.mjs"
 import { frameViolations, luminance } from "./lib/stats.mjs"
+import { THREE_SCENES, openThreeScene } from "./lib/three-scenes.mjs"
 
 const W = 1200
 const H = 630
@@ -66,48 +67,12 @@ const number = String(effects.indexOf(fx) + 1).padStart(2, "0")
 const defaults = Object.fromEntries(fx.controls.map((c) => [c.key, c.value]))
 
 // ── Art ─────────────────────────────────────────────────────────────────
-// Some multi-pass effects read storage buffers in the vertex stage, which the
-// software renderer allows but does not grant by default.
-const gpu = await init({ requiredLimits: { maxStorageBuffersInVertexStage: 1 } })
-let gpuErrors = 0
-gpu.onError((err) => {
-  gpuErrors++
-  console.error(`gpu-error: ${err?.code ?? ""} ${err?.message ?? err}`)
-})
-const tgt = target(gpu, { size: [W, H] })
-const mouse = [0.62, 0.48]
-
-if (fx.wgslIdent) {
-  const shader = wgslImports().get(fx.wgslIdent)
-  const { wgsl } = await resolveShader({ entry: path.join(root, shader) })
-  const members =
-    reflectSource(wgsl).bindings.find((b) => b.name === "params")?.struct?.members ?? []
-  const params = { res: [W, H], mouse, time: SINGLE_PASS_TIME }
-  for (const m of members) if (!(m.name in params)) params[m.name] = defaults[m.name] ?? 1
-  fullscreen(gpu, wgsl, { set: { params } }).draw(tgt)
-} else {
-  const spec = multipassSpecs(gpu, tgt, { fluxCount: 220_000 })[fx.id]
-  if (!spec) {
-    console.error(`og: ${fx.id} is multi-pass but has no entry in scripts/lib/multipass.mjs`)
-    process.exit(1)
-  }
-  const inst = await spec()
-  let t = 0
-  for (let i = 0; i < FRAMES; i++) {
-    const dt = 1 / 60
-    t += dt
-    frame(gpu, (f) => inst.render(f, tgt, { time: t, dt, mouse, pointer: 0, controls: defaults }))
-  }
-}
-
-const pixels = await tgt.read()
-await gpu.settled()
-gpu.dispose()
+const pixels = THREE_SCENES[fx.id] ? await threeArt(fx, defaults) : await vgpuArt(fx, defaults)
 const { mean, max } = luminance(pixels)
 console.log(`og art ${fx.id}: mean=${mean.toFixed(1)} max=${max}`)
 const violations = frameViolations(fx.id, pixels, W, H)
 for (const v of violations) console.error(`ASSERT-FAIL ${v}`)
-if (gpuErrors > 0 || violations.length > 0) process.exit(1)
+if (violations.length > 0) process.exit(1)
 
 const png = new PNG({ width: W, height: H })
 png.data.set(pixels)
@@ -201,6 +166,76 @@ writeFileSync(
   Buffer.from(webp.slice(webp.indexOf(",") + 1), "base64")
 )
 console.log(`wrote public/thumb/${fx.id}.webp`)
+}
+
+/** A WGSL effect's art: drawn headless through Dawn at the control defaults. */
+async function vgpuArt(fx, defaults) {
+// Some multi-pass effects read storage buffers in the vertex stage, which the
+// software renderer allows but does not grant by default.
+const gpu = await init({ requiredLimits: { maxStorageBuffersInVertexStage: 1 } })
+let gpuErrors = 0
+gpu.onError((err) => {
+  gpuErrors++
+  console.error(`gpu-error: ${err?.code ?? ""} ${err?.message ?? err}`)
+})
+const tgt = target(gpu, { size: [W, H] })
+const mouse = [0.62, 0.48]
+
+if (fx.wgslIdent) {
+  const shader = wgslImports().get(fx.wgslIdent)
+  const { wgsl } = await resolveShader({ entry: path.join(root, shader) })
+  const members =
+    reflectSource(wgsl).bindings.find((b) => b.name === "params")?.struct?.members ?? []
+  const params = { res: [W, H], mouse, time: SINGLE_PASS_TIME }
+  for (const m of members) if (!(m.name in params)) params[m.name] = defaults[m.name] ?? 1
+  fullscreen(gpu, wgsl, { set: { params } }).draw(tgt)
+} else {
+  const spec = multipassSpecs(gpu, tgt, { fluxCount: 220_000 })[fx.id]
+  if (!spec) {
+    console.error(`og: ${fx.id} is multi-pass but has no entry in scripts/lib/multipass.mjs`)
+    process.exit(1)
+  }
+  const inst = await spec()
+  let t = 0
+  for (let i = 0; i < FRAMES; i++) {
+    const dt = 1 / 60
+    t += dt
+    frame(gpu, (f) => inst.render(f, tgt, { time: t, dt, mouse, pointer: 0, controls: defaults }))
+  }
+}
+
+const pixels = await tgt.read()
+await gpu.settled()
+gpu.dispose()
+if (gpuErrors > 0) process.exit(1)
+return pixels
+}
+
+/**
+ * A three.js scene's art: run in Chromium's WebGL (SwiftShader without a GPU)
+ * for four seconds of its own time at the control defaults, then read back.
+ */
+async function threeArt(fx, defaults) {
+  if (!chromium) {
+    console.error(`og: ${fx.id} is a three.js scene and needs Playwright`)
+    process.exit(1)
+  }
+  const gl = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] })
+  const { page, step, errors } = await openThreeScene(gl, fx.id, W, H)
+  const frames = []
+  for (let t = 0.05; t <= 4.2; t += 0.05) {
+    frames.push({ time: t, dt: 0.05, mouse: [0.5, 0.45], pointer: 0, pressed: false, gesture: 0, controls: defaults })
+  }
+  const ms = await step(frames)
+  console.log(`three ${fx.id}: ${frames.length} frames in ${(ms / 1000).toFixed(1)} s`)
+  const shot = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: W, height: H }, timeout: 120_000 })
+  await gl.close()
+  const real = errors.filter((e) => !e.includes("GPU stall"))
+  if (real.length) {
+    for (const e of real) console.error(`three: ${e}`)
+    process.exit(1)
+  }
+  return PNG.sync.read(shot).data
 }
 
 async function loadChromium() {

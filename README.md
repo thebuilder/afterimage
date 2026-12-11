@@ -96,6 +96,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 51 | **Découpé** | gouache paper cut-outs on cream paper that you pick up and rearrange: polar outlines with lobes from a powered cosine and seamless noise round a circle, soft shadows scaled by lift drawn in stacking order, brushed pigment over paper fibres; tap bare paper to cut a new piece | shadow, grain |
 | 52 | **Quarter Turn** | a flat-ink geometric poster of tiles in red, blue, yellow and black: each tile a two-ink distance-field figure, turning on a spring and scaled by 1 / (|cos| + |sin|) to spin inside its own cell with its shadow on the paper; tap to turn a tile, drag to turn a row, idle domino waves | size, ink |
 | 53 | **Whirl** | a spiral of 36 glossy spheres in a coral photo studio that you flick to spin: analytic ray tracing with penumbra shadows, neighbour occlusion and Fresnel studio reflections; angular momentum with friction, flare with speed, top lag and lean on springs | drive, gloss |
+| 54 | **Siesta** | the first three.js scene: afternoon sun through a wooden venetian blind into a furnished room; sun on every surface, the beams in the air and the dust all from one analytic window-and-slat formula, baked procedural oak, plaster, cloth and brass, half-resolution volumetric beams, ACES once; drag tilts the slats | hour, haze |
 
 ## Copy
 
