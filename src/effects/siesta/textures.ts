@@ -120,6 +120,22 @@ void main() {
 }
 `
 
+/** Page edges of a closed book: fine leaves, a few proud ones, foxing. */
+const PAGES = /* glsl */ `
+${NOISE_GLSL}
+uniform int uMode;
+varying vec2 vUv;
+void main() {
+  float v = vUv.y * 220.0;
+  float leaf = 0.5 + 0.5 * sin(v * 6.2831 + vnoiseP(vec2(vUv.x * 6.0, v * 0.2), vec2(6.0, 44.0)) * 2.0);
+  float proud = smoothstep(0.8, 0.95, vnoiseP(vec2(vUv.x * 3.0, floor(v)), vec2(3.0, 220.0)));
+  float fox = smoothstep(0.55, 0.8, fbmP(vUv * 5.0, vec2(5.0)));
+  vec3 c = vec3(0.74, 0.69, 0.58) * (0.86 + 0.14 * leaf + 0.06 * proud) * mix(1.0, 0.86, fox);
+  if (uMode == 2) gl_FragColor = vec4(leaf * 0.5 + proud * 0.5, 0.9, 0.0, 1.0);
+  else gl_FragColor = vec4(c, 1.0);
+}
+`
+
 function bake(renderer: THREE.WebGLRenderer, frag: string, size: [number, number], uniforms: Record<string, THREE.IUniform>, mode: number) {
   const rt = new THREE.WebGLRenderTarget(size[0], size[1], {
     generateMipmaps: true,
@@ -185,6 +201,7 @@ export function bakeAll(renderer: THREE.WebGLRenderer) {
       uDark: col(0.27, 0.31, 0.28),
     }),
     cloth: pair(renderer, CLOTH, [512, 512], {}),
+    pages: pair(renderer, PAGES, [256, 512], {}),
     brass: pair(renderer, BRASS, [512, 512], {}),
   }
 }

@@ -68,7 +68,11 @@ void main() {
     if (v > 0.002) {
       float dens = 0.45 + 1.1 * n3(p * vec3(2.2, 1.6, 2.2) + vec3(uTime * 0.03, uTime * 0.05, -uTime * 0.04));
       // Air thins near the floor and the desk so beams do not wash what they land on.
-      dens *= smoothstep(0.0, 0.25, p.y) * mix(0.55, 1.0, smoothstep(0.76, 0.95, p.y)) * smoothstep(-0.05, 0.6, p.z);
+      dens *= smoothstep(0.0, 0.25, p.y) * mix(0.35, 1.0, smoothstep(0.76, 0.95, p.y)) * smoothstep(-0.05, 0.6, p.z);
+      // The sunlit air just over the desk is seen edge on, through a long
+      // path, and sits right in front of the things on it: keep it thin.
+      float overDesk = (1.0 - smoothstep(0.85, 1.05, p.z)) * (1.0 - smoothstep(1.0, 1.45, p.y));
+      dens *= 1.0 - 0.8 * overDesk;
       acc += v * dens * ds;
     }
   }
@@ -264,6 +268,85 @@ function rng(seed: number) {
   }
 }
 
+/**
+ * A baked contact shadow: a soft rounded rectangle (or disc) that multiplies
+ * what is drawn beneath it. A shadow map from the sun alone leaves the seam
+ * where an object meets the surface light, and nothing in the scene computes
+ * the skylight and bounce that a desk, a vase or a corner hides; these pools
+ * stand in for that occlusion. They draw after the opaque scene and before
+ * the dust, and never write depth.
+ */
+const POOL_FRAG = /* glsl */ `
+uniform vec2 uHalf; uniform float uRadius; uniform float uSoft; uniform float uStrength;
+varying vec2 vUv;
+void main() {
+  vec2 p = (vUv - 0.5) * (uHalf + uSoft) * 2.0;
+  vec2 q = abs(p) - uHalf + uRadius;
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+  float occ = uStrength * (1.0 - smoothstep(-uSoft * 0.35, uSoft, d));
+  gl_FragColor = vec4(vec3(1.0 - occ), 1.0);
+}
+`
+
+function pool(halfW: number, halfD: number, radius: number, soft: number, strength: number) {
+  const mat = new THREE.ShaderMaterial({
+    vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: POOL_FRAG,
+    uniforms: {
+      uHalf: { value: new THREE.Vector2(halfW, halfD) },
+      uRadius: { value: radius },
+      uSoft: { value: soft },
+      uStrength: { value: strength },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.ZeroFactor,
+    blendDst: THREE.SrcColorFactor,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  })
+  const m = new THREE.Mesh(new THREE.PlaneGeometry((halfW + soft) * 2, (halfD + soft) * 2), mat)
+  m.renderOrder = -1
+  return m
+}
+
+/** Lay a pool flat on a horizontal surface at height y. */
+function floorPool(parent: THREE.Object3D, x: number, y: number, z: number, halfW: number, halfD: number, radius: number, soft: number, strength: number, rotY = 0) {
+  const m = pool(halfW, halfD, radius, soft, strength)
+  m.rotation.set(-HALF_PI, rotY, 0, "YXZ")
+  m.position.set(x, y + 0.0005, z)
+  parent.add(m)
+  return m
+}
+
+/** Per-vertex colour for a lathe by height: a list of [y, r, g, b] stops. */
+function colourByHeight(g: THREE.BufferGeometry, stops: [number, number, number, number][]) {
+  const pos = g.attributes.position
+  const col = new Float32Array(pos.count * 3)
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i)
+    let k = stops.length - 1
+    for (let j = 1; j < stops.length; j++) {
+      if (y < stops[j][0]) {
+        k = j
+        break
+      }
+    }
+    const a = stops[Math.max(0, k - 1)]
+    const b = stops[k]
+    const t = b[0] === a[0] ? 0 : THREE.MathUtils.clamp((y - a[0]) / (b[0] - a[0]), 0, 1)
+    const u = t * t * (3 - 2 * t)
+    col[i * 3] = a[1] + (b[1] - a[1]) * u
+    col[i * 3 + 1] = a[2] + (b[2] - a[2]) * u
+    col[i * 3 + 2] = a[3] + (b[3] - a[3]) * u
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3))
+  return g
+}
+
 export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -362,8 +445,13 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const frameMat = std({ color: new THREE.Color(0.62, 0.6, 0.55), roughness: 0.5 }, 0.3)
   const slatMat = std({ color: new THREE.Color(0.56, 0.42, 0.27), roughness: 0.55 }, 0.25)
   const cordMat = std({ color: new THREE.Color(0.55, 0.5, 0.42), roughness: 0.9 }, 0.1)
-  const glaze = phys({ color: new THREE.Color(0.018, 0.04, 0.11), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.06 }, 0.55)
-  const mugMat = phys({ color: new THREE.Color(0.58, 0.32, 0.2), roughness: 0.55, clearcoat: 0.8, clearcoatRoughness: 0.12 }, 0.7)
+  const glaze = phys({ color: new THREE.Color(1, 1, 1), vertexColors: true, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.06 }, 0.35)
+  const mugMat = phys({ color: new THREE.Color(1, 1, 1), vertexColors: true, roughness: 0.5, clearcoat: 0.8, clearcoatRoughness: 0.12 }, 0.7)
+  const handleMat = phys({ color: new THREE.Color(0.58, 0.32, 0.2), roughness: 0.5, clearcoat: 0.8, clearcoatRoughness: 0.12 }, 0.7)
+  const paperMat = std({ color: new THREE.Color(0.78, 0.75, 0.68), map: tex.cloth.map, roughness: 0.92 }, 0.2)
+  const pencilPaint = phys({ color: new THREE.Color(0.06, 0.16, 0.09), roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 }, 0.5)
+  const pencilWood = std({ color: new THREE.Color(0.62, 0.45, 0.3), roughness: 0.8 }, 0.2)
+  const graphite = std({ color: new THREE.Color(0.05, 0.05, 0.055), roughness: 0.4, metalness: 0.4 }, 0.4)
   const brass = phys(
     {
       color: new THREE.Color().setRGB(0.89, 0.72, 0.36, THREE.LinearSRGBColorSpace),
@@ -384,7 +472,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   ].map(([r, g, b]) =>
     phys({ color: new THREE.Color(r, g, b), map: tex.cloth.map, roughnessMap: tex.cloth.data, bumpMap: tex.cloth.data, bumpScale: 0.6, roughness: 1, sheen: 0.6, sheenColor: new THREE.Color(r * 1.6 + 0.08, g * 1.6 + 0.08, b * 1.6 + 0.08), sheenRoughness: 0.5 }, 0.3)
   )
-  const pagesMat = std({ color: new THREE.Color(0.66, 0.6, 0.5), roughness: 0.9 }, 0.2)
+  const pagesMat = std({ map: tex.pages.map, bumpMap: tex.pages.data, bumpScale: 0.5, roughness: 0.9 }, 0.2)
 
   const castable: THREE.Object3D[] = []
   const room = new THREE.Group()
@@ -514,7 +602,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
 
   // A glazed indigo vase with an olive branch.
   const vase = new THREE.Mesh(
-    lathe([
+    colourByHeight(lathe([
       [0.001, 0],
       [0.05, 0.004],
       [0.072, 0.05],
@@ -524,6 +612,17 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       [0.024, 0.262],
       [0.032, 0.272],
       [0.026, 0.275],
+    ], 64),
+    // Raw clay at the foot where the glaze stops, a deep indigo that pools
+    // dark low down and breaks paler over the shoulder and the lip.
+    [
+      [0, 0.4, 0.26, 0.16],
+      [0.011, 0.4, 0.26, 0.16],
+      [0.016, 0.012, 0.026, 0.075],
+      [0.12, 0.02, 0.045, 0.12],
+      [0.2, 0.05, 0.09, 0.18],
+      [0.24, 0.028, 0.06, 0.14],
+      [0.27, 0.1, 0.13, 0.2],
     ]),
     glaze
   )
@@ -617,7 +716,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const mug = new THREE.Group()
   mug.position.set(-0.05, DESK.top, 0.62)
   const mugBody = new THREE.Mesh(
-    lathe([
+    colourByHeight(lathe([
       [0.001, 0],
       [0.036, 0.002],
       [0.04, 0.02],
@@ -626,12 +725,19 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       [0.034, 0.012],
       [0.001, 0.014],
     ]),
+    [
+      [0, 0.46, 0.31, 0.21],
+      [0.018, 0.46, 0.31, 0.21],
+      [0.024, 0.5, 0.24, 0.13],
+      [0.085, 0.62, 0.34, 0.2],
+      [0.092, 0.72, 0.5, 0.34],
+    ]),
     mugMat
   )
   mugBody.castShadow = true
   mugBody.receiveShadow = true
   mug.add(mugBody)
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 8, 20, Math.PI), mugMat)
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 8, 20, Math.PI), handleMat)
   handle.rotation.z = -HALF_PI
   handle.position.set(0.04, 0.05, 0)
   handle.castShadow = true
@@ -664,7 +770,64 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   candle.position.set(-0.92, DESK.top + 0.25, 0.5)
   candle.castShadow = true
   things.add(candle)
+  // A sheet of paper and a pencil, where someone was writing.
+  const PAPER = new THREE.Vector3(-0.22, DESK.top, 0.58)
+  const paper = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.0006, 0.297), paperMat)
+  paper.position.set(PAPER.x, DESK.top + 0.0004, PAPER.z)
+  paper.rotation.y = 0.18
+  paper.receiveShadow = true
+  things.add(paper)
+  const pencil = new THREE.Group()
+  pencil.position.set(PAPER.x + 0.05, DESK.top + 0.0042, PAPER.z + 0.03)
+  pencil.rotation.y = -0.5
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.0037, 0.0037, 0.15, 6), pencilPaint)
+  body.rotation.z = HALF_PI
+  pencil.add(body)
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.0037, 0.018, 12), pencilWood)
+  cone.rotation.z = -HALF_PI
+  cone.position.x = 0.084
+  pencil.add(cone)
+  const lead = new THREE.Mesh(new THREE.ConeGeometry(0.0012, 0.0055, 8), graphite)
+  lead.rotation.z = -HALF_PI
+  lead.position.x = 0.0955
+  pencil.add(lead)
+  things.add(pencil)
   castable.push(things)
+
+  // ---- Grounding: the occlusion no light here computes. Under and round
+  // the desk, at its feet, where each thing stands on it, along the
+  // skirting and into the corner.
+  const pools = new THREE.Group()
+  scene.add(pools)
+  const DCX = (DESK.x0 + DESK.x1) / 2
+  const DCZ = (DESK.z0 + DESK.z1) / 2
+  floorPool(pools, DCX, 0, DCZ, (DESK.x1 - DESK.x0) / 2 - 0.05, (DESK.z1 - DESK.z0) / 2 - 0.08, 0.12, 0.55, 0.62)
+  for (const [x, z] of [
+    [DESK.x0 + 0.06, DESK.z0 + 0.05],
+    [DESK.x1 - 0.06, DESK.z0 + 0.05],
+    [DESK.x0 + 0.06, DESK.z1 - 0.05],
+    [DESK.x1 - 0.06, DESK.z1 - 0.05],
+  ]) {
+    floorPool(pools, x, 0, z, 0.018, 0.018, 0.018, 0.11, 0.72)
+  }
+  floorPool(pools, -0.9, 0, 0.0, 3.2, 0.02, 0.02, 0.28, 0.32)
+  floorPool(pools, 2.1, 0, 2.5, 0.02, 3.0, 0.02, 0.28, 0.32)
+  const onDesk = DESK.top + 0.0002
+  floorPool(pools, VASE.x, onDesk, VASE.z, 0.05, 0.05, 0.05, 0.05, 0.75)
+  floorPool(pools, mug.position.x, onDesk, mug.position.z, 0.032, 0.032, 0.032, 0.035, 0.7)
+  floorPool(pools, stick.position.x, onDesk, stick.position.z, 0.04, 0.04, 0.04, 0.035, 0.6)
+  floorPool(pools, books.position.x, onDesk, books.position.z, bookDims[0][0] / 2 - 0.01, bookDims[0][2] / 2 - 0.01, 0.01, 0.03, 0.6, books.rotation.y)
+  floorPool(pools, PAPER.x, onDesk + 0.0007, PAPER.z, 0.1, 0.143, 0.002, 0.006, 0.18, 0.18)
+  // The desk against the wall, and the wall's foot in the corner.
+  const wallPool = (x: number, y: number, z: number, hw: number, hh: number, soft: number, k: number, rotY = 0) => {
+    const m = pool(hw, hh, 0.02, soft, k)
+    m.position.set(x, y, z)
+    m.rotation.y = rotY
+    pools.add(m)
+  }
+  wallPool(DCX, DESK.top - 0.02, 0.0006, (DESK.x1 - DESK.x0) / 2, 0.02, 0.16, 0.35)
+  wallPool(2.1, 1.4, 0.0006, 0.02, 1.4, 0.3, 0.35)
+  wallPool(2.0994, 1.4, 0.0, 0.02, 1.4, 0.3, 0.35, -HALF_PI)
 
   for (const o of castable) o.traverse((c) => ((c as THREE.Mesh).isMesh ? ((c as THREE.Mesh).castShadow = true) : null))
 
@@ -694,8 +857,19 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   pane.position.set((WIN.x0 + WIN.x1) / 2, (WIN.y0 + WIN.y1) / 2, -0.02)
   pane.lookAt(pane.position.x, pane.position.y - 0.3, 2)
   scene.add(pane)
+  // The bounce off the sunlit boards. It has no shadow, so it stays well
+  // under the sun: any brighter and it fills the sun shadows on the desk.
   const bounce = new THREE.PointLight(0xffb37a, 0, 5, 1.6)
   scene.add(bounce)
+  // The sunlit desk top bounces warm light up the wall behind it and onto
+  // the sides of the things standing on it: an area light lying on the
+  // sunlit part of the top, facing up. Lying in the top's own plane it adds
+  // nothing to the top (so the sun shadows there stay), and nothing below it
+  // (so the wall under the desk stays dark).
+  const deskBounce = new THREE.RectAreaLight(0xffb37a, 0, 0.95, 0.5)
+  deskBounce.position.set(-0.15, DESK.top + 0.002, 0.42)
+  deskBounce.lookAt(-0.15, DESK.top + 1, 0.42)
+  scene.add(deskBounce)
 
   // ---- Dust in the air.
   const DUST = 1600
@@ -886,8 +1060,10 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       // How open the blind is sets the bounce and the reflections.
       const open = slatOpenness(slat, [sunDir.x, sunDir.y, sunDir.z])
       bounce.color.copy(sunCol)
-      bounce.intensity = 1.1 * (0.2 + open) * sun.intensity
-      bounce.position.set(0.3, 0.9, 1.7)
+      bounce.intensity = 0.5 * (0.2 + open) * sun.intensity
+      bounce.position.set(0.3, 0.6, 1.9)
+      deskBounce.color.copy(sunCol)
+      deskBounce.intensity = 0.15 * (0.1 + open) * sun.intensity
       pane.intensity = 0.3 + 0.7 * open
       const envGain = 0.35 + 0.65 * open
 
@@ -932,7 +1108,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       blurMat.uniforms.uDir.value.set(0, 1 / bloomA.height)
       pass(blurMat, bloomA)
 
-      finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 1.25 * haze)
+      finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 0.9 * haze)
       finalMat.uniforms.uExposure.value = 1.0
       finalMat.uniforms.uTime.value = t
       pass(finalMat, null)
