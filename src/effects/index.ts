@@ -138,6 +138,8 @@ import whirlScene from "./whirl/scene.wgsl"
 
 import { threeEffect } from "./three/bridge"
 import threeBlit from "./three/blit.wgsl"
+import { createBismuth } from "./bismuth/pipeline"
+import bismuthScene from "./bismuth/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2641,6 +2643,46 @@ const ENTRIES: readonly Entry[] = [
       ctl("haze", "Haze", 0, 2, 0.01, 1),
     ],
     create: threeEffect(() => import("./siesta/scene").then((m) => m.default), threeBlit, [0.2, 0.17, 0.13]),
+  },
+  {
+    id: "bismuth",
+    touch: "drag",
+    name: "Bismuth",
+    published: "2026-12-12",
+    category: "Crystal",
+    tagline: "Iridescent bismuth crystals growing on a slate: drag sideways to scrub time and watch them grow or melt back.",
+    summary:
+      "Stepped bismuth crystals grow on a dark slate, their oxide shifting from silver through gold, rose and blue. Drag sideways to scrub time, growing them terrace by terrace or taking them back. Tap to seed a new crystal.",
+    explanation: [
+      { title: "Hopper crystals", body: "Bismuth grows faster along its edges than across its faces, so each crystal rises in square terraces toward the rim around a hollow middle, twisting a little as it climbs. Every terrace leans its own way by a hair, so the faces catch the light one at a time." },
+      { title: "Colour from time", body: "A terrace that formed earlier has oxidised longer, and the oxide is a thin film whose thickness sets its colour by interference. Each terrace's age comes from when the crystal's size reached it, so the colours run in rings from the old middle to the fresh silver rim." },
+      { title: "One clock", body: "Every crystal has a birth time and grows toward its full size, so the whole slate is a function of one clock. Dragging scrubs that clock; left alone it runs forward, winds back, and reseeds the crystals that had not been born yet." },
+    ],
+    rationale: {
+      idea: "A slate of iridescent bismuth crystals whose growth you scrub through time with a sideways drag.",
+      firstSeconds: "Dark cool slate with square stepped crystals in gold, rose, violet and blue, slowly growing outward terrace by terrace, their rims fresh silver and their middles deepening in colour.",
+      interaction: "Scrubbing time, not moving a thing: drag right and the crystals grow and tarnish, drag left and they recede terrace by terrace until they vanish, and a tap plants a new one born at that moment.",
+      headline: "Crystals are only seeded outside the lower left on a wide screen (the bottom third on a tall one), so the headline sits on plain dark slate.",
+      nearest: "Quarter Turn and Quasicrystal are also square tiles and geometry, but flat. Thermochrome shifts colour under the hand. Bismuth is metal whose colour comes from its own growth history, and you control time.",
+      risks: "Too flat or graphic, so terraces lean, the camera sees the room at different angles and the metal reflects hard-edged light cards. Cost: a height field over 12 crystals read 10 times a pixel, with each crystal skipped outside its reach.",
+    },
+    technical: {
+      insight: "If a crystal's size is a known function of time, every terrace knows when it formed, so oxide colour needs no simulation: thickness is just the time since the size reached that terrace.",
+      pipeline: [
+        "cpu · one clock T scrubbed by sideways drags with coast, taps that seed a crystal born at T, idle forward growth and rewinds that reseed unborn crystals, and up to 12 crystals with birth, size, growth constant, twist and height",
+        "fragment · a height field of square hopper terraces with per-terrace lean, normals from two more samples, a seven step shadow march toward the key, thin-film oxide colour from terrace age, and metal reflecting a dark room of light cards, ACES tone mapped",
+      ],
+      techniques: ["height fields", "thin-film interference", "marched shadows", "image-based reflection", "time scrubbing"],
+      notes:
+        "Size is S(1 − e^(−(T − born)/τ)) with τ 5 to 10 s, so a terrace at distance d formed at born − τ ln(1 − d/S). Nine terraces per crystal. Film colour cycles with thickness at three slightly different rates per channel for the silver, gold, rose, blue, green sequence. A screen width of drag is about thirty seconds.",
+      source: "src/effects/bismuth",
+    },
+    accent: "#c04fd8",
+    controls: [
+      ctl("pace", "Pace", 0, 3, 0.01, 1),
+      ctl("tarnish", "Tarnish", 0.3, 2, 0.01, 1),
+    ],
+    create: (setup) => createBismuth(setup, { scene: bismuthScene }),
   },
 ]
 

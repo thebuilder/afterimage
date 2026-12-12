@@ -132,7 +132,7 @@ work unchanged. three.js loads on demand; keep the scene behind a dynamic
 
 ```bash
 npm run check:wgsl        # 27 shaders checked, 0 failing
-npm run check:registry    # 53 effects checked, 0 problems
+npm run check:registry    # 55 effects checked, 0 problems
 npm run typecheck
 npm run lint
 npm run build

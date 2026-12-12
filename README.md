@@ -97,6 +97,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 52 | **Quarter Turn** | a flat-ink geometric poster of tiles in red, blue, yellow and black: each tile a two-ink distance-field figure, turning on a spring and scaled by 1 / (|cos| + |sin|) to spin inside its own cell with its shadow on the paper; tap to turn a tile, drag to turn a row, idle domino waves | size, ink |
 | 53 | **Whirl** | a spiral of 36 glossy spheres in a coral photo studio that you flick to spin: analytic ray tracing with penumbra shadows, neighbour occlusion and Fresnel studio reflections; angular momentum with friction, flare with speed, top lag and lean on springs | drive, gloss |
 | 54 | **Siesta** | the first three.js scene: afternoon sun through a wooden venetian blind into a furnished room; sun on every surface, the beams in the air and the dust all from one analytic window-and-slat formula, baked procedural oak, plaster, cloth and brass, half-resolution volumetric beams, ACES once; drag tilts the slats | hour, haze |
+| 55 | **Bismuth** | iridescent bismuth hopper crystals on slate whose growth you scrub through time: a height field of twisting square terraces with per-terrace lean, oxide colour by thin-film interference from each terrace's age, marched shadows and metal reflecting hard light cards; tap to seed a crystal | pace, tarnish |
 
 ## Copy
 
@@ -200,7 +201,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "53 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "55 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
