@@ -135,11 +135,11 @@ import { createQuarter } from "./quarter/pipeline"
 import quarterScene from "./quarter/scene.wgsl"
 import { createWhirl } from "./whirl/pipeline"
 import whirlScene from "./whirl/scene.wgsl"
+import { createBubbles } from "./bubbles/pipeline"
+import bubblesScene from "./bubbles/scene.wgsl"
 
 import { threeEffect } from "./three/bridge"
 import threeBlit from "./three/blit.wgsl"
-import { createBismuth } from "./bismuth/pipeline"
-import bismuthScene from "./bismuth/scene.wgsl"
 
 /** Terse control literal. `key` has to match the WGSL `Params` member for single-pass effects. */
 const ctl = (
@@ -2645,44 +2645,43 @@ const ENTRIES: readonly Entry[] = [
     create: threeEffect(() => import("./siesta/scene").then((m) => m.default), threeBlit, [0.2, 0.17, 0.13]),
   },
   {
-    id: "bismuth",
+    id: "bubbles",
     touch: "drag",
-    name: "Bismuth",
+    name: "Bubbles",
     published: "2026-12-12",
-    category: "Crystal",
-    tagline: "Iridescent bismuth crystals growing on a slate: drag sideways to scrub time and watch them grow or melt back.",
+    category: "Garden",
+    tagline: "Soap bubbles drifting over a summer garden: press and move to blow one from the wand, let go to set it free, tap a bubble to pop it.",
     summary:
-      "Stepped bismuth crystals grow on a dark slate, their oxide shifting from silver through gold, rose and blue. Drag sideways to scrub time, growing them terrace by terrace or taking them back. Tap to seed a new crystal.",
+      "Soap bubbles drift over a soft summer garden, swirling with thin-film colour. Press on open air and move to blow a bubble from the wand, let go to send it off, and tap any bubble to pop it.",
     explanation: [
-      { title: "Hopper crystals", body: "Bismuth grows faster along its edges than across its faces, so each crystal rises in square terraces toward the rim around a hollow middle, twisting a little as it climbs. Every terrace leans its own way by a hair, so the faces catch the light one at a time." },
-      { title: "Colour from time", body: "A terrace that formed earlier has oxidised longer, and the oxide is a thin film whose thickness sets its colour by interference. Each terrace's age comes from when the crystal's size reached it, so the colours run in rings from the old middle to the fresh silver rim." },
-      { title: "One clock", body: "Every crystal has a birth time and grows toward its full size, so the whole slate is a function of one clock. Dragging scrubs that clock; left alone it runs forward, winds back, and reseeds the crystals that had not been born yet." },
+      { title: "Thin film", body: "The colours on a bubble are light bouncing off the front and back of a soap film a few hundred nanometres thick. The film drains, so it is thinner near the top, and it swirls as it does. Each pixel works out the film thickness and the colour that interference gives at that thickness and viewing angle." },
+      { title: "The wand", body: "Press on open air and a bubble forms in the wand ring. It grows while you hold, faster when you move, like blowing through a ring in the wind. Let go and it floats off with some of your hand's speed, then the breeze and a little lift take over." },
+      { title: "The garden", body: "Behind the bubbles is an out-of-focus garden: sky, leaf masses and a few bokeh discs. Each bubble bends that garden through itself, holds a soft reflection of the sky and pops into a ring of droplets when its time is up or when you touch it." },
     ],
     rationale: {
-      idea: "A slate of iridescent bismuth crystals whose growth you scrub through time with a sideways drag.",
-      firstSeconds: "Dark cool slate with square stepped crystals in gold, rose, violet and blue, slowly growing outward terrace by terrace, their rims fresh silver and their middles deepening in colour.",
-      interaction: "Scrubbing time, not moving a thing: drag right and the crystals grow and tarnish, drag left and they recede terrace by terrace until they vanish, and a tap plants a new one born at that moment.",
-      headline: "Crystals are only seeded outside the lower left on a wide screen (the bottom third on a tall one), so the headline sits on plain dark slate.",
-      nearest: "Quarter Turn and Quasicrystal are also square tiles and geometry, but flat. Thermochrome shifts colour under the hand. Bismuth is metal whose colour comes from its own growth history, and you control time.",
-      risks: "Too flat or graphic, so terraces lean, the camera sees the room at different angles and the metal reflects hard-edged light cards. Cost: a height field over 12 crystals read 10 times a pixel, with each crystal skipped outside its reach.",
+      idea: "Blowing soap bubbles: the simplest toy everyone knows, with real thin-film colour.",
+      firstSeconds: "A soft green and sky-blue garden out of focus, with iridescent bubbles drifting in from the right, wobbling, swirling with colour and popping now and then.",
+      interaction: "Everyone already knows it: press and move to blow, let go to release, tap to pop. Your hand's speed decides how big the bubble gets and where it flies, and popping is instant and satisfying.",
+      headline: "Bubbles drift on the right half and rise, so the lower left stays clear garden blur under the headline.",
+      nearest: "Lantern Night also releases floating lights, but on a dark lake at night. Bubbles is daylight, transparent and iridescent, and you make each bubble yourself and pop it.",
+      risks: "Looking like a clip-art bubble, so the film colour comes from interference, drains and swirls, and the reflections are soft crescents, not a white logo. Too many bubbles costing frame time, so there are never more than 18.",
     },
     technical: {
-      insight: "If a crystal's size is a known function of time, every terrace knows when it formed, so oxide colour needs no simulation: thickness is just the time since the size reached that terrace.",
+      insight: "A soap film's colour is a function of one number, its thickness, so a bubble is a thickness field plus a lookup of interference colour.",
       pipeline: [
-        "cpu · one clock T scrubbed by sideways drags with coast, taps that seed a crystal born at T, idle forward growth and rewinds that reseed unborn crystals, and up to 12 crystals with birth, size, growth constant, twist and height",
-        "fragment · a height field of square hopper terraces with per-terrace lean, normals from two more samples, a seven step shadow march toward the key, thin-film oxide colour from terrace age, and metal reflecting a dark room of light cards, ACES tone mapped",
+        "cpu · up to 18 bubbles with position, radius, age, a breeze with lift and drag, blowing at the wand, release with the hand's velocity, pops by touch or old age",
+        "fragment · out-of-focus garden, each bubble refracting it, thin-film interference from a drained, swirled thickness, Fresnel, soft sky reflections, pop droplet rings, the wand ring",
       ],
-      techniques: ["height fields", "thin-film interference", "marched shadows", "image-based reflection", "time scrubbing"],
-      notes:
-        "Size is S(1 − e^(−(T − born)/τ)) with τ 5 to 10 s, so a terrace at distance d formed at born − τ ln(1 − d/S). Nine terraces per crystal. Film colour cycles with thickness at three slightly different rates per channel for the silver, gold, rose, blue, green sequence. A screen width of drag is about thirty seconds.",
-      source: "src/effects/bismuth",
+      techniques: ["thin-film interference", "refraction", "Fresnel", "particles"],
+      notes: "Film thickness drains toward the top with a swirl of noise; colour is a cheap spectral fit of interference between about 100 and 900 nanometres.",
+      source: "src/effects/bubbles",
     },
-    accent: "#c04fd8",
+    accent: "#8fc7e8",
     controls: [
-      ctl("pace", "Pace", 0, 3, 0.01, 1),
-      ctl("tarnish", "Tarnish", 0.3, 2, 0.01, 1),
+      ctl("breeze", "Breeze", 0, 2, 0.01, 1),
+      ctl("film", "Film", 0, 2, 0.01, 1),
     ],
-    create: (setup) => createBismuth(setup, { scene: bismuthScene }),
+    create: (setup) => createBubbles(setup, { scene: bubblesScene }),
   },
 ]
 
