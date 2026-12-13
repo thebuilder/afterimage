@@ -2685,6 +2685,49 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./shoal/scene").then((m) => m.default), threeBlit, [0.02, 0.2, 0.25]),
   },
+  {
+    id: "topple",
+    touch: "drag",
+    name: "Topple",
+    published: "2026-12-13",
+    category: "Chain reaction",
+    tagline: "Sixteen hundred lacquered dominoes in one spiral: as the chain falls, their painted backs open into a pinwheel across the floor. Tap to knock one, drag to stand them up.",
+    summary:
+      "Sixteen hundred lacquered dominoes stand in one long spiral on polished concrete. As the chain falls their painted backs open into a pinwheel across the floor. Tap a domino to knock it over, drag to stand them up again.",
+    explanation: [
+      { title: "One rule", body: "Each domino is a board that pivots on its front bottom edge and swings down under gravity. It may never pass the angle at which its top rests on the back of the next board. Applied from the far end back every step, that rule makes the knock, the travelling wave and the long stack of leaning boards behind it." },
+      { title: "The picture", body: "Every board's back is painted with its own piece of a five blade pinwheel. Standing, you see their ivory edges; lying down, their backs face up, so the picture opens out behind the wave and twists round the spiral as it goes." },
+      { title: "The studio", body: "One low key light rakes across the floor for long shadows, a prefiltered studio of softbox cards gives the lacquer its highlights, and a shallow depth of field from the depth buffer makes it read like a macro photograph. Everything is lit in linear light and tone-mapped once." },
+    ],
+    rationale: {
+      idea: "The satisfaction of a domino run, at a scale you never get to build yourself, with a picture hidden in it.",
+      firstSeconds: "A huge spiral of ivory dominoes on dark polished concrete with long raking shadows, and the first board already tipping at the centre, so a wave starts running round and colour blooms behind it.",
+      interaction: "Knocking a domino is the most obvious thing in the world to do, and the result is out of all proportion: one tap anywhere starts a wave that runs for half a minute and paints the floor. Dragging stands boards back up so you can set up your own run.",
+      headline: "The spiral sits right of centre and the camera looks across it, so the lower left is bare concrete in soft focus under the title.",
+      nearest: "Quarter Turn has domino-like waves of turning tiles on a flat poster, and Cradle is a ray-traced desk toy. Topple is a three.js chain of 1600 real boards with leaning physics and a picture that only appears as they fall.",
+      risks: "Too heavy, so the boards are one instanced rounded box, the physics is one pass of angle limits along the chain, and the scene is drawn at about 2 megapixels. A one-off gimmick, so the run resets itself from the far end and the tap and drag let you start waves anywhere.",
+    },
+    technical: {
+      insight: "A domino run needs no collision detection: in a chain, the only contact is each board's top on the next board's back, so it is one angle limit per board.",
+      pipeline: [
+        "start · a 1600 board Archimedean spiral, each board's back colour from a pinwheel at its position; a studio of softbox cards prefiltered for reflections",
+        "cpu · per board: swing under gravity, then from the far end back clamp each angle to where it rests on the next, hand on the swing at a knock; righting under the hand; the idle run and reset",
+        "three.js · one instanced rounded box with clearcoat lacquer and the painted back revealed as it lies down, a concrete floor with trowel roughness, a 2048 shadow map from a low key light, into a half-float MSAA target",
+        "post · depth of field gathered from the depth buffer, a small bloom, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "instancing", "constraint physics", "depth of field", "PBR materials", "tone mapping"],
+      notes:
+        "The limit for board i is the next board's angle plus asin(gap times cos(next) over height). Clamping from the far end backwards lets one pass carry a push down the whole stack, so a board you stand up lifts the one leaning on it to exactly the right angle.",
+      source: "src/effects/topple",
+    },
+    accent: "#e8742a",
+    maxDpr: 1.25,
+    controls: [
+      ctl("speed", "Speed", 0.4, 2, 0.01, 1),
+      ctl("focus", "Focus", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./topple/scene").then((m) => m.default), threeBlit, [0.16, 0.16, 0.17]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>

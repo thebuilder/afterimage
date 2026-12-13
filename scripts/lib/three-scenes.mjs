@@ -12,6 +12,7 @@ import { root } from "./registry.mjs"
 export const THREE_SCENES = {
   siesta: "src/effects/siesta/scene.ts",
   shoal: "src/effects/shoal/scene.ts",
+  topple: "src/effects/topple/scene.ts",
 }
 
 async function bundle(id) {

@@ -98,6 +98,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 53 | **Whirl** | a spiral of 36 glossy spheres in a coral photo studio that you flick to spin: analytic ray tracing with penumbra shadows, neighbour occlusion and Fresnel studio reflections; angular momentum with friction, flare with speed, top lag and lean on springs | drive, gloss |
 | 54 | **Siesta** | the first three.js scene: afternoon sun through a wooden venetian blind into a furnished room; sun on every surface, the beams in the air and the dust all from one analytic window-and-slat formula, baked procedural oak, plaster, cloth and brass, half-resolution volumetric beams, ACES once; drag tilts the slats | hour, haze |
 | 55 | **Shoal** | three.js underwater: a 700 fish bait ball milling under a sunlit surface; grid flocking with fear passed fish to fish, analytic caustics on every material, half-resolution light shafts, absorption from depth, Snell's window; hold to feed, sweep to startle | shoal, light |
+| 56 | **Topple** | three.js domino run: 1600 lacquered boards in a spiral whose painted backs open into a pinwheel as they fall; one angle limit per board, clamped from the far end back, carries the knock, the wave and the leaning stack; depth of field from depth | speed, focus |
 
 ## Copy
 
@@ -201,7 +202,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "55 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "56 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
