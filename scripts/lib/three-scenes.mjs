@@ -11,6 +11,7 @@ import { root } from "./registry.mjs"
 /** Every effect drawn by three.js, by id: the scene module's path. */
 export const THREE_SCENES = {
   siesta: "src/effects/siesta/scene.ts",
+  shoal: "src/effects/shoal/scene.ts",
 }
 
 async function bundle(id) {

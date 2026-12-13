@@ -135,8 +135,6 @@ import { createQuarter } from "./quarter/pipeline"
 import quarterScene from "./quarter/scene.wgsl"
 import { createWhirl } from "./whirl/pipeline"
 import whirlScene from "./whirl/scene.wgsl"
-import { createBubbles } from "./bubbles/pipeline"
-import bubblesScene from "./bubbles/scene.wgsl"
 
 import { threeEffect } from "./three/bridge"
 import threeBlit from "./three/blit.wgsl"
@@ -2645,43 +2643,47 @@ const ENTRIES: readonly Entry[] = [
     create: threeEffect(() => import("./siesta/scene").then((m) => m.default), threeBlit, [0.2, 0.17, 0.13]),
   },
   {
-    id: "bubbles",
+    id: "shoal",
     touch: "drag",
-    name: "Bubbles",
+    name: "Shoal",
     published: "2026-12-12",
-    category: "Garden",
-    tagline: "Soap bubbles drifting over a summer garden: press and move to blow one from the wand, let go to set it free, tap a bubble to pop it.",
+    category: "Underwater",
+    tagline: "A bait ball of seven hundred silver fish milling under a sunlit surface: hold to sprinkle food, sweep through the school to startle it.",
     summary:
-      "Soap bubbles drift over a soft summer garden, swirling with thin-film colour. Press on open air and move to blow a bubble from the wand, let go to send it off, and tap any bubble to pop it.",
+      "Sunlit shallows over a sandy reef. Seven hundred silver fish mill round in a bait ball under a rippling surface, caustics play over the sand and shafts of light stand in the water. Hold to feed them, sweep through to startle them.",
     explanation: [
-      { title: "Thin film", body: "The colours on a bubble are light bouncing off the front and back of a soap film a few hundred nanometres thick. The film drains, so it is thinner near the top, and it swirls as it does. Each pixel works out the film thickness and the colour that interference gives at that thickness and viewing angle." },
-      { title: "The wand", body: "Press on open air and a bubble forms in the wand ring. It grows while you hold, faster when you move, like blowing through a ring in the wind. Let go and it floats off with some of your hand's speed, then the breeze and a little lift take over." },
-      { title: "The garden", body: "Behind the bubbles is an out-of-focus garden: sky, leaf masses and a few bokeh discs. Each bubble bends that garden through itself, holds a soft reflection of the sky and pops into a ring of droplets when its time is up or when you touch it." },
+      { title: "The school", body: "Every fish follows a few local rules: keep a little room, swim the way the neighbours swim, circle the school's centre at its own radius and depth, go for food it can see, keep clear of your hand. Seven hundred of them doing that make the slow tornado of a bait ball. A fright jumps from fish to fish, so it runs through the school as a wave." },
+      { title: "The light", body: "One sun comes down through a moving surface. The same caustic function brightens the sand, the rocks, the grass and the fish, and a shaft pattern of the same surface is marched through the water at half resolution, so the bright webs on the sand sit under the beams that make them. Look up and the surface is Snell's window: sky through the waves, and beyond it the mirror of total internal reflection." },
+      { title: "The water", body: "Every pixel's distance comes from the depth buffer and the water is applied once: red is absorbed first, then green, and blue light is scattered in from the direction you look, so the fish, rocks and surface all fade into one sea. Silver flanks reflect a prefiltered sea with a bright window overhead, so a fish that rolls toward the light flashes." },
     ],
     rationale: {
-      idea: "Blowing soap bubbles: the simplest toy everyone knows, with real thin-film colour.",
-      firstSeconds: "A soft green and sky-blue garden out of focus, with iridescent bubbles drifting in from the right, wobbling, swirling with colour and popping now and then.",
-      interaction: "Everyone already knows it: press and move to blow, let go to release, tap to pop. Your hand's speed decides how big the bubble gets and where it flies, and popping is instant and satisfying.",
-      headline: "Bubbles drift on the right half and rise, so the lower left stays clear garden blur under the headline.",
-      nearest: "Lantern Night also releases floating lights, but on a dark lake at night. Bubbles is daylight, transparent and iridescent, and you make each bubble yourself and pop it.",
-      risks: "Looking like a clip-art bubble, so the film colour comes from interference, drains and swirls, and the reflections are soft crescents, not a white logo. Too many bubbles costing frame time, so there are never more than 18.",
+      idea: "Diving into sunlit shallows where a huge school of silver fish wheels around you and reacts to your hand.",
+      firstSeconds: "Rays of sun slant down through teal water onto rippled sand netted with moving caustics, while a ball of hundreds of silver fish turns slowly overhead, flanks flashing, under the bright, rippling surface.",
+      interaction: "It is what anyone does at an aquarium: hold to sprinkle food and the hungry fish break from the ball to chase the flakes; sweep fast through the school and a fright runs through it in a flashing wave before it closes up again.",
+      headline: "The school mills right of centre and up toward the surface, so the lower left is dim sand and a rock in shade under the title.",
+      nearest: "Koi also has fish, seen from above in a pond as painted shapes. Shoal is a full three.js underwater scene from inside the water: a 700 fish school with caustics, light shafts, absorption and Snell's window.",
+      risks: "Too heavy, so the fish are one instanced mesh driven by a grid-based flock on the CPU, the scene is drawn at about 1.9 megapixels and the beams at half resolution. Murk, so the beams are compressed before they are added and the water darkens to deep blue with distance.",
     },
     technical: {
-      insight: "A soap film's colour is a function of one number, its thickness, so a bubble is a thickness field plus a lookup of interference colour.",
+      insight: "Underwater is mostly one function: light lost and gained along each view ray. Apply it once from the depth buffer and everything sits in the same sea.",
       pipeline: [
-        "cpu · up to 18 bubbles with position, radius, age, a breeze with lift and drag, blowing at the wand, release with the hand's velocity, pops by touch or old age",
-        "fragment · out-of-focus garden, each bubble refracting it, thin-film interference from a drained, swirled thickness, Fresnel, soft sky reflections, pop droplet rings, the wand ring",
+        "start · dunes, rocks and sea grass built from noise; a sea environment prefiltered for the silver reflections",
+        "cpu · 720 fish on a uniform grid: separation, alignment, a milling ring per fish, food, the hand, fear passed between neighbours; matrices and tail phase into one instanced mesh",
+        "three.js · physical materials whose sun is multiplied by an analytic caustic net, a shadow map of the school on the sand, the surface as Snell's window, marine snow, food flakes, into a half-float MSAA target",
+        "post · light shafts marched at half resolution, absorption and in-scatter from depth, a small bloom, ACES tone mapping, sRGB and dither",
       ],
-      techniques: ["thin-film interference", "refraction", "Fresnel", "particles"],
-      notes: "Film thickness drains toward the top with a swirl of noise; colour is a cheap spectral fit of interference between about 100 and 900 nanometres.",
-      source: "src/effects/bubbles",
+      techniques: ["three.js", "flocking", "caustics", "volumetric light", "instancing", "tone mapping"],
+      notes:
+        "Each fish banks into its turns, and a frightened fish rolls back and forth, so silver flashes come from the flock itself rather than from a sparkle effect. Caustic nets fade to their mean below their pixel footprint so the far sand does not shimmer.",
+      source: "src/effects/shoal",
     },
-    accent: "#8fc7e8",
+    accent: "#2f8f9a",
+    maxDpr: 1.25,
     controls: [
-      ctl("breeze", "Breeze", 0, 2, 0.01, 1),
-      ctl("film", "Film", 0, 2, 0.01, 1),
+      ctl("shoal", "Shoal", 0.2, 1, 0.01, 1),
+      ctl("light", "Light", 0, 2, 0.01, 1),
     ],
-    create: (setup) => createBubbles(setup, { scene: bubblesScene }),
+    create: threeEffect(() => import("./shoal/scene").then((m) => m.default), threeBlit, [0.02, 0.2, 0.25]),
   },
 ]
 
