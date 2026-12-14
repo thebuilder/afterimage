@@ -2738,7 +2738,7 @@ const ENTRIES: readonly Entry[] = [
     summary:
       "An old cherry tree in full bloom against a pale spring sky, the sun low behind it so the blossom glows. Petals drift off on the breeze. Swipe across the tree to blow a gust and a storm of petals tears loose; tap for a puff.",
     explanation: [
-      { title: "The tree", body: "Grown from one seed: a short trunk splits into wide limbs that divide again and again, reaching out from the crown and drooping at the tips. The bark is one tapered tube per branch, about twelve thousand flowers are scattered along the outer branches, and the ones deep inside the crown sit in shade." },
+      { title: "The tree", body: "Grown from one seed: a short trunk splits into wide limbs that divide again and again, reaching out from the crown and drooping at the tips. The trunk flares into roots that run into the ground, every limb grows out of the one before it, and blossom grows the way it does on a real cherry: clusters of flowers on short stalks from spurs along the twigs, about forty thousand of them, the ones deep in the crown in shade." },
       { title: "The wind", body: "One bend function moves the bark, the flowers and the point where each petal lets go, so everything hanging on a branch moves with it. Your swipe adds a gust in its direction; petals near your hand tear off and ride in its wake, and the loose ones fall slowly, flutter and tumble on the moving air." },
       { title: "The light", body: "The sun sits low behind the tree. Petals are lit like thin paper: light comes through them, strongest when you look toward the sun, so the crown glows against the sky. Depth of field from the depth buffer softens the hills and the petals that pass close, and everything is tone-mapped once." },
     ],
@@ -2747,13 +2747,13 @@ const ENTRIES: readonly Entry[] = [
       firstSeconds: "A huge crown of pink and white blossom glowing against a pale blue sky with the sun behind it, a dark gnarled trunk, hazy hills and a meadow, and petals already drifting down across the view.",
       interaction: "Everyone has wished they could shake a blossom tree: a swipe is a gust that bends the branches the way you swiped and tears loose a storm of petals that follows your hand, so the scene answers the gesture with something beautiful.",
       headline: "The trunk stands right of centre and the crown fills the top, so the lower left is soft sky over hazy hills and meadow under the title.",
-      nearest: "Meadow lets you run a hand through golden grass in a single shader. Hanami is a three.js tree with real branches, twelve thousand flowers lit from behind, and petals you tear loose with a gust.",
+      nearest: "Meadow lets you run a hand through golden grass in a single shader. Hanami is a three.js tree with real branches, forty thousand flowers on stalks lit from behind, and petals you tear loose with a gust.",
       risks: "Too heavy, so the flowers are one instanced low-poly mesh, the petals in the air a ring of 2600 instances, there are no shadow maps and the scene is drawn at about 2 megapixels. Too sweet, so the bark is dark and gnarled and the light comes from behind.",
     },
     technical: {
       insight: "If bark, blossom and the petals' starting points share one bend function of position, the whole tree moves as one thing without any skeleton.",
       pipeline: [
-        "start · a recursive cherry grown from a seed: tapered Bezier tubes for the bark, blossom spots along the outer branches sampled evenly, how exposed each flower is in the crown",
+        "start · a recursive cherry grown from a seed: a flared, rooted trunk and tapered Bezier tubes for the bark with knuckles at every fork, blossom spurs with clusters of stalked flowers, one painted 512 px flower texture",
         "cpu · breeze plus your gust, petals shed from the swayed flower positions, flight toward the moving air with a slow fall and flutter, the hand's wake, a puff on tap",
         "three.js · a sky with the low sun, hills and clouds; a meadow with fallen petals in haze; bark and instanced flowers bent by the same function in their vertex shaders; petals lit by light coming through them",
         "post · depth of field gathered from the depth buffer, a small bloom on the sun, ACES tone mapping, sRGB and dither",

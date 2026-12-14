@@ -99,7 +99,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 54 | **Siesta** | the first three.js scene: afternoon sun through a wooden venetian blind into a furnished room; sun on every surface, the beams in the air and the dust all from one analytic window-and-slat formula, baked procedural oak, plaster, cloth and brass, half-resolution volumetric beams, ACES once; drag tilts the slats | hour, haze |
 | 55 | **Shoal** | three.js underwater: a 700 fish bait ball milling under a sunlit surface; grid flocking with fear passed fish to fish, analytic caustics on every material, half-resolution light shafts, absorption from depth, Snell's window; hold to feed, sweep to startle | shoal, light |
 | 56 | **Topple** | three.js domino run: 1600 lacquered boards in a spiral whose painted backs open into a pinwheel as they fall; one angle limit per board, clamped from the far end back, carries the knock, the wave and the leaning stack; depth of field from depth | speed, focus |
-| 57 | **Hanami** | three.js cherry tree in full bloom, backlit by a low sun: recursive tapered-tube bark, 12k instanced flowers and 2600 loose petals all bent by one sway function, petals lit by light coming through them, depth of field; swipe for a gust, tap for a puff | breeze, focus |
+| 57 | **Hanami** | three.js cherry tree in full bloom, backlit by a low sun: rooted recursive tapered-tube bark, 42k textured flowers on stalks and 2600 loose petals all bent by one sway function, petals lit by light coming through them, depth of field; swipe for a gust, tap for a puff | breeze, focus |
 
 ## Copy
 

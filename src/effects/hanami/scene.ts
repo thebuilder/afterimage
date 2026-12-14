@@ -46,7 +46,6 @@ function sway(x: number, y: number, z: number, t: number, wind: THREE.Vector3, c
 }
 
 const PETAL_GLSL = /* glsl */ `
-varying vec2 vPUv;
 uniform vec3 uSunV;
 uniform vec3 uSunCol;
 `
@@ -180,50 +179,125 @@ function rng(seed: number) {
   }
 }
 
-/** One cupped petal along +y from the origin, notched at the tip; uv = (along, across). */
-function petalPositions(len: number, wid: number, cup: number) {
-  const A = 3
-  const C = 2
-  const pos: number[] = []
-  const uv: number[] = []
-  const idx: number[] = []
-  for (let i = 0; i <= A; i++) {
-    const u = i / A
-    const w = wid * Math.pow(Math.sin(Math.PI * Math.min(0.98, Math.pow(u, 0.75))), 0.8) + wid * 0.12
-    for (let j = 0; j <= C; j++) {
-      const v = j / C - 0.5
-      let y = u * len
-      // The notch in the tip.
-      if (i === A) y -= len * 0.12 * (1 - Math.abs(v * 2))
-      pos.push(v * w * 2, y, cup * (u * u + v * v * 1.5))
-      uv.push(u, v + 0.5)
-    }
-  }
-  for (let i = 0; i < A; i++)
-    for (let j = 0; j < C; j++) {
-      const a = i * (C + 1) + j
-      idx.push(a, a + C + 1, a + 1, a + 1, a + C + 1, a + C + 2)
-    }
-  return { pos, uv, idx }
+/** The path of one petal pointing up from the centre: broad, notched at the tip. */
+function petalPath(ctx: CanvasRenderingContext2D, R: number) {
+  ctx.beginPath()
+  ctx.moveTo(0, 0.05 * R)
+  ctx.bezierCurveTo(-0.46 * R, 0.22 * R, -0.54 * R, 0.86 * R, -0.13 * R, 0.99 * R)
+  ctx.quadraticCurveTo(-0.05 * R, 0.97 * R, 0, 0.87 * R)
+  ctx.quadraticCurveTo(0.05 * R, 0.97 * R, 0.13 * R, 0.99 * R)
+  ctx.bezierCurveTo(0.54 * R, 0.86 * R, 0.46 * R, 0.22 * R, 0, 0.05 * R)
+  ctx.closePath()
 }
 
-function flowerGeometry() {
-  const p = petalPositions(0.05, 0.02, 0.018)
-  const pos: number[] = []
-  const uv: number[] = []
-  const idx: number[] = []
-  const m = new THREE.Matrix4()
-  const v = new THREE.Vector3()
-  for (let k = 0; k < 5; k++) {
-    m.makeRotationZ((k / 5) * Math.PI * 2)
-    const base = pos.length / 3
-    for (let i = 0; i < p.pos.length; i += 3) {
-      v.set(p.pos[i], p.pos[i + 1] + 0.004, p.pos[i + 2]).applyMatrix4(m)
-      pos.push(v.x, v.y, v.z)
-    }
-    uv.push(...p.uv)
-    for (const i of p.idx) idx.push(base + i)
+function paintPetal(ctx: CanvasRenderingContext2D, R: number, r: () => number) {
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R)
+  g.addColorStop(0, "#c9426c")
+  g.addColorStop(0.16, "#ef9ab3")
+  g.addColorStop(0.45, "#fbdde6")
+  g.addColorStop(0.85, "#fff4f7")
+  g.addColorStop(1, "#ffe6ee")
+  petalPath(ctx, R)
+  ctx.fillStyle = g
+  ctx.fill()
+  // Fine veins fanning from the base.
+  ctx.save()
+  petalPath(ctx, R)
+  ctx.clip()
+  ctx.strokeStyle = "rgba(205, 120, 150, 0.16)"
+  ctx.lineWidth = Math.max(1, R * 0.006)
+  for (let k = -6; k <= 6; k++) {
+    ctx.beginPath()
+    ctx.moveTo(0, 0.08 * R)
+    ctx.quadraticCurveTo(k * 0.03 * R, 0.5 * R, k * 0.07 * R + (r() - 0.5) * 0.03 * R, 0.98 * R)
+    ctx.stroke()
   }
+  ctx.restore()
+  petalPath(ctx, R)
+  ctx.strokeStyle = "rgba(210, 140, 160, 0.35)"
+  ctx.lineWidth = Math.max(1, R * 0.008)
+  ctx.stroke()
+}
+
+/** A cherry flower drawn once at high resolution: five petals, a red eye, stamens. */
+function flowerTexture(): THREE.CanvasTexture {
+  const S = 512
+  const c = document.createElement("canvas")
+  c.width = S
+  c.height = S
+  const ctx = c.getContext("2d")!
+  const r = rng(4)
+  ctx.translate(S / 2, S / 2)
+  const R = S * 0.49
+  for (let k = 0; k < 5; k++) {
+    ctx.save()
+    ctx.rotate((k / 5) * Math.PI * 2 + (r() - 0.5) * 0.12)
+    paintPetal(ctx, R * (0.94 + 0.06 * r()), r)
+    ctx.restore()
+  }
+  // The eye and the stamens with their pollen.
+  const eye = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.2)
+  eye.addColorStop(0, "rgba(150, 20, 60, 0.95)")
+  eye.addColorStop(1, "rgba(200, 60, 100, 0)")
+  ctx.fillStyle = eye
+  ctx.beginPath()
+  ctx.arc(0, 0, R * 0.2, 0, Math.PI * 2)
+  ctx.fill()
+  for (let k = 0; k < 26; k++) {
+    const a = (k / 26) * Math.PI * 2 + r() * 0.2
+    const l = R * (0.26 + 0.12 * r())
+    ctx.strokeStyle = "rgba(245, 215, 225, 0.95)"
+    ctx.lineWidth = R * 0.008
+    ctx.beginPath()
+    ctx.moveTo(Math.cos(a) * R * 0.05, Math.sin(a) * R * 0.05)
+    ctx.lineTo(Math.cos(a) * l, Math.sin(a) * l)
+    ctx.stroke()
+    ctx.fillStyle = "#e3b046"
+    ctx.beginPath()
+    ctx.arc(Math.cos(a) * l, Math.sin(a) * l, R * 0.018, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+/** One loose petal, base at the bottom. */
+function petalTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas")
+  c.width = 256
+  c.height = 256
+  const ctx = c.getContext("2d")!
+  ctx.translate(128, 4)
+  paintPetal(ctx, 248, rng(8))
+  const tex = new THREE.CanvasTexture(c)
+  tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+/** A shallow cup the flower texture is laid on, radius 1, facing +z. */
+function cupGeometry(rings: number, segs: number, cup: number) {
+  const pos: number[] = [0, 0, 0]
+  const uv: number[] = [0.5, 0.5]
+  const idx: number[] = []
+  for (let i = 1; i <= rings; i++) {
+    const rr = i / rings
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2
+      const x = Math.cos(a) * rr, y = Math.sin(a) * rr
+      pos.push(x, y, cup * rr * rr)
+      uv.push(0.5 + 0.5 * x, 0.5 + 0.5 * y)
+    }
+  }
+  for (let j = 0; j < segs; j++) idx.push(0, 1 + j, 1 + ((j + 1) % segs))
+  for (let i = 1; i < rings; i++)
+    for (let j = 0; j < segs; j++) {
+      const a = 1 + (i - 1) * segs + j
+      const b = 1 + (i - 1) * segs + ((j + 1) % segs)
+      idx.push(a, a + segs, b, b, a + segs, b + segs)
+    }
   const g = new THREE.BufferGeometry()
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
@@ -232,28 +306,23 @@ function flowerGeometry() {
   return g
 }
 
-function singlePetalGeometry() {
-  const p = petalPositions(0.05, 0.02, 0.012)
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(p.pos, 3))
-  g.setAttribute("uv", new THREE.Float32BufferAttribute(p.uv, 2))
-  g.setIndex(p.idx)
-  g.translate(0, -0.025, 0)
+/** A loose petal: a curled quad carrying the petal texture, centred. */
+function loosePetalGeometry() {
+  const g = new THREE.PlaneGeometry(1, 1, 3, 3)
+  const p = g.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i)
+    p.setZ(i, 0.18 * (x * x * 2 + y * y))
+  }
   g.computeVertexNormals()
   return g
 }
 
-/** Petal shading: white to pink with a deeper heart, fine veins, light through it. */
-function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, side: THREE.DoubleSide })
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, shared)
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", `#include <common>\n${SWAY_GLSL}\nvarying vec2 vPUv;\nattribute float aOpen;\nvarying float vOpen;`)
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vPUv = uv;\n  vOpen = aOpen;")
-      .replace(
-        "#include <project_vertex>",
-        `vec4 mvPosition = vec4(transformed, 1.0);
+/** Sway applied to a whole instance at its origin, so it moves rigidly with its branch. */
+function instanceSway(sh: THREE.WebGLProgramParametersWithUniforms, swayed: boolean) {
+  sh.vertexShader = sh.vertexShader.replace(
+    "#include <project_vertex>",
+    `vec4 mvPosition = vec4(transformed, 1.0);
   #ifdef USE_INSTANCING
   mvPosition = instanceMatrix * mvPosition;
   #endif
@@ -261,23 +330,21 @@ function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean) 
   ${swayed ? "wp.xyz += sway((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz);" : ""}
   mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;`
-      )
+  )
+}
+
+/** Petal shading: the painted texture, shade deep in the crown, light through it. */
+function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean, map: THREE.Texture) {
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.2, alphaToCoverage: true })
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, shared)
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", `#include <common>\n${SWAY_GLSL}\nattribute float aOpen;\nvarying float vOpen;`)
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vOpen = aOpen;")
+    instanceSway(sh, swayed)
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\n${PETAL_GLSL}\nvarying float vOpen;`)
-      .replace(
-        "#include <color_fragment>",
-        `#include <color_fragment>
-  {
-    float u = vPUv.x;
-    float v = vPUv.y - 0.5;
-    vec3 c = mix(vec3(0.98, 0.62, 0.74), vec3(1.0, 0.93, 0.95), smoothstep(0.05, 0.55, u));
-    c = mix(c, vec3(0.78, 0.2, 0.38), smoothstep(0.18, 0.0, u) * 0.8);
-    float vein = smoothstep(0.03, 0.0, abs(fract(v * 7.0 + u * 0.6) - 0.5) - 0.44) * smoothstep(0.0, 0.3, u) * 0.06;
-    c *= 1.0 - vein;
-    c *= vColor.rgb;
-    diffuseColor.rgb = c * mix(0.5, 1.0, vOpen);
-  }`
-      )
+      .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= mix(0.5, 1.0, vOpen);")
       .replace(
         "#include <aomap_fragment>",
         `#include <aomap_fragment>
@@ -312,7 +379,7 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.2, 400)
 
   const ROOT = new THREE.Vector3(2.6, -0.2, -0.6)
-  const tree = growTree(23, ROOT, 12000)
+  const tree = growTree(77, ROOT, 42000)
   const crown = new THREE.Vector3(ROOT.x - 1.2, ROOT.y + 4.6, ROOT.z)
   const sunW = new THREE.Vector3(-0.32, 0.42, -0.85).normalize()
   const wind = new THREE.Vector3()
@@ -320,6 +387,7 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
     uWind: { value: wind },
     uTime: { value: 0 },
     uCrown: { value: crown },
+    uRoot: { value: ROOT },
     uSunV: { value: new THREE.Vector3() },
     uSunCol: { value: new THREE.Color(1.0, 0.86, 0.7) },
   }
@@ -341,7 +409,7 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
   const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.88, 0.72), 2.6)
   sun.position.copy(sunW).multiplyScalar(30)
   scene.add(sun)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.62, 0.74, 1.0), new THREE.Color(0.3, 0.28, 0.2), 0.85))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.62, 0.74, 1.0), new THREE.Color(0.42, 0.4, 0.28), 0.95))
 
   // ---- Ground: spring grass, a carpet of fallen petals under the crown.
   const groundMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.2, 0.27, 0.1), roughness: 0.95, metalness: 0 })
@@ -355,6 +423,7 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
         "#include <common>",
         `#include <common>
 uniform vec3 uCrown;
+uniform vec3 uRoot;
 varying vec3 vGW;
 float gh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -371,6 +440,10 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     float pet = step(0.86 - under * 0.3, gh(floor(q * 18.0))) * (1.0 - smoothstep(0.02, 0.08, fw));
     float carpet = under * 0.18 * smoothstep(0.02, 0.08, fw);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.8, 0.84), max(pet * (0.4 + under * 0.6), carpet));
+    // Bare, shaded earth round the foot of the trunk.
+    float foot = 1.0 - smoothstep(0.3, 1.9, length(q - uRoot.xz));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.09, 0.06), foot * 0.75);
+    diffuseColor.rgb *= 1.0 - 0.5 * (1.0 - smoothstep(0.2, 1.2, length(q - uRoot.xz)));
   }`
       )
   }
@@ -381,7 +454,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   scene.add(ground)
 
   // ---- Bark.
-  const barkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.035, 0.027, 0.024), roughness: 0.92, metalness: 0 })
+  const barkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.16, 0.115, 0.1), roughness: 0.88, metalness: 0 })
   barkMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared)
     sh.vertexShader = sh.vertexShader
@@ -421,48 +494,64 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
   bark.frustumCulled = false
   scene.add(bark)
 
-  // ---- Blossom.
+  // ---- Blossom: textured flowers, each on a short stalk from its spur.
   const r = rng(91)
-  const flowerGeo = flowerGeometry()
+  const flowerGeo = cupGeometry(2, 9, 0.3)
   flowerGeo.setAttribute("aOpen", new THREE.InstancedBufferAttribute(tree.openness, 1))
-  const flowerMat = petalMaterial(shared, true)
+  const flowerMat = petalMaterial(shared, true, flowerTexture())
   const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, tree.count)
+  const stalkGeo = new THREE.CylinderGeometry(0.0025, 0.003, 1, 3, 1, true)
+  stalkGeo.translate(0, 0.5, 0)
+  const stalkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.32, 0.16, 0.1), roughness: 0.7, metalness: 0 })
+  stalkMat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, shared)
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", `#include <common>\n${SWAY_GLSL}`)
+    instanceSway(sh, true)
+  }
+  const stalks = new THREE.InstancedMesh(stalkGeo, stalkMat, tree.count)
   {
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
     const p = new THREE.Vector3()
     const s = new THREE.Vector3()
-    const out = new THREE.Vector3()
+    const dir = new THREE.Vector3()
     const col = new THREE.Color()
     const zAxis = new THREE.Vector3(0, 0, 1)
+    const yAxis = new THREE.Vector3(0, 1, 0)
+    const spin = new THREE.Quaternion()
     for (let i = 0; i < tree.count; i++) {
       const f = tree.flowers
       p.set(f[i * 4], f[i * 4 + 1], f[i * 4 + 2])
-      out.set(p.x - crown.x, (p.y - crown.y) * 0.6, p.z - crown.z).normalize()
-      out.x += (r() - 0.5) * 1.6
-      out.y += (r() - 0.3) * 1.4
-      out.z += (r() - 0.5) * 1.6 + 0.4
-      out.normalize()
-      q.setFromUnitVectors(zAxis, out)
-      q.multiply(new THREE.Quaternion().setFromAxisAngle(zAxis, r() * 6.28))
-      const k = f[i * 4 + 3] * 2.1
+      dir.set(tree.facing[i * 3], tree.facing[i * 3 + 1], tree.facing[i * 3 + 2])
+      q.setFromUnitVectors(zAxis, dir)
+      q.multiply(spin.setFromAxisAngle(zAxis, r() * 6.28))
+      const k = 0.064 * f[i * 4 + 3]
       s.set(k, k, k)
       m.compose(p, q, s)
       flowers.setMatrixAt(i, m)
       const pink = r()
-      col.setRGB(1, 0.94 + 0.06 * pink, 0.95 + 0.05 * pink)
+      col.setRGB(1, 0.95 + 0.05 * pink, 0.96 + 0.04 * pink)
       flowers.setColorAt(i, col)
+      // The stalk, from the spur on the bark to the back of the flower.
+      const sx = tree.stalk[i * 3], sy = tree.stalk[i * 3 + 1], sz = tree.stalk[i * 3 + 2]
+      dir.set(p.x - sx, p.y - sy, p.z - sz)
+      const L = dir.length()
+      dir.divideScalar(L || 1)
+      q.setFromUnitVectors(yAxis, dir)
+      m.compose(p.set(sx, sy, sz), q, s.set(1, L, 1))
+      stalks.setMatrixAt(i, m)
     }
     flowers.instanceColor!.needsUpdate = true
   }
   flowers.frustumCulled = false
-  scene.add(flowers)
+  stalks.frustumCulled = false
+  scene.add(flowers, stalks)
 
   // ---- Loose petals.
   const NP = 2600
-  const petalGeo = singlePetalGeometry()
+  const petalGeo = loosePetalGeometry()
   petalGeo.setAttribute("aOpen", new THREE.InstancedBufferAttribute(new Float32Array(NP).fill(1), 1))
-  const petalMat = petalMaterial(shared, false)
+  const petalMat = petalMaterial(shared, false, petalTexture())
   const petals = new THREE.InstancedMesh(petalGeo, petalMat, NP)
   petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   petals.frustumCulled = false
@@ -632,7 +721,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
       const kPar = 1 - Math.exp(-dt * 1.5)
       par.x += (inputs.mouse[0] - 0.5 - par.x) * kPar
       par.y += (inputs.mouse[1] - 0.5 - par.y) * kPar
-      camera.position.set(-0.6 + tall * 2.4 + par.x * 0.6, 1.5 + tall * 0.6 + par.y * 0.25, 8.8 + tall * 1.6)
+      camera.position.set(-0.4 + tall * 2.2 + par.x * 0.6, 1.45 + tall * 0.6 + par.y * 0.25, 8.4 + tall * 1.6)
       look.set(0.4 + tall * 1.4 + par.x * 0.3, 3.7 + tall * 0.4, 0)
       camera.lookAt(look)
       camera.updateMatrixWorld()
@@ -754,7 +843,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
           tmp.set(pax[o], pax[o + 1], pax[o + 2])
           q.setFromAxisAngle(tmp, pang[i])
           pos3.set(pp[o], pp[o + 1], pp[o + 2])
-          sc.set(1.5, 1.5, 1.5)
+          sc.set(0.06, 0.06, 0.06)
         } else {
           pos3.set(0, -50, 0)
           sc.set(0, 0, 0)
