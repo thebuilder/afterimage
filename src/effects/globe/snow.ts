@@ -61,17 +61,17 @@ export class Snow {
     this.spin = new Float32Array(n)
     this.eddy = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) {
-      // Somewhere in the water above the ground.
-      let x = 0, y = 0, z = 0
+      // Everything has settled: flakes lie on the mound and the roofs.
+      let x = 0, z = 0
       do {
-        x = this.rnd() * 2 - 1
-        y = this.rnd() * 2 - 1
-        z = this.rnd() * 2 - 1
-      } while (x * x + y * y + z * z > R_IN * R_IN * 0.92 || y < this.floor(x, z) + 0.02)
-      this.p.set([x, y, z], i * 3)
+        x = this.rnd() * 1.6 - 0.8
+        z = this.rnd() * 1.6 - 0.8
+      } while (x * x + z * z > 0.76 * 0.76)
+      this.p.set([x, this.floor(x, z) + 0.004, z], i * 3)
+      this.rest[i] = 1
       // Most flakes drift down slowly; the glitter, last in the list, a little quicker.
       const glitter = i > n * 0.84
-      this.sink[i] = (glitter ? 0.085 : 0.05) * (0.6 + 0.8 * this.rnd())
+      this.sink[i] = (glitter ? 0.15 : 0.095) * (0.6 + 0.8 * this.rnd())
       this.lift[i] = 0.12 + 0.2 * this.rnd()
       let ax = this.rnd() - 0.5, ay = this.rnd() - 0.5, az = this.rnd() - 0.5
       const l = Math.hypot(ax, ay, az) || 1

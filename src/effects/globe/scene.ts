@@ -158,50 +158,214 @@ void main() {
 }
 `
 
-function walnutTexture() {
+function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, rnd: () => number) => void, srgb = true, seed = 7) {
   const c = document.createElement("canvas")
-  c.width = 1024
-  c.height = 512
+  c.width = w
+  c.height = h
   const g = c.getContext("2d")!
-  g.fillStyle = "#3a2216"
-  g.fillRect(0, 0, 1024, 512)
-  let s = 7
+  let s = seed
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  // Long grain lines along the board with wandering cathedral figure.
-  for (let i = 0; i < 520; i++) {
-    const y0 = rnd() * 512
-    const amp = 4 + rnd() * 18
-    const freq = 0.002 + rnd() * 0.006
-    const ph = rnd() * 6.28
-    const dark = rnd() < 0.6
-    g.strokeStyle = dark ? `rgba(18,9,5,${0.12 + rnd() * 0.28})` : `rgba(120,70,40,${0.05 + rnd() * 0.12})`
-    g.lineWidth = 0.6 + rnd() * 2.6
-    g.beginPath()
-    for (let x = -10; x <= 1034; x += 8) {
-      const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1 + ph * 2) * amp * 0.2
-      if (x === -10) g.moveTo(x, y)
-      else g.lineTo(x, y)
-    }
-    g.stroke()
-  }
-  // Pores.
-  for (let i = 0; i < 9000; i++) {
-    g.fillStyle = `rgba(10,5,2,${0.2 + rnd() * 0.3})`
-    g.fillRect(rnd() * 1024, rnd() * 512, 1.5 + rnd() * 3, 0.7)
-  }
-  // Boards.
-  for (let y = 0; y < 512; y += 128) {
-    g.fillStyle = "rgba(8,4,2,0.7)"
-    g.fillRect(0, y, 1024, 1.5)
-  }
+  draw(g, rnd)
   const t = new THREE.CanvasTexture(c)
-  t.colorSpace = THREE.SRGBColorSpace
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   t.anisotropy = 8
   return t
 }
 
-/** Plaster with a little unevenness, a lit window texture for the houses. */
+/**
+ * Walnut boards: each board its own tone, long wavy grain with cathedral
+ * figure, open pores, and a second map for the varnish (wiped smears and
+ * faint wear) used as roughness.
+ */
+function walnutTextures() {
+  const W = 2048, H = 1024, BOARD = 128
+  const boards: number[] = []
+  const map = canvasTex(W, H, (g, rnd) => {
+    for (let y = 0; y < H; y += BOARD) {
+      const k = rnd()
+      boards.push(k)
+      const r = 52 + k * 26, gg = 30 + k * 15, b = 19 + k * 9
+      g.fillStyle = `rgb(${r},${gg},${b})`
+      g.fillRect(0, y, W, BOARD)
+      // Heartwood bands along the board.
+      for (let i = 0; i < 6; i++) {
+        const yy = y + rnd() * BOARD
+        const grd = g.createLinearGradient(0, yy - 20, 0, yy + 20)
+        const a = 0.12 + rnd() * 0.2
+        const dark = rnd() < 0.6
+        grd.addColorStop(0, "rgba(0,0,0,0)")
+        grd.addColorStop(0.5, dark ? `rgba(20,10,5,${a})` : `rgba(140,90,55,${a * 0.6})`)
+        grd.addColorStop(1, "rgba(0,0,0,0)")
+        g.fillStyle = grd
+        g.fillRect(0, yy - 20, W, 40)
+      }
+      g.save()
+      g.beginPath()
+      g.rect(0, y, W, BOARD)
+      g.clip()
+      // Grain lines and a cathedral arch or two.
+      for (let i = 0; i < 110; i++) {
+        const y0 = y + rnd() * BOARD
+        const amp = 2 + rnd() * 9
+        const freq = 0.0015 + rnd() * 0.004
+        const ph = rnd() * 6.28
+        g.strokeStyle = rnd() < 0.7 ? `rgba(16,8,4,${0.1 + rnd() * 0.3})` : `rgba(130,82,50,${0.06 + rnd() * 0.12})`
+        g.lineWidth = 0.5 + rnd() * 1.8
+        g.beginPath()
+        for (let x = -10; x <= W + 10; x += 6) {
+          const yy = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 2.7 + ph * 1.3) * amp * 0.3
+          if (x === -10) g.moveTo(x, yy)
+          else g.lineTo(x, yy)
+        }
+        g.stroke()
+      }
+      const cx = rnd() * W
+      for (let i = 0; i < 9; i++) {
+        g.strokeStyle = `rgba(14,7,3,${0.18 + rnd() * 0.2})`
+        g.lineWidth = 1 + rnd()
+        g.beginPath()
+        g.ellipse(cx, y + BOARD * 0.5, 60 + i * 45, 8 + i * 6, 0, Math.PI * 0.05, Math.PI * 0.95)
+        g.stroke()
+      }
+      for (let i = 0; i < 2600; i++) {
+        g.fillStyle = `rgba(8,4,2,${0.25 + rnd() * 0.35})`
+        g.fillRect(rnd() * W, y + rnd() * BOARD, 1.5 + rnd() * 5, 0.8)
+      }
+      g.restore()
+      // The joint between boards.
+      g.fillStyle = "rgba(6,3,1,0.85)"
+      g.fillRect(0, y, W, 2)
+      g.fillStyle = "rgba(150,100,60,0.18)"
+      g.fillRect(0, y + 2, W, 1)
+    }
+  })
+  const rough = canvasTex(
+    512,
+    256,
+    (g, rnd) => {
+      g.fillStyle = "rgb(70,70,70)"
+      g.fillRect(0, 0, 512, 256)
+      // Wiped, curving smears where a cloth went over the varnish.
+      for (let i = 0; i < 60; i++) {
+        g.strokeStyle = `rgba(${rnd() < 0.5 ? "110,110,110" : "50,50,50"},${0.03 + rnd() * 0.06})`
+        g.lineWidth = 6 + rnd() * 26
+        g.beginPath()
+        const x = rnd() * 512, y = rnd() * 256, r = 30 + rnd() * 120
+        g.arc(x, y, r, rnd() * 6, rnd() * 6 + 1.5)
+        g.stroke()
+      }
+      for (let i = 0; i < 4000; i++) {
+        g.fillStyle = `rgba(200,200,200,${rnd() * 0.12})`
+        g.fillRect(rnd() * 512, rnd() * 256, 1, 1)
+      }
+    },
+    false,
+    11
+  )
+  return { map, rough }
+}
+
+/** Limewashed plaster: soft mottling and trowel marks. */
+function plasterTexture() {
+  return canvasTex(512, 512, (g, rnd) => {
+    g.fillStyle = "rgb(128,128,128)"
+    g.fillRect(0, 0, 512, 512)
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * 512, y = rnd() * 512, r = 20 + rnd() * 90
+      const grd = g.createRadialGradient(x, y, 0, x, y, r)
+      const v = rnd() < 0.5 ? 0 : 255
+      grd.addColorStop(0, `rgba(${v},${v},${v},${0.04 + rnd() * 0.05})`)
+      grd.addColorStop(1, `rgba(${v},${v},${v},0)`)
+      g.fillStyle = grd
+      g.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+    for (let i = 0; i < 90; i++) {
+      g.strokeStyle = `rgba(255,255,255,${0.03 + rnd() * 0.04})`
+      g.lineWidth = 8 + rnd() * 20
+      g.beginPath()
+      const x = rnd() * 512, y = rnd() * 512
+      g.moveTo(x, y)
+      g.quadraticCurveTo(x + 40 - rnd() * 80, y + 30, x + 80 - rnd() * 160, y + 10 - rnd() * 20)
+      g.stroke()
+    }
+    for (let i = 0; i < 9000; i++) {
+      g.fillStyle = `rgba(0,0,0,${rnd() * 0.12})`
+      g.fillRect(rnd() * 512, rnd() * 512, 1, 1)
+    }
+  }, false, 5)
+}
+
+/** Heavy linen: a visible weave with slubs. */
+function linenTexture() {
+  return canvasTex(256, 256, (g, rnd) => {
+    g.fillStyle = "rgb(150,150,150)"
+    g.fillRect(0, 0, 256, 256)
+    for (let y = 0; y < 256; y += 2) {
+      g.fillStyle = `rgba(0,0,0,${0.08 + rnd() * 0.1})`
+      g.fillRect(0, y, 256, 1)
+    }
+    for (let x = 0; x < 256; x += 2) {
+      g.fillStyle = `rgba(255,255,255,${0.05 + rnd() * 0.08})`
+      g.fillRect(x, 0, 1, 256)
+    }
+    for (let i = 0; i < 140; i++) {
+      g.fillStyle = `rgba(${rnd() < 0.5 ? "0,0,0" : "255,255,255"},${0.08 + rnd() * 0.1})`
+      if (rnd() < 0.5) g.fillRect(rnd() * 256, rnd() * 256, 10 + rnd() * 40, 1)
+      else g.fillRect(rnd() * 256, rnd() * 256, 1, 10 + rnd() * 40)
+    }
+  }, false, 9)
+}
+
+/** Frost creeping in from a pane's lower edge and corners (alpha). */
+function frostTexture() {
+  return canvasTex(256, 256, (g, rnd) => {
+    g.fillStyle = "rgba(255,255,255,0)"
+    g.clearRect(0, 0, 256, 256)
+    const grd = g.createLinearGradient(0, 256, 0, 150)
+    grd.addColorStop(0, "rgba(255,255,255,0.55)")
+    grd.addColorStop(1, "rgba(255,255,255,0)")
+    g.fillStyle = grd
+    g.fillRect(0, 0, 256, 256)
+    for (const cx of [0, 256]) {
+      const r = g.createRadialGradient(cx, 256, 0, cx, 256, 150)
+      r.addColorStop(0, "rgba(255,255,255,0.5)")
+      r.addColorStop(1, "rgba(255,255,255,0)")
+      g.fillStyle = r
+      g.fillRect(0, 0, 256, 256)
+    }
+    // Feathery crystals.
+    for (let i = 0; i < 260; i++) {
+      let x = rnd() * 256, y = 256 - Math.pow(rnd(), 2) * 110
+      let a = -Math.PI / 2 + (rnd() - 0.5) * 2
+      g.strokeStyle = `rgba(255,255,255,${0.15 + rnd() * 0.25})`
+      g.lineWidth = 0.6
+      g.beginPath()
+      g.moveTo(x, y)
+      for (let k = 0; k < 6; k++) {
+        a += (rnd() - 0.5) * 0.8
+        x += Math.cos(a) * 5
+        y += Math.sin(a) * 5
+        g.lineTo(x, y)
+      }
+      g.stroke()
+    }
+  }, true, 13)
+}
+
+/** Page edges for a book block. */
+function pagesTexture() {
+  return canvasTex(64, 256, (g, rnd) => {
+    g.fillStyle = "rgb(222,210,184)"
+    g.fillRect(0, 0, 64, 256)
+    for (let y = 0; y < 256; y += 1) {
+      g.fillStyle = `rgba(90,70,40,${rnd() * 0.18})`
+      g.fillRect(0, y, 64, 1)
+    }
+  }, true, 17)
+}
+
+/** A lit cottage window: warm glow, glazing bars, curtains. */
 function windowTexture() {
   const c = document.createElement("canvas")
   c.width = 128
@@ -374,51 +538,181 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   scene.add(back)
   scene.add(new THREE.HemisphereLight(new THREE.Color(0.18, 0.22, 0.34), new THREE.Color(0.08, 0.05, 0.03), 0.35))
 
-  // ---- Room: walnut desk, the wall with a big window, the street outside.
-  const wood = walnutTexture()
-  const desk = new THREE.Mesh(
-    new THREE.PlaneGeometry(22, 11),
-    new THREE.MeshStandardMaterial({ map: wood, color: new THREE.Color(0.85, 0.8, 0.78), roughness: 0.42, metalness: 0, envMapIntensity: 0.7 })
-  )
+  // ---- Room: a walnut desk pushed against a deep window wall, curtains,
+  // a couple of things on the desk, the street outside.
+  const wood = walnutTextures()
+  const deskMat = new THREE.MeshPhysicalMaterial({
+    map: wood.map,
+    roughnessMap: wood.rough,
+    roughness: 0.75,
+    metalness: 0,
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.28,
+  })
+  const desk = new THREE.Mesh(new THREE.PlaneGeometry(22, 11), deskMat)
   {
+    // Boards run left to right; tile in the UVs.
     const uv = desk.geometry.attributes.uv as THREE.BufferAttribute
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4.5, uv.getY(i) * 4.5)
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3.2, uv.getY(i) * 3.2)
   }
   desk.rotation.x = -Math.PI / 2
   desk.position.z = 1
   desk.receiveShadow = true
   scene.add(desk)
 
-  const WZ = -4.5
+  const WZ = -4.5 // the room side of the wall
+  const DEPTH = 0.45 // wall thickness
+  const X0 = -4.6, X1 = 4.6, Y0 = 0.3, Y1 = 5.8
+  const plaster = plasterTexture()
+  plaster.repeat.set(0.22, 0.22)
+  const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.62, 0.6, 0.55), map: plaster, roughness: 0.92, envMapIntensity: 0.4 })
   const wallShape = new THREE.Shape()
-  wallShape.moveTo(-14, -1)
-  wallShape.lineTo(14, -1)
-  wallShape.lineTo(14, 10)
-  wallShape.lineTo(-14, 10)
+  wallShape.moveTo(-16, -1)
+  wallShape.lineTo(16, -1)
+  wallShape.lineTo(16, 11)
+  wallShape.lineTo(-16, 11)
   wallShape.closePath()
   const hole = new THREE.Path()
-  hole.moveTo(-4.6, 0.3)
-  hole.lineTo(-4.6, 5.8)
-  hole.lineTo(4.6, 5.8)
-  hole.lineTo(4.6, 0.3)
+  hole.moveTo(X0, Y0)
+  hole.lineTo(X0, Y1)
+  hole.lineTo(X1, Y1)
+  hole.lineTo(X1, Y0)
   hole.closePath()
   wallShape.holes.push(hole)
-  const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.2, 0.21, 0.24), roughness: 0.85 })
   const wall = new THREE.Mesh(new THREE.ShapeGeometry(wallShape), paint)
   wall.position.z = WZ
+  wall.receiveShadow = true
   scene.add(wall)
-  const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.62, 0.6, 0.56), roughness: 0.55 })
+  // The reveals: the wall's depth around the opening, so the window sits in it.
+  const reveal = (w: number, h: number, x: number, y: number, rx: number, ry: number) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paint)
+    m.position.set(x, y, WZ - DEPTH / 2)
+    m.rotation.set(rx, ry, 0)
+    m.receiveShadow = true
+    scene.add(m)
+  }
+  reveal(DEPTH, Y1 - Y0, X0, (Y0 + Y1) / 2, 0, Math.PI / 2)
+  reveal(DEPTH, Y1 - Y0, X1, (Y0 + Y1) / 2, 0, -Math.PI / 2)
+  reveal(X1 - X0, DEPTH, 0, Y1, Math.PI / 2, 0)
+
+  const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.7, 0.68, 0.63), roughness: 0.5, envMapIntensity: 0.6 })
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material = frameMat) => {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)
     b.position.set(x, y, z)
+    b.castShadow = b.receiveShadow = true
     scene.add(b)
     return b
   }
-  box(9.6, 0.08, 0.42, 0, 0.26, WZ + 0.12) // sill
-  for (const x of [-4.55, -2.3, 0, 2.3, 4.55]) box(0.1, 5.5, 0.12, x, 3.05, WZ - 0.1)
-  box(9.2, 0.1, 0.12, 0, 4.25, WZ - 0.1)
-  box(9.2, 0.1, 0.12, 0, 5.75, WZ - 0.1)
-  box(9.2, 0.1, 0.12, 0, 0.35, WZ - 0.1)
+  // Inside sill: a painted board across the reveal with a little overhang.
+  box(X1 - X0 + 0.3, 0.07, DEPTH + 0.12, 0, Y0 - 0.035, WZ - DEPTH / 2 + 0.06)
+  // Frame set back in the reveal: stiles, head, bottom rail, mullions, transom.
+  const FZ = WZ - DEPTH + 0.1
+  const FW = 0.14
+  box(FW, Y1 - Y0, 0.12, X0 + FW / 2, (Y0 + Y1) / 2, FZ)
+  box(FW, Y1 - Y0, 0.12, X1 - FW / 2, (Y0 + Y1) / 2, FZ)
+  box(X1 - X0, FW, 0.12, 0, Y1 - FW / 2, FZ)
+  box(X1 - X0, FW * 1.3, 0.14, 0, Y0 + FW * 0.65, FZ)
+  const TY = 4.25
+  for (const x of [-2.3, 0, 2.3]) box(0.07, Y1 - Y0, 0.09, x, (Y0 + Y1) / 2, FZ)
+  box(X1 - X0, 0.08, 0.09, 0, TY, FZ)
+  // Glass with frost creeping in from each pane's lower edge.
+  const frost = frostTexture()
+  const paneMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.75, 0.82, 0.95), map: frost, transparent: true, depthWrite: false, roughness: 0.35, envMapIntensity: 0.5 })
+  const cols = [X0 + FW, -2.3, 0, 2.3, X1 - FW]
+  const rows = [Y0 + FW * 1.3, TY, Y1 - FW]
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 2; r++) {
+      const w = cols[c + 1] - cols[c], h = rows[r + 1] - rows[r]
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paneMat)
+      p.position.set((cols[c] + cols[c + 1]) / 2, (rows[r] + rows[r + 1]) / 2, FZ - 0.02)
+      scene.add(p)
+    }
+
+  // Curtains: heavy rust linen in deep folds, on a brass rod.
+  const linen = linenTexture()
+  const curtainMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.38, 0.15, 0.1), map: linen, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 })
+  const curtainGeo = (() => {
+    const g = new THREE.PlaneGeometry(2.4, 7.2, 96, 12)
+    const p = g.attributes.position as THREE.BufferAttribute
+    const uv = g.attributes.uv as THREE.BufferAttribute
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i)
+      const k = (y + 3.6) / 7.2 // 0 bottom, 1 top
+      // Folds deeper toward the hem, pleated tight at the heading.
+      // Irregular folds: the phase wanders so no two pleats are alike.
+      const ph = x * 6.2 + Math.sin(x * 2.3 + 0.7) * 1.4 + Math.sin(y * 0.5 + x) * 0.5
+      const fold = Math.sin(ph) * (0.08 + 0.07 * (1 - k)) * (0.7 + 0.3 * Math.sin(x * 1.7)) + Math.sin(x * 15 + y * 0.3) * 0.018
+      p.setZ(i, fold)
+      uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 12)
+    }
+    g.computeVertexNormals()
+    return g
+  })()
+  for (const side of [-1, 1]) {
+    const c = new THREE.Mesh(curtainGeo, curtainMat)
+    c.position.set(side * 5.4, 3.0, WZ + 0.36)
+    c.castShadow = c.receiveShadow = true
+    scene.add(c)
+  }
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 13.6, 16), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.89, 0.72, 0.36), metalness: 1, roughness: 0.3 }))
+  rod.rotation.z = Math.PI / 2
+  rod.position.set(0, 6.62, WZ + 0.36)
+  scene.add(rod)
+
+  // On the desk: two cloth-bound books and a glazed mug.
+  const pages = pagesTexture()
+  const pageMat = new THREE.MeshStandardMaterial({ map: pages, roughness: 0.9 })
+  const book = (x: number, y: number, z: number, w: number, h: number, d: number, rot: number, col: THREE.Color) => {
+    const g = new THREE.Group()
+    const cloth = new THREE.MeshStandardMaterial({ color: col, map: linen, roughness: 0.8, envMapIntensity: 0.5 })
+    const t = 0.018
+    const top = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), cloth)
+    top.position.y = h - t / 2
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), cloth)
+    bot.position.y = t / 2
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(h / 2, h / 2, d, 16, 1, false, Math.PI, Math.PI), cloth)
+    spine.rotation.x = Math.PI / 2
+    spine.scale.set(0.35, 1, 1)
+    spine.position.set(-w / 2, h / 2, 0)
+    const block = new THREE.Mesh(new THREE.BoxGeometry(w - 0.03, h - 2 * t, d - 0.04), pageMat)
+    block.position.set(0.0, h / 2, 0)
+    for (const m of [top, bot, spine, block]) {
+      m.castShadow = m.receiveShadow = true
+      g.add(m)
+    }
+    g.position.set(x, y, z)
+    g.rotation.y = rot
+    scene.add(g)
+  }
+  book(-2.9, 0, -3.3, 1.2, 0.17, 0.85, 0.18, new THREE.Color(0.08, 0.16, 0.12))
+  book(-2.85, 0.17, -3.3, 1.0, 0.13, 0.72, -0.12, new THREE.Color(0.3, 0.07, 0.05))
+  {
+    const prof = [
+      [0, 0.004],
+      [0.13, 0],
+      [0.15, 0.02],
+      [0.165, 0.2],
+      [0.168, 0.37],
+      [0.158, 0.38],
+      [0.15, 0.36],
+      [0.145, 0.04],
+      [0, 0.04],
+    ].map(([r, y]) => new THREE.Vector2(r, y))
+    const glaze = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.55, 0.62, 0.66), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 })
+    const mug = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), glaze)
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.02, 10, 24, Math.PI * 1.2), glaze)
+    handle.rotation.z = -Math.PI * 0.6
+    handle.position.set(0.16, 0.2, 0)
+    const g = new THREE.Group()
+    g.add(mug, handle)
+    mug.castShadow = handle.castShadow = true
+    mug.receiveShadow = true
+    g.position.set(2.2, 0, -3.1)
+    g.rotation.y = 2.4
+    g.scale.setScalar(1.25)
+    scene.add(g)
+  }
 
   const outMat = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 } },
@@ -454,7 +748,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     [0.5, 0.46],
   ].map(([r, y]) => new THREE.Vector2(r, y))
   const baseMat = new THREE.MeshPhysicalMaterial({
-    map: wood,
+    map: wood.map,
     color: new THREE.Color(0.9, 0.62, 0.5),
     roughness: 0.38,
     clearcoat: 1,
@@ -485,7 +779,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     roughness: 0.0,
     transmission: 1,
     ior: 1.5,
-    thickness: 0.6,
+    thickness: 0.3,
     attenuationColor: new THREE.Color(0.9, 0.96, 1.0),
     attenuationDistance: 5,
     specularIntensity: 1,
@@ -692,7 +986,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   // ---- Snow: instanced flakes, plus some silver glitter.
-  const snow = new Snow(4200, roofs)
+  const snow = new Snow(5000, roofs)
   const NGLIT = Math.floor(snow.n * 0.16)
   const NFLAKE = snow.n - NGLIT
   const flakeGeo = new THREE.CircleGeometry(1, 6)
@@ -790,12 +1084,8 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   let wasPressed = false
   let held = 0
   let lastInput = -99
-  let idleShakeAt = 9
+  let idleShakeAt = 1.0
   let idleShake = -1
-  // The globe has just been shaken when the page opens.
-  snow.energy = 0.7
-  snow.swirl[1] = 0.6
-  snow.swirl[2] = 0.35
 
   function resize(w: number, h: number) {
     size = [w, h]
@@ -938,7 +1228,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         if (snow.rest[i]) q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2 + (snow.axis[o] - 0.5) * 0.4)
         else q.setFromAxisAngle(axis.set(snow.axis[o], snow.axis[o + 1], snow.axis[o + 2]), snow.ang[i])
         const glit = i >= NFLAKE
-        const s = glit ? 0.007 + (i % 5) * 0.0008 : 0.0055 + ((i * 7) % 11) * 0.0008
+        const s = glit ? 0.0042 + (i % 5) * 0.0005 : 0.003 + ((i * 7) % 11) * 0.00025
         sc.set(s, s, s)
         m4.compose(pos3, q, sc)
         if (glit) glitter.setMatrixAt(i - NFLAKE, m4)
@@ -973,7 +1263,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
         else mat?.dispose()
       })
-      for (const tex of [wood, winTex, poolTex, env]) tex.dispose()
+      for (const tex of [wood.map, wood.rough, plaster, linen, frost, pages, winTex, poolTex, env]) tex.dispose()
       pmrem.dispose()
       for (const rt of [hdr, bloomA, bloomB]) rt.dispose()
       for (const mm of [brightMat, blurMat, finalMat]) mm.dispose()
