@@ -100,6 +100,9 @@ void main() {
 // lit windows, sodium street lamps, and snow falling in three layers.
 const OUTSIDE_FRAG = /* glsl */ `
 uniform float uTime;
+// 1 while drawn for the glass to refract: the glass sees the street as
+// out of focus as the camera does, so everything is pre-blurred.
+uniform float uSoft;
 varying vec2 vP;
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -110,8 +113,7 @@ float roofAt(float x) {
   float gable = step(0.5, h1(i + 7.0)) * (1.0 - abs(f - 0.5) * 2.0) * 2.4;
   return base + gable;
 }
-void main() {
-  vec2 p = vP;
+vec3 street(vec2 p) {
   float sky = clamp((p.y + 4.0) / 40.0, 0.0, 1.0);
   vec3 col = mix(vec3(0.16, 0.2, 0.36), vec3(0.025, 0.045, 0.12), pow(sky, 0.7));
   // Houses across the street.
@@ -153,6 +155,21 @@ void main() {
     vec2 j = vec2(h2(qi + 3.1), h2(qi + 7.7)) - 0.5;
     float d = length(qf - j * 0.6);
     col += vec3(0.55, 0.58, 0.66) * step(0.55, o) * exp(-d * d * 90.0) * 0.8 * (0.6 + fl * 0.2);
+  }
+  return col;
+}
+void main() {
+  vec3 col = street(vP);
+  if (uSoft > 0.5) {
+    // A disc of taps as wide as the camera's blur on the street.
+    float a0 = h2(gl_FragCoord.xy) * 6.2831;
+    for (int i = 0; i < 15; i++) {
+      float fi = float(i) + 0.5;
+      float r = sqrt(fi / 15.0) * 1.1;
+      float a = a0 + fi * 2.39996;
+      col += street(vP + vec2(cos(a), sin(a)) * r);
+    }
+    col /= 16.0;
   }
   gl_FragColor = vec4(col, 1.0);
 }
@@ -596,12 +613,14 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   reveal(DEPTH, Y1 - Y0, X1, (Y0 + Y1) / 2, 0, -Math.PI / 2)
   reveal(X1 - X0, DEPTH, 0, Y1, Math.PI / 2, 0)
 
+  const windowParts: THREE.Object3D[] = []
   const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.7, 0.68, 0.63), roughness: 0.5, envMapIntensity: 0.6 })
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material = frameMat) => {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)
     b.position.set(x, y, z)
     b.castShadow = b.receiveShadow = true
     scene.add(b)
+    windowParts.push(b)
     return b
   }
   // Inside sill: a painted board across the reveal with a little overhang.
@@ -715,13 +734,36 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   const outMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uSoft: { value: 0 } },
     vertexShader: /* glsl */ `varying vec2 vP; void main() { vP = position.xy + vec2(0.0, 4.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: OUTSIDE_FRAG,
   })
   const outside = new THREE.Mesh(new THREE.PlaneGeometry(170, 80), outMat)
   outside.position.set(0, 4.5, -60)
   scene.add(outside)
+
+  // The glass refracts a copy of the opaque scene drawn before depth of
+  // field, which would show the street and the window bars pin sharp
+  // through the globe. When three.js draws that copy (any target other than
+  // ours), the street switches to its blurred version and the window bars,
+  // which are as far out of focus, are left out.
+  outside.onBeforeRender = (r) => {
+    outMat.uniforms.uSoft.value = r.getRenderTarget() === hdr ? 0 : 1
+    outMat.uniformsNeedUpdate = true
+  }
+  const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
+  const keep = new THREE.Matrix4()
+  for (const o of windowParts) {
+    o.onBeforeRender = (r) => {
+      if (r.getRenderTarget() === hdr) return
+      keep.copy(o.matrixWorld)
+      o.matrixWorld.copy(hidden)
+      o.onAfterRender = () => {
+        o.matrixWorld.copy(keep)
+        o.onAfterRender = () => {}
+      }
+    }
+  }
 
   // ---- The globe: a group so lifting and tilting moves everything inside.
   const globe = new THREE.Group()
