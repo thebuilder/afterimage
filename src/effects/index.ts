@@ -2771,6 +2771,49 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./hanami/scene").then((m) => m.default), threeBlit, [0.75, 0.78, 0.85]),
   },
+  {
+    id: "globe",
+    touch: "drag",
+    name: "Snow Globe",
+    published: "2026-12-15",
+    category: "Winter",
+    tagline: "A water-filled snow globe on a desk by a winter window. Press to lift it, shake it, and watch the snow swirl and settle on the village.",
+    summary:
+      "A snow globe on a walnut desk by a window on a snowy evening, a little village inside with its windows lit. Press to pick it up and shake it: the snow whirls round the glass, then drifts slowly back onto the roofs.",
+    explanation: [
+      { title: "The globe", body: "A turned walnut base with a brass collar holds a sphere of glass full of water. Inside, a church, five houses with lit windows and a ring of firs sit on a mound of snow. The glass is drawn by three.js transmission: the scene is drawn once into a texture and the sphere bends it, so the village is magnified and the window behind is warped toward the rim, like looking through a real globe." },
+      { title: "The water", body: "Shaking does not push the snow, it pushes the glass. Each change in the globe's velocity goes into the water as a slosh, a slow swirl that lingers after you stop, and a burst of eddies. About four thousand flakes and some silver glitter follow the water while they sink, slide down the glass, and come to rest on the mound and the roofs until the water moving past them is quick enough to lift them again." },
+      { title: "The room", body: "A desk lamp rakes in from the left and casts the globe's shadow; when you lift it the shadow and the dark contact pool under the base spread and fade. Outside, snow falls past lit windows across the street, softened by depth of field, and everything is tone-mapped once at the end." },
+    ],
+    rationale: {
+      idea: "Picking up a snow globe and shaking it, with the snow behaving the way it does in water.",
+      firstSeconds: "A glass globe glinting on a dark walnut desk, snow still drifting down onto a little lit-up village inside, and a blurred winter street of warm windows and falling snow through the window behind.",
+      interaction: "Everyone knows what to do with a snow globe: press lifts it off the desk with its shadow falling away, and how hard you shake decides how wild the snowstorm is; then you watch it settle, which is the part people actually love.",
+      headline: "The globe stands right of centre and high on phones, so the lower left is dark, quiet desk under the title.",
+      nearest: "First Snow lets you write in snow lying on a bench; Snow Globe is a three.js glass object you pick up and shake, with snow simulated in water and a village seen through refracting glass.",
+      risks: "Too heavy, so it has one shadow map, one transmission pass, flakes as two instanced meshes and the scene drawn at about 2 megapixels. Looking like a toy render, so the glass refracts and reflects a real room, the base is lacquered walnut with brass, and the snow settles on roofs.",
+    },
+    technical: {
+      insight: "Shake the container, not the snow: feeding the change in the globe's velocity into the water gives every gesture the right storm for free.",
+      pipeline: [
+        "start · a turned walnut base and brass collar, a snowy mound, church, houses with lit windows and ragged firs, a reflection environment of a dark room with the window and the lamp",
+        "cpu · the globe on a spring to your hand while pressed, tilting with its motion; its change in velocity in its own frame feeds a slosh, a decaying swirl and eddies; flakes follow the water, sink, slide on the glass and rest on the mound and roofs",
+        "three.js · a lamp with one shadow map, a transmissive glass sphere that refracts the opaque scene, instanced flakes and glitter, a winter street outside the window",
+        "post · depth of field with an in-focus band round the globe, bloom, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "transmission", "particles", "shadow map", "depth of field", "tone mapping"],
+      notes:
+        "Each flake reads the eddies at its own offset: settling particles in a steady cellular flow gather into falling columns, which in a globe looks wrong.",
+      source: "src/effects/globe",
+    },
+    accent: "#9fb7e6",
+    maxDpr: 1.25,
+    controls: [
+      ctl("vigour", "Vigour", 0, 2, 0.01, 1),
+      ctl("focus", "Focus", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./globe/scene").then((m) => m.default), threeBlit, [0.04, 0.05, 0.08]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>

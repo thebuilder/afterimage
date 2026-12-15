@@ -14,6 +14,7 @@ export const THREE_SCENES = {
   shoal: "src/effects/shoal/scene.ts",
   topple: "src/effects/topple/scene.ts",
   hanami: "src/effects/hanami/scene.ts",
+  globe: "src/effects/globe/scene.ts",
 }
 
 async function bundle(id) {
