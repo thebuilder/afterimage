@@ -2814,6 +2814,48 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./globe/scene").then((m) => m.default), threeBlit, [0.04, 0.05, 0.08]),
   },
+  {
+    id: "kite",
+    touch: "drag",
+    name: "Sea Breeze",
+    published: "2026-12-16",
+    category: "Wind",
+    tagline: "A stunt kite over a long sunny beach, ribbon tails writing loops in the sky. Take the lines: drag to steer, hold for power.",
+    summary:
+      "A stunt kite over a sunny beach, its ribbon tails streaming behind it. Left alone it loops round a figure of eight. Press to take the lines: drag left or right to turn, hold for power, tap for a tug.",
+    explanation: [
+      { title: "The kite", body: "A swept delta of ripstop nylon in coral, saffron and navy chevrons on carbon spars. It always flies forward; pulling one line more than the other turns it. In the middle of the wind window, low and straight downwind, it is fast and strong; at the edges and overhead it slows to a hover. Let go and it turns up and parks at the top, the way a real one does." },
+      { title: "The tails", body: "Three ribbons hang from the trailing edge. Each is a chain of points pulled toward the moving air, so they stream out behind the kite and draw its loops and dives across the sky, twisting and fluttering as they go." },
+      { title: "The beach", body: "An afternoon sun high over the sea, cumulus over the horizon. The sea is shaded per pixel: a long swell and chop that fade out with distance, the sky reflected more at grazing angles, glitter under the sun, teal shallows and lines of surf running up a wet band of sand. Dry sand carries wind ripples and a wrack line; marram grass bends on the dunes and a line of old posts runs out into the water." },
+    ],
+    rationale: {
+      idea: "Standing on a windy beach flying a stunt kite, and actually holding the lines.",
+      firstSeconds: "A bright kite loops round a figure of eight over a glittering sea, three long ribbon tails drawing curves across a deep blue sky, with surf, dunes and marram grass below.",
+      interaction: "The hand gets the lines, not a cursor: drag sideways and the kite turns that way, loops if you keep pulling, dives when you aim it down, and climbs to a hover when you let go, so there is real skill to it and a reason to come back.",
+      headline: "The sea and the flat wet sand along the bottom left stay calm under the title; the dunes and grass are on the right.",
+      nearest: "Lantern Night lets you release sky lanterns over a lake at night; Sea Breeze is a bright daytime beach where you fly one kite yourself, with its own flight model and tails that write its path.",
+      risks: "Too heavy, so the sea is one analytic shader with no reflections pass, the shadow map is drawn once, and the scene is drawn at about 2 megapixels. Losing the kite, so the camera follows it and keeps it inside the frame wherever it flies.",
+    },
+    technical: {
+      insight: "A dual-line kite is just a point on a sphere round your hands with a heading: speed comes from where it is in the wind window, and steering only turns the heading.",
+      pipeline: [
+        "start · a sail of ripstop panels painted on a canvas, carbon spars, a rippled beach heightfield, 9000 marram blades in clumps, a groyne, one static shadow map from the sun",
+        "cpu · flight in the wind window (speed by window position, gravity on climbs and dives, turning by the line difference, edges and ground avoidance); a figure-of-eight autopilot when idle; verlet ribbon tails dragged into the air; bowed lines",
+        "three.js · a sky with sun and cumulus, an analytic sea with swell, sky reflection, sun glitter and surf, sand with ripples, wet band and wrack line, grass that bends in the wind, a sail that glows with the sun behind it",
+        "post · bloom on the sun and glitter, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "flight model", "verlet ribbons", "procedural sea", "instancing", "tone mapping"],
+      notes:
+        "The camera picks its own pitch and yaw from the kite, then is pushed just enough to keep the kite inside the middle of the frame, so loops near the edge of the window never leave the picture.",
+      source: "src/effects/kite",
+    },
+    accent: "#f2a91d",
+    maxDpr: 1.25,
+    controls: [
+      ctl("wind", "Wind", 0.4, 1.6, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./kite/scene").then((m) => m.default), threeBlit, [0.55, 0.68, 0.84]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>

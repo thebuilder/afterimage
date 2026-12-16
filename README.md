@@ -101,6 +101,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 56 | **Topple** | three.js domino run: 1600 lacquered boards in a spiral whose painted backs open into a pinwheel as they fall; one angle limit per board, clamped from the far end back, carries the knock, the wave and the leaning stack; depth of field from depth | speed, focus |
 | 57 | **Hanami** | three.js cherry tree in full bloom, backlit by a low sun: rooted recursive tapered-tube bark, 42k textured flowers on stalks and 2600 loose petals all bent by one sway function, petals lit by light coming through them, depth of field; swipe for a gust, tap for a puff | breeze, focus |
 | 58 | **Snow Globe** | three.js water globe on a walnut base by a winter window: a transmissive glass sphere refracts a snowy village with lit windows, 4200 flakes and glitter simulated in the globe's frame (slosh, lingering swirl, eddies), settling on roofs; press to lift it, shake to make it snow | vigour, focus |
+| 59 | **Sea Breeze** | three.js dual-line stunt kite on a sunny beach: flight in the wind window (a point on a sphere round your hands with a heading), three verlet ribbon tails dragged into the moving air, bowed flying lines, an analytic sea with surf and sun glitter, rippled sand with a wet band and wrack line, marram grass and a groyne; press and drag to steer, hold for power, tap to tug | wind |
 
 ## Copy
 
@@ -204,7 +205,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "58 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "59 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 
