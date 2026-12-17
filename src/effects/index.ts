@@ -2856,6 +2856,48 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./kite/scene").then((m) => m.default), threeBlit, [0.55, 0.68, 0.84]),
   },
+  {
+    id: "balloon",
+    touch: "drag",
+    name: "Daybreak",
+    published: "2026-12-17",
+    category: "Flight",
+    tagline: "Dawn over a valley of eroded rock, a sky full of hot air balloons. Hold to fire the burner and climb into a different wind.",
+    summary:
+      "You drift in a hot air balloon at sunrise, among dozens of others over a valley of soft eroded rock. Hold to fire the burner and climb; let go and you sink. Each height has its own wind, so height is how you steer.",
+    explanation: [
+      { title: "The flight", body: "A balloon has no rudder. Hold and the burner roars, the air in the envelope heats, and after a lag you start to rise; let go and it cools and you sink. The wind turns with height: a low breeze one way, a middle layer drifting back, a faster high wind on top. Pilots steer by picking a layer, and so do you. Left alone, a pilot keeps you gently rising and falling between them." },
+      { title: "The fleet", body: "Two dozen other balloons in eight gore designs float at their own heights and ride their own layers, so they slide past one another as the morning moves. Their envelopes glow when the low sun shines through the fabric and flare orange from the inside when their burners fire." },
+      { title: "The valley", body: "Rolling plateaus of tuff cut by valleys and stepped into soft terraces, banded cream, rose and ochre. A low sun from the left rakes across it with shadows marched along the height field, fields and lone trees fill the valley floor, and morning haze pools low and warms toward the sun." },
+    ],
+    rationale: {
+      idea: "Being one of the balloons at sunrise over a rock valley, and steering the only way a balloon can: by height.",
+      firstSeconds: "A striped balloon hangs close on the right, gently rising and falling, while dozens more drift at every distance over a sunlit valley of pink and cream rock under a dawn sky.",
+      interaction: "Holding fires the burner and you feel the lag, then the climb, and the fleet and ground start sliding a different way as you reach a new wind layer; tap for a short blast, release to sink.",
+      headline: "The valley floor along the bottom left is soft and hazy under the title; our balloon sits on the right.",
+      nearest: "Sea Breeze flies a kite by its lines over a beach at midday; Daybreak is a slow vertical flight at dawn where height is the control and the other balloons show the wind.",
+      risks: "Too heavy, so the terrain is one grid that follows the camera with shadows marched per vertex, the fleet is three instanced meshes, and the scene draws at about 2 megapixels. Too slow to feel, so the burner flame and envelope glow answer at once while the climb follows.",
+    },
+    technical: {
+      insight: "A balloon is a heat store with a lag: burner heat raises lift, cooling bleeds it off, and the only steering is the wind at whatever height that leaves you.",
+      pipeline: [
+        "start · an atlas of eight gore designs painted on a canvas, a scalloped lathe envelope, instanced envelopes, baskets and cables for the fleet",
+        "cpu · burner heat with lag, buoyancy and drag, ground clearance, three wind layers by height, a pilot that holds a wandering height when idle, a fleet that wraps round us",
+        "three.js · a camera-following terrain grid displaced by an eroded fbm with terraces, sun shadows marched per vertex, per-pixel normals, tuff bands, fields and trees; a dawn sky; height fog integrated along each ray; envelopes lit through the fabric with burner glow",
+        "post · bloom on the sun and flames, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "procedural terrain", "height fog", "instancing", "flight model", "tone mapping"],
+      notes:
+        "The terrain mesh is a fixed grid moved with the camera and snapped to its spacing, so the land is endless and never swims, and the CPU keeps its own copy of the height function for ground clearance.",
+      source: "src/effects/balloon",
+    },
+    accent: "#e9a23b",
+    maxDpr: 1.25,
+    controls: [
+      ctl("pace", "Pace", 0.4, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./balloon/scene").then((m) => m.default), threeBlit, [0.8, 0.66, 0.62]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
