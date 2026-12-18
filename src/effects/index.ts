@@ -2899,6 +2899,50 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./balloon/scene").then((m) => m.default), threeBlit, [0.8, 0.66, 0.62]),
   },
+  {
+    id: "marbles",
+    touch: "drag",
+    sound: true,
+    name: "Cat's Eye",
+    published: "2026-12-18",
+    category: "Play",
+    tagline: "A wooden tray of glass marbles in a patch of window sun. Lean it with your hand and they pour, roll and click.",
+    summary:
+      "Sixty glass marbles in a maple tray on an oak table, in sun from an old window. The tray leans toward your hand, so the marbles pour after it and click together. Tap to rap the tray and make them hop.",
+    explanation: [
+      { title: "The tray", body: "The tray leans toward wherever your hand is, a few degrees at most, on a spring, so a quick move tips it and it settles. Left alone it is rocked gently, as if someone were holding it, and the marbles slosh from side to side. A press raps the tray where you pressed: the marbles there jump and scatter, the ones further off only twitch." },
+      { title: "The marbles", body: "Cat's eyes with twisted coloured vanes inside clear glass, plain tinted glass in amber, cobalt, aqua, green and rose, opaque swirls in eight patterns, two big shooters and a pair of steelies. They roll in the tray's own plane, knock each other almost elastically, bounce off the walls, and turn as they roll, so the vanes and swirls tumble. With sound on, every knock is a fresh glassy click." },
+      { title: "The light", body: "Late sun through an old sash window lays its bars across the tray and the table. Each glass marble focuses that sun into a small tinted spot inside its own shadow, every marble sits in a dark contact pool, and the glass and the steel reflect the window with its panes." },
+    ],
+    rationale: {
+      idea: "A tray of glass marbles in window sun that you tilt with your hand, so they pour, roll and click.",
+      firstSeconds: "Sixty bright marbles slosh slowly across a honey maple tray as an unseen hand rocks it, window bars lying across the wood and small coloured spots of focused sun sliding under the glass.",
+      interaction: "Your hand is the low side of the tray: move it and the whole heap pours after it, which is what anyone does with a tray of marbles; a tap raps the wood and makes them jump.",
+      headline: "The dark oak table in the lower left, outside the tray and away from the window patch.",
+      nearest: "Cradle knocks five steel balls on a desk and Topple sets off a chain of dominoes; Cat's Eye is a heap of many small glass objects moved together by tilting their whole world, with the light they throw.",
+      risks: "Too heavy, so one transmission pass serves all the glass, the marbles are four instanced meshes, the window is shadow-only geometry and the scene draws at about 2 megapixels. A clumped heap that sits still, so idle rocking keeps them moving and the rolling resistance lets them spread.",
+    },
+    technical: {
+      insight: "Rolling marbles on a tilted tray are just 2D balls feeling 5/7 of gravity along the slope; the rest of the realism is light: glass that refracts, sun focused under it, and a window whose bars fall across everything.",
+      pipeline: [
+        "start · a room of cards for the reflections (window panes, ceiling, a cool side light), a swirl atlas of eight designs on a canvas, twisted four-petal vanes for the cat's eyes, a maple tray of rounded boxes, an oak table, and window bars that only the shadow map sees",
+        "cpu · tilt on a spring toward the pointer or idle rocking; gravity in the tray's frame; four substeps of rolling with resistance, wall bounces, ball-on-ball impulses and hops after a rap; rolling turns each ball; the hardest knocks each frame become clicks",
+        "three.js · transmission glass over coloured vanes, clearcoat swirls, polished steel, procedural oiled wood in boards, sun shadows through the window, tinted caustic spots and contact pools on the tray floor",
+        "post · bloom on glints and caustics, ACES tone mapping, vignette, sRGB and dither",
+      ],
+      techniques: ["three.js", "transmission", "rigid body", "instancing", "procedural wood", "Web Audio"],
+      notes:
+        "A glass ball is a lens with its focus about half a radius beyond its far side, so the bright spot lands where a ray from its centre, away from the sun, meets the floor: inside its shadow, stretched along the light.",
+      source: "src/effects/marbles",
+    },
+    accent: "#e0a24a",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("tilt", "Tilt", 0.4, 1.8, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./marbles/scene").then((m) => m.default), threeBlit, [0.2, 0.13, 0.08]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>

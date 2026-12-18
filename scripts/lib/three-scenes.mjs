@@ -17,6 +17,7 @@ export const THREE_SCENES = {
   globe: "src/effects/globe/scene.ts",
   kite: "src/effects/kite/scene.ts",
   balloon: "src/effects/balloon/scene.ts",
+  marbles: "src/effects/marbles/scene.ts",
 }
 
 async function bundle(id) {
