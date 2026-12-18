@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { createCradleSound } from "../cradle/sound"
+import { CAUSTIC_HEIGHTS, traceCaustics } from "./caustics"
 
 /**
  * Cat's Eye. A wooden tray of glass marbles on an oak table in a patch of
@@ -14,9 +15,10 @@ import { createCradleSound } from "../cradle/sound"
  * Units are centimetres. The marbles roll in the tray's own plane (a rolling
  * ball feels 5/7 of the slope's pull), knock each other with impulses, and
  * turn by their rolling so the cat's eye vanes tumble. Clear glass is
- * three.js transmission over coloured vanes inside; under each glass marble
- * the sun is focused into a tinted spot inside its shadow, the way a real
- * one throws light on a table. The window is a frame of bars between the sun
+ * three.js transmission over coloured vanes inside. The light each glass
+ * marble focuses on the tray is ray traced once at load (caustics.ts): a hot
+ * core with colour at its edge, petals cut by the turning vanes, dimmed where
+ * a window bar's shadow crosses the marble. The window is a frame of bars between the sun
  * and the table that only the shadow map sees, so its mullions fall across
  * the tray, and the same window lights the room the glass reflects.
  */
@@ -110,8 +112,97 @@ void main() {
 }
 `
 
-/** The focused sun under a glass marble: a soft tinted spot stretched along the light. */
+/**
+ * The sun focused by a glass marble, from the traced maps in caustics.ts.
+ * Drawn flat on the tray floor, it multiplies the wood it lands on, so the
+ * grain shows through the light as it would. A cat's eye's vanes sit in the
+ * light's path: each texel knows roughly where its rays crossed the glass,
+ * so the vanes, turned with the marble, cut dark petals into the spot that
+ * wheel round as it rolls.
+ */
 const CAUSTIC_VERT = /* glsl */ `
+attribute vec3 aCol;
+attribute vec4 aInfo;
+attribute vec4 aQ;
+attribute vec3 aVane;
+varying vec2 vP;
+varying vec3 vVane;
+varying vec3 vCol;
+varying vec2 vSE;
+varying vec4 vQ;
+void main() {
+  vP = position.xz * aInfo.yz;
+  vCol = aCol;
+  vSE = vec2(aInfo.x, aInfo.w);
+  vQ = aQ;
+  vVane = aVane;
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+}
+`
+const CAUSTIC_FRAG = /* glsl */ `
+precision highp sampler2DArray;
+uniform sampler2DArray tLight;
+uniform sampler2DArray tPath;
+uniform vec2 uExt[${CAUSTIC_HEIGHTS.length}];
+uniform vec3 uDir;
+uniform float uGain;
+varying vec2 vP;
+varying vec3 vCol;
+varying vec2 vSE;
+varying vec4 vQ;
+varying vec3 vVane;
+vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+void slice(int s, out vec3 l, out vec4 p) {
+  vec2 uv = vP / uExt[s] * 0.5 + 0.5;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { l = vec3(0.0); p = vec4(0.0); return; }
+  l = texture(tLight, vec3(uv, float(s))).rgb;
+  p = texture(tPath, vec3(uv, float(s)));
+}
+// Inside a petal's span, and which side of the nearest petal: the vanes are
+// four twisted ribbons through the axis (vaneGeometry).
+vec2 petal(vec3 q) {
+  float y = q.y;
+  if (abs(y) > 0.84) return vec2(0.0, 1.0);
+  float s = y / 1.68 + 0.5;
+  float rm = 0.7 * sqrt(max(1.0 - (y / 0.86) * (y / 0.86), 0.0)) * (0.75 + 0.25 * sin(s * 3.14159));
+  float rho = length(q.xz);
+  float t = rho / max(rm, 1e-3);
+  return vec2(step(t, 1.0), sin(2.0 * (atan(q.z, q.x) - y * 1.6 - t * t * 0.35)));
+}
+void main() {
+  int s0 = int(floor(vSE.x));
+  int s1 = min(s0 + 1, ${CAUSTIC_HEIGHTS.length - 1});
+  float f = fract(vSE.x);
+  vec3 l0, l1; vec4 p0, p1;
+  slice(s0, l0, p0);
+  slice(s1, l1, p1);
+  vec3 e = mix(l0, l1, f);
+  if (max(e.r, max(e.g, e.b)) < 1e-3) discard;
+  vec3 vis = vec3(1.0);
+  if (vSE.y > 0.5) {
+    vec4 p = mix(p0, p1, f);
+    vec3 m = qrot(vQ, p.xyz);
+    vec3 d = qrot(vQ, uDir);
+    float b = dot(m, d);
+    float hl = sqrt(max(1.0 - dot(m, m) + b * b, 0.0));
+    vec3 a = m - d * b;
+    float hit = 0.0;
+    vec2 prev = petal(a - d * hl);
+    for (int k = 1; k <= 12; k++) {
+      vec2 cur = petal(a + d * hl * (float(k) / 6.0 - 1.0));
+      if (cur.x * prev.x > 0.5 && cur.y * prev.y <= 0.0) hit = 1.0;
+      prev = cur;
+    }
+    // A ray through a vane comes out faint and in its colour. Where the rays
+    // come from all over the glass (near focus) the vanes only dim the light.
+    vec3 through = mix(vec3(1.0), vVane * 0.4, hit);
+    vis = mix(mix(vec3(0.62), vVane, 0.12), through, p.w);
+  }
+  gl_FragColor = vec4(e * vCol * vis * uGain, 1.0);
+}
+`
+/** A contact pool: the dark where marble meets wood, multiplied in. */
+const POOL_VERT = /* glsl */ `
 attribute vec3 aCol;
 varying vec2 vUv;
 varying vec3 vCol;
@@ -121,17 +212,6 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
 }
 `
-const CAUSTIC_FRAG = /* glsl */ `
-varying vec2 vUv;
-varying vec3 vCol;
-void main() {
-  float r2 = dot(vUv, vUv);
-  // A bright core in a softer halo, as a ball lens throws it just past focus.
-  float k = exp(-r2 * 9.0) * 1.4 + exp(-r2 * 3.0) * 0.35;
-  gl_FragColor = vec4(vCol * k, 1.0);
-}
-`
-/** A contact pool: the dark where marble meets wood, multiplied in. */
 const POOL_FRAG = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vCol;
@@ -155,6 +235,7 @@ interface Marble {
   vy: number
   q: THREE.Quaternion
   tint: THREE.Color
+  vane?: THREE.Color
 }
 
 function rng(seed: number) {
@@ -313,7 +394,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   for (const g of envGeo) g.dispose()
 
   // ---- Sun through the window, and very little else.
-  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.86, 0.68), 3.8)
+  const SUN_COL = new THREE.Color(1.0, 0.86, 0.68)
+  const sun = new THREE.DirectionalLight(SUN_COL, 3.8)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   {
@@ -358,6 +440,24 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     gobo.lookAt(gobo.position.clone().sub(L))
   }
   scene.add(gobo)
+  gobo.updateMatrixWorld(true)
+  const goboInv = gobo.matrixWorld.clone().invert()
+  const gp = new THREE.Vector3()
+  /**
+   * How much of the sun reaches a ball of radius r at p, past the window:
+   * the ball's sunward disc against the bars, softened by the sun's own size.
+   * Matches the shadow map's bars so a spot dims where a bar's shadow falls.
+   */
+  const windowLight = (p: THREE.Vector3, r: number) => {
+    const t = gp.copy(gobo.position).sub(p).dot(L)
+    gp.copy(p).addScaledVector(L, t).applyMatrix4(goboInv)
+    const rr = r * 0.8 + 0.6
+    const cover = (d: number, b: number) => THREE.MathUtils.clamp((Math.min(d + b, rr) - Math.max(d - b, -rr)) / (2 * rr), 0, 1)
+    const open = (q: number, half: number) => THREE.MathUtils.clamp((half - Math.abs(q)) / (2 * rr) + 0.5, 0, 1)
+    const vx = open(gp.x, 60) * (1 - cover(-gp.x, 1.1) - cover(-30 - gp.x, 0.4) - cover(30 - gp.x, 0.4))
+    const vy = open(gp.y, 65) * (1 - cover(-gp.y, 1.1) - cover(-32.5 - gp.y, 0.4) - cover(32.5 - gp.y, 0.4))
+    return Math.max(vx, 0) * Math.max(vy, 0)
+  }
 
   const trayInv = { value: new THREE.Matrix4() }
 
@@ -523,6 +623,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       if (mb.kind === "eye") {
         c.set(VANE_COLS[Math.floor(rand() * VANE_COLS.length)]).convertSRGBToLinear()
         vanes.setColorAt(mb.slot, c)
+        mb.vane = c.clone()
       }
       if (mb.kind === "swirl") aRow.array[mb.slot] = mb.slot % SWIRLS.length
     }
@@ -537,14 +638,36 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const quad = new THREE.PlaneGeometry(2, 2)
   quad.rotateX(-Math.PI / 2)
   const aCaus = new THREE.InstancedBufferAttribute(new Float32Array(nGlass * 3), 3)
+  const aCausInfo = new THREE.InstancedBufferAttribute(new Float32Array(nGlass * 4), 4)
+  const aCausQ = new THREE.InstancedBufferAttribute(new Float32Array(nGlass * 4), 4)
   const causGeo = quad.clone()
   causGeo.setAttribute("aCol", aCaus)
+  causGeo.setAttribute("aInfo", aCausInfo)
+  causGeo.setAttribute("aQ", aCausQ)
+  const aCausVane = new THREE.InstancedBufferAttribute(new Float32Array(nGlass * 3), 3)
+  causGeo.setAttribute("aVane", aCausVane)
+  for (const mb of marbles) if (mb.vane) aCausVane.setXYZ(mb.slot, mb.vane.r, mb.vane.g, mb.vane.b)
+  // Traced for the sun's height over the level tray; the lean changes it by a few degrees at most.
+  const sinE = L.y
+  const cosE = Math.hypot(L.x, L.z)
+  const cmaps = traceCaustics(sinE, cosE)
   const causMat = new THREE.ShaderMaterial({
     vertexShader: CAUSTIC_VERT,
     fragmentShader: CAUSTIC_FRAG,
+    uniforms: {
+      tLight: { value: cmaps.light },
+      tPath: { value: cmaps.path },
+      uExt: { value: cmaps.extent },
+      uDir: { value: new THREE.Vector3(0, -sinE, -cosE) },
+      uGain: { value: 9 },
+    },
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    // dst * (1 + light): the focused sun lights the wood it falls on.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.OneFactor,
   })
   const caustics = new THREE.InstancedMesh(causGeo, causMat, nGlass)
   caustics.frustumCulled = false
@@ -553,7 +676,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const poolGeo = quad.clone()
   poolGeo.setAttribute("aCol", aPool)
   const poolMat = new THREE.ShaderMaterial({
-    vertexShader: CAUSTIC_VERT,
+    vertexShader: POOL_VERT,
     fragmentShader: POOL_FRAG,
     transparent: true,
     depthWrite: false,
@@ -617,6 +740,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const sv = new THREE.Vector3()
   const qq = new THREE.Quaternion()
   const dq = new THREE.Quaternion()
+  const qc = new THREE.Quaternion()
+  const pw = new THREE.Vector3()
   const axis = new THREE.Vector3()
   const ray = new THREE.Raycaster()
   const ndc = new THREE.Vector2()
@@ -750,28 +875,44 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       pools.setMatrixAt(i, mLocal)
       aPool.setXYZ(i, 0.6 * Math.exp(-mb.y / (mb.r * 0.6)), 0, 0)
     })
-    // The sun focused by each glass ball lands where a ray from its centre
-    // away from the sun meets the floor: a spot inside its shadow, stretched
-    // along the light and tinted by the glass.
+    // The sun focused by each glass ball lands around where the ray through
+    // its centre meets the floor, in front of it, away from the sun. Its
+    // shape and spread come from the traced maps, by the ball's height.
     const k = 1 / Math.max(sd.y, 0.2)
+    qq.setFromAxisAngle(up, along)
+    const H = CAUSTIC_HEIGHTS
     let gi = 0
     for (const mb of marbles) {
       if (mb.kind !== "eye" && mb.kind !== "tint") continue
       const hgt = mb.r + mb.y
+      const hr = hgt / mb.r
+      let si = 0
+      while (si < H.length - 2 && hr > H[si + 1]) si++
+      const sf = THREE.MathUtils.clamp((hr - H[si]) / (H[si + 1] - H[si]), 0, 1)
+      const e0 = cmaps.extent[si]
+      const e1 = cmaps.extent[si + 1]
+      const ex = sf > 0.001 ? Math.max(e0.x, e1.x) : e0.x
+      const ez = sf > 0.001 ? Math.max(e0.y, e1.y) : e0.y
       const cx = mb.x - sd.x * hgt * k
       const cz = mb.z - sd.z * hgt * k
-      const w = mb.r * (0.55 + mb.y * 0.15)
-      qq.setFromAxisAngle(up, along)
-      mLocal.compose(pv.set(cx, FLOOR + 0.02, cz), qq, sv.set(w, 1, w * k * 0.85))
+      mLocal.compose(pv.set(cx, FLOOR + 0.02, cz), qq, sv.set(ex * mb.r, 1, ez * mb.r))
       const slot = mb.kind === "eye" ? mb.slot : counts.eye + mb.slot
       caustics.setMatrixAt(slot, mLocal)
-      const f = (mb.kind === "eye" ? 2.6 : 3.4) / (1 + mb.y * 0.8)
-      aCaus.setXYZ(slot, mb.tint.r * f, mb.tint.g * f, mb.tint.b * f)
+      // Light that reaches the ball between the window's bars, through glass of its tint.
+      pw.set(mb.x, FLOOR + hgt, mb.z).applyMatrix4(tray.matrixWorld)
+      const lit = windowLight(pw, mb.r)
+      aCaus.setXYZ(slot, mb.tint.r * SUN_COL.r * lit, mb.tint.g * SUN_COL.g * lit, mb.tint.b * SUN_COL.b * lit)
+      aCausInfo.setXYZW(slot, si + sf, ex, ez, mb.kind === "eye" ? 1 : 0)
+      // From the traced frame (sun along +z) into the marble's own frame, for its vanes.
+      qc.copy(mb.q).invert().multiply(qq)
+      aCausQ.setXYZW(slot, qc.x, qc.y, qc.z, qc.w)
       gi++
     }
     for (const im of [glass, vanes, swirl, steel, pools, caustics]) im.instanceMatrix.needsUpdate = true
     aPool.needsUpdate = true
     aCaus.needsUpdate = gi > 0
+    aCausInfo.needsUpdate = gi > 0
+    aCausQ.needsUpdate = gi > 0
   }
 
   const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
