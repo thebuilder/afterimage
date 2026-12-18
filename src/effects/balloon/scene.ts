@@ -15,7 +15,9 @@ import type { ThreeScene } from "../three/bridge"
  * position on two grids that follow the camera (a fine near patch over a
  * coarse far one), so the valley never ends; the low sun's shadows are
  * marched per vertex along the same function. Fairy chimneys and trees are
- * placed on the GPU from the same function and throw shadow strips.
+ * placed on the GPU from the same function, and a sun shadow map over the
+ * near valley, redrawn only when they are re-placed, gives everything there
+ * a crisp shadow.
  */
 
 const TERRAIN_GLSL = /* glsl */ `
@@ -39,6 +41,10 @@ float walls(vec2 p) {
 }
 // Eroded tuff: a plateau cut by steep-walled valleys, its walls stepped into
 // the strata of the ash beds, the valley floors gently rolling.
+vec3 bandCol(float i) {
+  float k = th(vec2(i, 3.0));
+  return k < 0.34 ? vec3(0.62, 0.42, 0.33) : k < 0.58 ? vec3(0.64, 0.34, 0.3) : k < 0.8 ? vec3(0.68, 0.42, 0.22) : vec3(0.76, 0.64, 0.54);
+}
 float ridge(vec2 p) { return 1.0 - abs(2.0 * tn(p) - 1.0); }
 float terrain(vec2 p, int oct) {
   float w = walls(p);
@@ -49,6 +55,13 @@ float terrain(vec2 p, int oct) {
     vec2 rp = p + (vec2(tn(p * 0.01), tn(p * 0.01 + 3.7)) - 0.5) * 40.0;
     float rg = ridge(rp * 0.016) * 0.65 + ridge(rp * 0.041 + 5.0) * 0.35;
     h += side * (rg * rg - 0.35) * 30.0;
+  }
+  // Finer gullies, ten to twenty-five metres apart, on every slope.
+  if (oct >= 6) {
+    float side2 = smoothstep(0.04, 0.3, w) * (1.0 - smoothstep(0.85, 1.0, w));
+    vec2 gq = p + (vec2(tn(p * 0.03), tn(p * 0.03 + 2.9)) - 0.5) * 18.0;
+    float g1 = ridge(gq * 0.045 + 1.3);
+    h += side2 * (g1 * g1 * 7.0 + ridge(gq * 0.11 + 6.1) * 2.6 - 4.2);
   }
   // Strata step the walls, not the floors.
   float t = h / 11.0;
@@ -96,6 +109,35 @@ vec3 applyHaze(vec3 c, vec3 cam, vec3 w) {
 }
 `
 
+// The sun's shadow map over the near valley: crisp shadows of the walls,
+// the chimneys and the trees, softened with a few taps.
+const SUNMAP_GLSL = /* glsl */ `
+uniform sampler2D tSunDepth;
+uniform mat4 uSunMat;
+uniform vec2 uSunTexel;
+uniform float uSunOn;
+float sunMap(vec3 w, vec3 N, out float inside) {
+  vec4 c = uSunMat * vec4(w + N * (0.8 + 1.6 * (1.0 - abs(dot(N, uSunW)))) + uSunW * 1.5, 1.0);
+  vec3 s = c.xyz * 0.5 + 0.5;
+  vec2 e = min(s.xy, 1.0 - s.xy);
+  inside = uSunOn * smoothstep(0.0, 0.04, min(e.x, e.y));
+  if (inside <= 0.0) return 1.0;
+  // 3x3 taps, each filtered between its four texels, so edges are soft, not stepped.
+  vec2 tp = s.xy / uSunTexel - 0.5;
+  vec2 f = fract(tp);
+  vec2 b0 = (floor(tp) + 0.5) * uSunTexel;
+  float acc = 0.0;
+  for (int i = -1; i <= 2; i++)
+    for (int j = -1; j <= 2; j++) {
+      float d = step(s.z - 0.0002, texture2D(tSunDepth, b0 + vec2(float(i), float(j)) * uSunTexel).r);
+      float wx = i == -1 ? 1.0 - f.x : i == 2 ? f.x : 1.0;
+      float wy = j == -1 ? 1.0 - f.y : j == 2 ? f.y : 1.0;
+      acc += d * wx * wy;
+    }
+  return acc / 9.0;
+}
+`
+
 const TERRAIN_VERT = /* glsl */ `
 ${TERRAIN_GLSL}
 uniform vec2 uOrigin;
@@ -136,14 +178,11 @@ void main() {
 const TERRAIN_FRAG = /* glsl */ `
 ${TERRAIN_GLSL}
 ${SKY_GLSL}
+${SUNMAP_GLSL}
 uniform vec3 uCam;
 varying vec3 vW;
 varying vec3 vN;
 varying float vShadow;
-vec3 bandCol(float i) {
-  float k = th(vec2(i, 3.0));
-  return k < 0.34 ? vec3(0.62, 0.42, 0.33) : k < 0.58 ? vec3(0.64, 0.34, 0.3) : k < 0.8 ? vec3(0.68, 0.42, 0.22) : vec3(0.76, 0.64, 0.54);
-}
 void main() {
   float dist = length(vW - uCam);
   // Per-pixel normal from the same height function: crisp ledges, no facets.
@@ -153,21 +192,35 @@ void main() {
   N = normalize(mix(N, normalize(vN), smoothstep(600.0, 1800.0, dist)));
   float steep = smoothstep(0.22, 0.55, 1.0 - N.y);
 
-  // Rain cuts the soft tuff walls into vertical flutes: noise stretched
-  // down the height, projected along x and along z and blended by facing.
+  // Close up, the tuff is cut by a net of rills and gullies (ridged noise,
+  // warped, two scales), grooved down the walls by rain, and gritty. All of
+  // it bends the normal only a little: at this low sun strong bumps read as
+  // spots. Each fades before it falls under a pixel.
+  vec2 wq = vW.xz + (vec2(tn(vW.xz * 0.05), tn(vW.xz * 0.05 + 7.7)) - 0.5) * 14.0;
+  float fade1 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.07));
+  float fade2 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.19));
+  float rl = (1.0 - smoothstep(0.08, 0.5, 1.0 - N.y)) * 0.4 + 0.6;
+  float ex = 0.6;
+  float r0 = ridge(wq * 0.07) * fade1 * 2.4 + ridge(wq * 0.19 + 3.0) * fade2 * 0.9;
+  float rx = ridge((wq + vec2(ex, 0.0)) * 0.07) * fade1 * 2.4 + ridge((wq + vec2(ex, 0.0)) * 0.19 + 3.0) * fade2 * 0.9;
+  float rz = ridge((wq + vec2(0.0, ex)) * 0.07) * fade1 * 2.4 + ridge((wq + vec2(0.0, ex)) * 0.19 + 3.0) * fade2 * 0.9;
+  N = normalize(N + vec3(r0 - rx, 0.0, r0 - rz) / ex * 0.22 * rl);
+  float rill = (r0 / 3.3) * max(fade1, 0.3);
+  // Rain grooves down the walls, projected along x and z, blended by facing.
   float fv = vW.y * 0.035;
   vec2 ux = vec2(vW.x / 3.5, fv), uz = vec2(vW.z / 3.5 + 31.0, fv);
   float gx = tn(ux + vec2(0.2, 0.0)) - tn(ux - vec2(0.2, 0.0));
   float gz = tn(uz + vec2(0.2, 0.0)) - tn(uz - vec2(0.2, 0.0));
   float wx = N.x * N.x / max(N.x * N.x + N.z * N.z, 1e-4);
   float fine = 1.0 - smoothstep(0.12, 0.4, max(fwidth(ux.x), fwidth(uz.x)));
-  float fk = steep * fine * 0.45;
-  N = normalize(N - vec3(gx * wx, 0.0, gz * (1.0 - wx)) * fk);
+  N = normalize(N - vec3(gx * wx, 0.0, gz * (1.0 - wx)) * steep * fine * 0.4);
   float groove = (mix(tn(uz), tn(ux), wx) - 0.5) * steep * fine;
-  // Grain: a fine bump everywhere, faded with distance.
+  // Dark streaks of varnish washed down the steepest faces.
+  float streak = smoothstep(0.55, 0.85, mix(tn(vec2(vW.z * 0.12, vW.y * 0.012)), tn(vec2(vW.x * 0.12, vW.y * 0.012)), wx)) * steep;
   vec2 gp = vW.xz * 0.35;
   float gfade = 1.0 - smoothstep(0.2, 0.6, fwidth(gp.x));
-  N = normalize(N + vec3(tn(gp) - tn(gp + vec2(0.3, 0.0)), 0.0, tn(gp) - tn(gp + vec2(0.0, 0.3))) * 0.25 * gfade);
+  N = normalize(N + vec3(tn(gp) - tn(gp + vec2(0.3, 0.0)), 0.0, tn(gp) - tn(gp + vec2(0.0, 0.3))) * 0.2 * gfade);
+  float grit = (th(floor(vW.xz * 2.0 + vW.y)) - 0.5) * gfade;
 
   // Ash beds banded by height, wavering across the land.
   float bh = vW.y * 0.05 + tn(vW.xz * 0.004) * 2.0 + tn(vec2(vW.y * 0.3, 1.0)) * 0.6;
@@ -175,7 +228,10 @@ void main() {
   float bw = fwidth(bh);
   vec3 tuff = mix(bandCol(bi), bandCol(bi + 1.0), smoothstep(0.85, 1.0, fract(bh)));
   tuff = mix(tuff, vec3(0.64, 0.44, 0.34), max(smoothstep(0.3, 0.9, bw), 0.3));
-  tuff *= 0.9 + 0.35 * groove + 0.12 * (tn(vW.xz * 0.08) - 0.5);
+  tuff *= 0.9 + 0.35 * groove + 0.12 * (tn(vW.xz * 0.08) - 0.5) + 0.1 * grit;
+  // Rills hold shade and a little moisture; ribs between them are paler.
+  tuff *= mix(1.0, 0.78 + 0.4 * rill, 0.7 * fade1);
+  tuff = mix(tuff, tuff * vec3(0.55, 0.5, 0.52), streak * 0.6);
   // Darker cap rock where a wall breaks over onto the plateau.
   float cap = smoothstep(0.55, 0.8, 1.0 - N.y) * smoothstep(0.75, 0.95, walls(vW.xz)) * step(0.55, th(vec2(bi, 9.0)));
   tuff = mix(tuff, vec3(0.36, 0.31, 0.28), cap * 0.8);
@@ -200,12 +256,18 @@ void main() {
   field = mix(field, vec3(0.72, 0.62, 0.48), (1.0 - smoothstep(0.6, 1.4, ew)) * 0.7 * efade);
   // Plateau tops: dry steppe grass with scrub.
   vec3 steppe = mix(vec3(0.6, 0.52, 0.36), vec3(0.42, 0.42, 0.26), smoothstep(0.4, 0.75, tn(vW.xz * 0.02)));
-  steppe *= 0.85 + 0.3 * tn(vW.xz * 0.15);
-  vec3 flat_ = mix(steppe, field, floorK);
+  steppe *= 0.85 + 0.3 * tn(vW.xz * 0.15) + 0.12 * grit;
+  // Scrub: clumps of low dark bushes over gentle ground, faded with distance.
+  float bfade = 1.0 - smoothstep(0.15, 0.5, fwidth(vW.x * 0.45));
+  float scrubK = smoothstep(0.62, 0.78, tn(vW.xz * 0.45) * 0.55 + tn(vW.xz * 0.09 + 4.0) * 0.45) * bfade;
+  vec3 flat_ = mix(steppe, field, floorK * (1.0 - smoothstep(0.03, 0.1, 1.0 - normalize(vN).y)));
   vec3 alb = mix(flat_, tuff, smoothstep(0.08, 0.26, 1.0 - N.y));
+  alb = mix(alb, vec3(0.2, 0.2, 0.1), scrubK * (1.0 - smoothstep(0.25, 0.45, 1.0 - N.y)) * 0.6);
 
   float ndl = clamp((dot(N, uSunW) + 0.08) / 1.08, 0.0, 1.0);
-  vec3 sun = sunCol() * 2.7 * ndl * vShadow;
+  float inside;
+  float sm = sunMap(vW, N, inside);
+  vec3 sun = sunCol() * 2.7 * ndl * mix(vShadow, sm, inside);
   // Sky fill from above, dimmer deep in the valleys, plus warm bounce off the lit walls.
   float sky = (0.55 + 0.45 * N.y) * mix(0.6, 1.0, smoothstep(0.0, 160.0, vW.y));
   vec3 amb = vec3(0.2, 0.25, 0.5) * 0.4 * sky + vec3(0.3, 0.18, 0.1) * 0.18 * (1.0 - N.y);
@@ -293,36 +355,82 @@ varying float vLit;
 varying float vCap;
 varying float vRnd;
 varying float vY;
+// A fairy chimney's surface at an angle round it and a height up it (0 at
+// the ground, 1 at the top): a body of soft tuff tapering to a neck, a cap of
+// harder rock on most, a flared foot that grows out of the slope, rain
+// grooves down it and the ledges of its ash beds.
+float chimneyR(float a, float y, float kind, float rnd, float H, out float cap) {
+  cap = 0.0;
+  float r;
+  if (kind < 0.55) {
+    float body = mix(1.0, 0.3, pow(clamp(y / 0.84, 0.0, 1.0), 0.75));
+    float s = (y - 0.85) / 0.15;
+    float capR = (0.34 + 0.42 * th(vec2(rnd, 4.0))) * pow(max(0.0, 1.0 - pow(2.0 * s - 1.0, 2.0)), 0.35 + 0.3 * th(vec2(rnd, 7.0)));
+    cap = step(0.84, y) * step(0.3, capR / 0.75);
+    r = max(y < 0.86 ? body : 0.26 * (1.0 - smoothstep(0.86, 0.9, y)), capR);
+  } else if (kind < 0.85) {
+    r = pow(max(1.0 - y, 0.0), 0.9) * (1.0 + 0.4 * (1.0 - y) * y);
+  } else {
+    r = sqrt(max(1.0 - y * y, 0.0)) * 1.15;
+  }
+  // The foot flares into the ground; below it, a skirt buried in the slope.
+  r *= 1.0 + 1.1 * pow(1.0 - smoothstep(0.0, 0.22, y), 2.0);
+  if (y < 0.0) r = 2.3;
+  if (cap < 0.5) {
+    float g = tn(vec2(a * 5.1 + rnd * 50.0, y * H * 0.08));
+    float g2 = tn(vec2(a * 13.0 + rnd * 20.0, y * H * 0.2));
+    float ledge = smoothstep(0.75, 0.95, fract(y * H / 2.6 + rnd * 4.0));
+    r *= 0.9 + 0.13 * g + 0.06 * g2 + 0.04 * ledge + 0.12 * (tn(vec2(a * 1.6 + rnd * 9.0, y * 2.5)) - 0.5);
+  } else {
+    r *= 0.92 + 0.14 * tn(vec2(a * 3.0 + rnd * 30.0, y * 6.0));
+  }
+  return r;
+}
 void main() {
   vec3 base; float H, lit, rnd;
   if (!placed(base, H, lit, rnd)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-  vec3 lp = position;
-  vec3 n = normal;
   vec3 wp;
+  vec3 n;
   vCap = 0.0;
   if (uKind < 0.5) {
-    // A cone of tuff, most with a dark cap of harder rock balanced on a neck.
-    float capped = step(0.3, rnd);
-    if (capped < 0.5 && lp.y > 0.86) { lp.xz *= 0.0; lp.y = 0.97; }
-    // Weathered, a little lumpy, never a clean lathe.
-    float ang = atan(lp.z, lp.x);
-    lp.xz *= 1.0 + 0.22 * (tn(vec2(ang * 1.6 + rnd * 40.0, lp.y * 5.0)) - 0.5) * (1.0 - step(0.895, position.y));
-    vCap = step(0.895, position.y) * capped;
-    float R = H * (0.14 + 0.1 * th(base.xz + 3.0));
-    // Wider, softer bodies for the short ones, chimneys in twins now and then.
-    wp = vec3(lp.x * R, lp.y * H, lp.z * R);
-    wp.xz += (vec2(th(base.xz + 5.0), th(base.xz + 6.0)) - 0.5) * 0.14 * lp.y * H;
-    wp.y -= H * 0.06;
-    n = normalize(vec3(n.x / R, n.y / H, n.z / R));
+    // The geometry is a unit lathe: angle from x and z, height in y (-0.15 to 1).
+    float a = atan(position.z, position.x);
+    float y = position.y;
+    float kind = th(base.xz + 8.0);
+    float R = H * (0.2 + 0.08 * th(base.xz + 3.0)) * (kind > 0.55 ? 1.25 : 1.0);
+    vec2 lean = (vec2(th(base.xz + 5.0), th(base.xz + 6.0)) - 0.5) * 0.12;
+    float cap;
+    float r = chimneyR(a, y, kind, rnd, H, cap);
+    vCap = cap;
+    wp = vec3(cos(a) * r * R, y * H, sin(a) * r * R);
+    wp.xz += lean * max(y, 0.0) * H;
+    // Normal from neighbouring points on the same surface.
+    float da = 0.05, dy = 0.02;
+    float c2;
+    float ra = chimneyR(a + da, y, kind, rnd, H, c2);
+    float ry = chimneyR(a, y + dy, kind, rnd, H, c2);
+    vec3 pa = vec3(cos(a + da) * ra * R, y * H, sin(a + da) * ra * R) + vec3(lean.x, 0.0, lean.y) * max(y, 0.0) * H;
+    vec3 py = vec3(cos(a) * ry * R, (y + dy) * H, sin(a) * ry * R) + vec3(lean.x, 0.0, lean.y) * max(y + dy, 0.0) * H;
+    n = normalize(cross(py - wp, pa - wp));
+    if (dot(n, vec3(cos(a), 0.0, sin(a))) < 0.0 && y < 0.95) n = -n;
+    if (y > 0.995) n = vec3(0.0, 1.0, 0.0);
+    wp.y -= H * 0.03 + 0.5;
+    // The foot follows the ground it stands on, so it grows out of a slope.
+    if (y < 0.25) {
+      vec2 g = base.xz + wp.xz;
+      float gy = terrain(g, 5) - base.y - (y < 0.01 ? 1.5 : 0.2);
+      wp.y = mix(gy, wp.y, smoothstep(0.0, 0.25, y));
+    }
+    vY = y;
   } else {
     // Poplars are tall narrow spires; fruit trees are low round crowns.
     bool poplar = H > 9.0;
     vec3 s = poplar ? vec3(0.17, 0.5, 0.17) * H : vec3(0.46, 0.36, 0.46) * H;
     float lumpy = 1.0 + 0.18 * (th(floor(position.xz * 3.0 + position.y * 5.0) + base.xz) - 0.5);
-    wp = lp * s * lumpy + vec3(0.0, poplar ? H * 0.52 : H * 0.55, 0.0);
+    wp = position * s * lumpy + vec3(0.0, poplar ? H * 0.52 : H * 0.55, 0.0);
     n = normalize(normal / s);
+    vY = position.y;
   }
-  vY = lp.y;
   vRnd = rnd;
   vLit = lit;
   vNrm = n;
@@ -334,6 +442,7 @@ void main() {
 const OBJ_FRAG = /* glsl */ `
 ${TERRAIN_GLSL}
 ${SKY_GLSL}
+${SUNMAP_GLSL}
 uniform vec3 uCam;
 uniform float uKind;
 varying vec3 vW;
@@ -344,27 +453,32 @@ varying float vRnd;
 varying float vY;
 void main() {
   vec3 N = normalize(vNrm);
+  if (!gl_FrontFacing) N = -N;
   vec3 alb;
-  float wrap = 0.08;
+  float wrap = 0.06;
+  float ao = 1.0;
   if (uKind < 0.5) {
-    float bh = vW.y * 0.05 + tn(vW.xz * 0.004) * 2.0;
-    float k = th(vec2(floor(bh), 3.0));
-    alb = k < 0.5 ? vec3(0.6, 0.45, 0.35) : vec3(0.6, 0.38, 0.3);
-    // Vertical rain grooves and a darker, weathered foot.
+    // The same ash beds as the valley walls around it.
+    float bh = vW.y * 0.05 + tn(vW.xz * 0.004) * 2.0 + tn(vec2(vW.y * 0.3, 1.0)) * 0.6;
+    alb = mix(bandCol(floor(bh)), vec3(0.64, 0.44, 0.34), 0.3);
+    // Dark streaks washed down from the cap, and grit.
     float a = atan(N.z, N.x);
-    alb *= 0.9 + 0.16 * tn(vec2(a * 6.0, vW.y * 0.08) + vRnd * 30.0);
-    alb *= mix(0.75, 1.0, smoothstep(0.0, 0.25, vY));
-    alb = mix(alb, vec3(0.3, 0.26, 0.24), vCap);
+    alb *= 0.82 + 0.3 * tn(vec2(a * 7.0 + vRnd * 30.0, vW.y * 0.04));
+    alb *= 0.9 + 0.2 * th(floor(vW.xz * 4.0 + vW.y * 4.0));
+    ao = mix(0.55, 1.0, smoothstep(-0.05, 0.25, vY));
+    alb = mix(alb, mix(vec3(0.27, 0.23, 0.21), vec3(0.42, 0.38, 0.34), smoothstep(0.6, 0.9, N.y)), vCap);
   } else {
     alb = vRnd > 0.5 ? vec3(0.07, 0.12, 0.04) : vec3(0.11, 0.15, 0.05);
     alb *= 0.75 + 0.5 * th(floor(vW.xz * 1.5 + vW.y * 2.0));
     wrap = 0.4;
+    ao = mix(0.6, 1.0, smoothstep(-0.8, 0.6, vY));
   }
-  // The foot's sun, softened up the object: tall ones rise out of a valley's shade.
-  float lit = vLit;
+  float inside;
+  float sm = sunMap(vW, N, inside);
+  float lit = mix(vLit, sm, inside);
   float ndl = clamp((dot(N, uSunW) + wrap) / (1.0 + wrap), 0.0, 1.0);
   vec3 sun = sunCol() * 2.7 * ndl * lit;
-  vec3 amb = vec3(0.2, 0.25, 0.5) * 0.4 * (0.6 + 0.4 * N.y) + vec3(0.3, 0.18, 0.1) * 0.12;
+  vec3 amb = (vec3(0.2, 0.25, 0.5) * 0.4 * (0.6 + 0.4 * N.y) + vec3(0.3, 0.18, 0.1) * 0.14 * (1.0 - N.y)) * ao;
   vec3 c = alb * (sun + amb);
   if (uKind > 0.5) c += alb * sunCol() * 1.2 * pow(max(dot(normalize(vW - uCam), uSunW), 0.0), 4.0) * lit;
   c = applyHaze(c, uCam, vW);
@@ -372,49 +486,64 @@ void main() {
 }
 `
 
-// The long dawn shadow each thing throws across the ground, as a strip laid
-// on the terrain away from the sun and multiplied into the picture.
-const SHADOW_VERT = /* glsl */ `
+// Depth from the sun, for the shadow map: the terrain on its own grid over
+// the placed area, and the same chimneys and trees.
+const SUN_TERRAIN_VERT = /* glsl */ `
 ${TERRAIN_GLSL}
-${PLACE_READ}
-uniform float uKind;
-uniform vec3 uSunW;
-varying float vA;
-varying vec3 vW;
+uniform vec2 uRectMin;
+uniform vec2 uRectSize;
 void main() {
-  vec3 base; float H, lit, rnd;
-  if (!placed(base, H, lit, rnd)) { gl_Position = vec4(0.0, 0.0, -2.0, 1.0); return; }
-  float t = position.y;
-  float side = position.x;
-  vec2 dir = -normalize(uSunW.xz);
-  vec2 perp = vec2(-dir.y, dir.x);
-  float run = length(uSunW.xz) / uSunW.y;
-  float along, width;
-  if (uKind < 0.5) {
-    float R = H * (0.14 + 0.1 * th(base.xz + 3.0));
-    along = t * H * run;
-    width = R * mix(1.0, 0.22, t) + step(0.3, rnd) * R * 0.25 * smoothstep(0.86, 0.92, t) * (1.0 - smoothstep(0.96, 1.0, t));
-  } else {
-    bool poplar = H > 9.0;
-    float y0 = poplar ? 0.02 : 0.19, y1 = poplar ? 1.02 : 0.91;
-    along = mix(y0, y1, t) * H * run;
-    width = (poplar ? 0.17 : 0.46) * H * sqrt(max(sin(t * 3.14159), 0.0));
-  }
-  vec2 xz = base.xz + dir * along + perp * side * width;
-  float y = terrain(xz, 5) + 0.8;
-  vW = vec3(xz.x, y, xz.y);
-  vA = (1.0 - side * side) * lit * smoothstep(0.0, 0.08, t);
-  gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
+  vec2 p = uRectMin + position.xz * uRectSize;
+  gl_Position = projectionMatrix * viewMatrix * vec4(p.x, terrain(p, 6), p.y, 1.0);
 }
 `
-const SHADOW_FRAG = /* glsl */ `
-${SKY_GLSL}
-uniform vec3 uCam;
-varying float vA;
-varying vec3 vW;
+const DEPTH_FRAG = /* glsl */ `void main() { gl_FragColor = vec4(1.0); }`
+
+// The burner's flame: a turbulent jet on a camera-facing card, blue at the
+// nozzle, a white-yellow core, orange tongues tearing off at the top.
+const FLAME_VERT = /* glsl */ `
+uniform vec3 uFlamePos;
+uniform vec2 uFlameSize;
+varying vec2 vUv;
 void main() {
-  float a = smoothstep(0.0, 0.5, vA) * (1.0 - hazeAmount(uCam, vW));
-  gl_FragColor = vec4(mix(vec3(1.0), vec3(0.2, 0.24, 0.42), a * 0.85), 1.0);
+  vUv = vec2(position.x, position.y);
+  vec3 toCam = cameraPosition - uFlamePos;
+  vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCam));
+  vec3 w = uFlamePos + right * position.x * uFlameSize.x + vec3(0.0, position.y * uFlameSize.y, 0.0);
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}
+`
+const FLAME_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uBurn;
+uniform float uSeed;
+varying vec2 vUv;
+float fh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float fn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(fh(i), fh(i + vec2(1, 0)), f.x), mix(fh(i + vec2(0, 1)), fh(i + vec2(1, 1)), f.x), f.y); }
+float ffbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * fn(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
+void main() {
+  vec2 p = vUv;
+  float t = uTime + uSeed;
+  // Turbulence carried upward, stronger higher in the jet.
+  float n1 = ffbm(vec2(p.x * 2.2, p.y * 2.6 - t * 6.5));
+  float n2 = ffbm(vec2(p.x * 5.0 + 3.0, p.y * 5.5 - t * 10.0));
+  float x = p.x + ((n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.55) * p.y;
+  // Narrow at the nozzle, fullest a third of the way up, breaking into tongues.
+  float wdt = 0.12 + 0.62 * pow(p.y, 0.45) * (1.0 - 0.55 * p.y);
+  float body = 1.0 - smoothstep(wdt * 0.35, wdt, abs(x));
+  float top = 1.0 - smoothstep(0.3, 0.9, p.y + (n2 - 0.45) * 0.9 + (n1 - 0.5) * 0.4);
+  // Gaps open in the upper flame where the turbulence tears it.
+  top *= smoothstep(0.25, 0.5, n2 + 0.55 - p.y * 0.5);
+  float d = body * top;
+  float temp = d * (1.35 - p.y * 0.75) * (0.65 + 0.7 * n1);
+  vec3 col = mix(vec3(0.85, 0.16, 0.02), vec3(1.0, 0.45, 0.08), smoothstep(0.1, 0.5, temp));
+  col = mix(col, vec3(1.0, 0.78, 0.4), smoothstep(0.65, 1.15, temp));
+  float I = smoothstep(0.02, 0.35, d) * (0.6 + 0.8 * temp);
+  // The blue cone of burning propane at the nozzle.
+  float blue = (1.0 - smoothstep(0.0, 0.16, p.y)) * (1.0 - smoothstep(0.0, 0.16 + p.y, abs(p.x)));
+  vec3 c = col * I * 3.2 + vec3(0.25, 0.45, 1.6) * blue * 1.8;
+  gl_FragColor = vec4(c * uBurn, 1.0);
 }
 `
 
@@ -671,7 +800,14 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 1, 4000)
   const sunW = new THREE.Vector3(-0.92, 0.27, 0.2).normalize()
-  const shared = { uSunW: { value: sunW }, uCam: { value: new THREE.Vector3() } }
+  const shared = {
+    uSunW: { value: sunW },
+    uCam: { value: new THREE.Vector3() },
+    tSunDepth: { value: null as THREE.Texture | null },
+    uSunMat: { value: new THREE.Matrix4() },
+    uSunTexel: { value: new THREE.Vector2() },
+    uSunOn: { value: 0 },
+  }
 
   // ---- Sky.
   const sky = new THREE.Mesh(
@@ -769,28 +905,44 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       .replace("#include <common>", `#include <common>\n${SKY_GLSL}\nuniform vec3 uCam;\nvarying vec3 vBW;`)
       .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = applyHaze(gl_FragColor.rgb, uCam, vBW);")
   }
-  const baskets = new THREE.InstancedMesh(basketGeo, basketMat, N)
+  // The top is open: a dark interior inside a leather rim, not a lid.
+  const basketTop = new THREE.MeshStandardMaterial({ color: 0x140c07, roughness: 0.95 })
+  const baskets = new THREE.InstancedMesh(basketGeo, [basketMat, basketMat, basketTop, basketMat, basketMat, basketMat], N)
   baskets.frustumCulled = false
   scene.add(baskets)
   const cableGeo = new THREE.BufferGeometry()
+  const rigR: number[] = []
   {
-    // Four cables from basket corners to the mouth, and the burner frame.
+    // The rig, as on a real balloon: four padded uprights from the basket's
+    // corners to the burner frame, and from each frame corner two flying
+    // wires up to the load ring round the envelope's mouth.
     const pts: number[] = []
-    for (const [x, z] of [
-      [-0.045, -0.045],
-      [0.045, -0.045],
-      [0.045, 0.045],
-      [-0.045, 0.045],
-    ]) {
-      pts.push(x, -0.105, z, x * 1.4, 0.0, z * 1.4)
-      pts.push(x, -0.105, z, 0, -0.07, 0)
+    const B = 0.045, F = 0.022, yB = -0.105, yF = -0.066
+    const mouthR = 0.07
+    for (let k = 0; k < 4; k++) {
+      const a = Math.PI / 4 + (k * Math.PI) / 2
+      const sx = Math.sign(Math.cos(a)), sz = Math.sign(Math.sin(a))
+      pts.push(sx * B, yB, sz * B, sx * F, yF, sz * F)
+      rigR.push(0.0022)
+      for (const da of [-Math.PI / 8, Math.PI / 8]) {
+        pts.push(sx * F, yF, sz * F, Math.cos(a + da) * mouthR, 0.004, Math.sin(a + da) * mouthR)
+        rigR.push(0.0011)
+      }
+    }
+    // The burner frame itself, a square of bars.
+    for (let k = 0; k < 4; k++) {
+      const c = [[-F, -F], [F, -F], [F, F], [-F, F]]
+      const [x0, z0] = c[k], [x1, z1] = c[(k + 1) % 4]
+      pts.push(x0, yF, z0, x1, yF, z1)
+      rigR.push(0.0016)
     }
     cableGeo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3))
   }
+  const RIG = rigR.length
   const cables = new THREE.InstancedMesh(
-    new THREE.CylinderGeometry(0.0012, 0.0012, 1, 4).translate(0, 0.5, 0),
-    new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 0.8 }),
-    N * 8
+    new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0),
+    new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 0.7, metalness: 0.2 }),
+    N * RIG
   )
   cables.frustumCulled = false
   scene.add(cables)
@@ -799,15 +951,41 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     const a = cableGeo.attributes.position
     for (let i = 0; i < a.count; i += 2) cableSegs.push([new THREE.Vector3().fromBufferAttribute(a, i), new THREE.Vector3().fromBufferAttribute(a, i + 1)])
   }
-  // Our burner's flame.
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(0.018, 0.09, 12, 1, true).translate(0, 0.045, 0),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5, 1.8), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+  // The burner: a stainless coil block hung in the frame, one per balloon.
+  const burners = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.011, 0.013, 0.012, 16).translate(0, -0.068, 0),
+    new THREE.MeshStandardMaterial({ color: 0xb8b4ac, roughness: 0.35, metalness: 0.9 }),
+    N
   )
-  scene.add(flame)
+  burners.frustumCulled = false
+  scene.add(burners)
+  // Our burner's flame, and the light it throws up into the envelope and down onto the rig.
+  const flameMat = new THREE.ShaderMaterial({
+    vertexShader: FLAME_VERT,
+    fragmentShader: FLAME_FRAG,
+    uniforms: { uFlamePos: { value: new THREE.Vector3() }, uFlameSize: { value: new THREE.Vector2() }, uTime: { value: 0 }, uBurn: { value: 0 }, uSeed: { value: 0 } },
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+  // Twin burners, so two jets that flicker apart.
+  const flameMat2 = flameMat.clone()
+  flameMat2.uniforms.uSeed.value = 17.3
+  const flameCard = new THREE.PlaneGeometry(2, 1, 1, 1).translate(0, 0.5, 0)
+  for (const m of [flameMat, flameMat2]) {
+    const f = new THREE.Mesh(flameCard, m)
+    f.frustumCulled = false
+    f.renderOrder = 2
+    scene.add(f)
+  }
+  const flameLight = new THREE.PointLight(new THREE.Color(1.0, 0.6, 0.25), 0, 0, 2)
+  scene.add(flameLight)
 
   // ---- Fairy chimneys and trees. A placement pass writes one texel per
-  // ground cell; each instance reads its own, and lays its shadow strip.
+  // ground cell; each instance reads its own. The sun's shadow map over
+  // the same area is redrawn whenever they are re-placed.
+  const sunScene = new THREE.Scene()
   const placeFS = new THREE.Scene()
   const placeQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2))
   placeQuad.frustumCulled = false
@@ -833,32 +1011,10 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: OBJ_VERT, fragmentShader: OBJ_FRAG, uniforms: { ...shared, ...read } }))
     mesh.frustumCulled = false
     scene.add(mesh)
-    // A strip 2 wide and 1 long, in 4 by 8 cells, for the shadow.
-    const strip = new THREE.PlaneGeometry(2, 1, 4, 8).translate(0, 0.5, 0)
-    const sgeo = new THREE.InstancedBufferGeometry().copy(strip as unknown as THREE.InstancedBufferGeometry)
-    sgeo.setAttribute("aSlot", slots)
-    sgeo.instanceCount = 0
-    strip.dispose()
-    const smesh = new THREE.Mesh(
-      sgeo,
-      new THREE.ShaderMaterial({
-        vertexShader: SHADOW_VERT,
-        fragmentShader: SHADOW_FRAG,
-        uniforms: { ...shared, ...read },
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        blending: THREE.CustomBlending,
-        blendEquation: THREE.AddEquation,
-        blendSrc: THREE.ZeroFactor,
-        blendDst: THREE.SrcColorFactor,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      })
-    )
-    smesh.frustumCulled = false
-    smesh.renderOrder = 1
-    scene.add(smesh)
+    // The same instances again, drawn into the sun's shadow map.
+    const depth = new THREE.Mesh(geo, new THREE.ShaderMaterial({ vertexShader: OBJ_VERT, fragmentShader: DEPTH_FRAG, uniforms: { ...shared, ...read }, side: THREE.DoubleSide }))
+    depth.frustumCulled = false
+    sunScene.add(depth)
     let last = ""
     return {
       rt,
@@ -869,7 +1025,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
         const x0 = Math.floor((cx / cell - cols / 2) / 4) * 4
         const z0 = Math.floor((cz / cell - rows + 10) / 4) * 4
         const key = `${x0},${z0}`
-        if (key === last) return
+        if (key === last) return false
         last = key
         placeMat.uniforms.uCell0.value.set(x0, z0)
         placeQuad.material = placeMat
@@ -880,21 +1036,67 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
         for (let i = 0; i < cols * rows; i++) if (texels[i * 4 + 3] > 0.5) slots.array[n++] = i
         slots.needsUpdate = true
         geo.instanceCount = n
-        sgeo.instanceCount = n
+        return true
+      },
+      rect: () => {
+        const [x0, z0] = last.split(",").map(Number)
+        return [x0 * cell, z0 * cell, cols * cell, rows * cell]
       },
     }
   }
+  // A unit lathe for the chimneys: rows packed tight at the cap, from a
+  // buried skirt at -0.15 to the top at 1. The vertex shader shapes it.
   const chimneyGeo = (() => {
-    const prof = [
-      [1.0, 0.0], [0.97, 0.06], [0.82, 0.22], [0.62, 0.42], [0.45, 0.6], [0.32, 0.75], [0.24, 0.85], [0.21, 0.895],
-      [0.44, 0.9], [0.48, 0.93], [0.42, 0.97], [0.0, 0.985],
-    ].map(([r, y]) => new THREE.Vector2(r, y))
-    return new THREE.LatheGeometry(prof, 11)
+    const ys = [-0.15, -0.05, 0]
+    for (let y = 0.03; y < 0.845; y += 0.03) ys.push(y)
+    for (let y = 0.85; y <= 1.0001; y += 0.0125) ys.push(Math.min(y, 1))
+    return new THREE.LatheGeometry(ys.map((y) => new THREE.Vector2(1, y)), 20)
   })()
   const treeGeo = new THREE.IcosahedronGeometry(1, 1)
   const kinds = [makeKind(0, 128, 84, 14, chimneyGeo), makeKind(1, 176, 144, 8, treeGeo)]
   chimneyGeo.dispose()
   treeGeo.dispose()
+  // The sun's depth: ground on its own grid over the chimneys' area, about 3 m a cell.
+  const SUN_W = 3072, SUN_H = 1536
+  const sunRT = new THREE.WebGLRenderTarget(SUN_W, SUN_H, { depthBuffer: true, depthTexture: new THREE.DepthTexture(SUN_W, SUN_H, THREE.UnsignedIntType) })
+  sunRT.depthTexture!.minFilter = sunRT.depthTexture!.magFilter = THREE.NearestFilter
+  shared.tSunDepth.value = sunRT.depthTexture!
+  shared.uSunTexel.value.set(1 / SUN_W, 1 / SUN_H)
+  const sunGround = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1, 600, 400).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5),
+    new THREE.ShaderMaterial({ vertexShader: SUN_TERRAIN_VERT, fragmentShader: DEPTH_FRAG, uniforms: { uRectMin: { value: new THREE.Vector2() }, uRectSize: { value: new THREE.Vector2() } }, side: THREE.DoubleSide })
+  )
+  sunGround.frustumCulled = false
+  sunScene.add(sunGround)
+  const sunCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 10)
+  const corner = new THREE.Vector3()
+  function drawSun() {
+    const [x0, z0, sx, sz] = kinds[0].rect()
+    const gm = sunGround.material as THREE.ShaderMaterial
+    gm.uniforms.uRectMin.value.set(x0, z0)
+    gm.uniforms.uRectSize.value.set(sx, sz)
+    const cx = x0 + sx / 2, cz = z0 + sz / 2
+    sunCam.position.set(cx, 200, cz).addScaledVector(sunW, 3000)
+    sunCam.up.set(0, 1, 0)
+    sunCam.lookAt(cx, 200, cz)
+    sunCam.updateMatrixWorld()
+    // Fit the box of the area, ground to the tallest walls, in the sun's view.
+    let l = Infinity, r = -Infinity, b = Infinity, t = -Infinity, n = Infinity, f = -Infinity
+    for (const X of [x0, x0 + sx]) for (const Z of [z0, z0 + sz]) for (const Y of [-20, 460]) {
+      corner.set(X, Y, Z).applyMatrix4(sunCam.matrixWorldInverse)
+      l = Math.min(l, corner.x); r = Math.max(r, corner.x)
+      b = Math.min(b, corner.y); t = Math.max(t, corner.y)
+      n = Math.min(n, -corner.z); f = Math.max(f, -corner.z)
+    }
+    Object.assign(sunCam, { left: l, right: r, bottom: b, top: t, near: n - 10, far: f + 10 })
+    sunCam.updateProjectionMatrix()
+    shared.uSunMat.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse)
+    renderer.setRenderTarget(sunRT)
+    renderer.setClearColor(0x000000, 1)
+    renderer.clear()
+    renderer.render(sunScene, sunCam)
+    shared.uSunOn.value = 1
+  }
 
   // ---- The fleet.
   const crafts: Craft[] = []
@@ -1060,22 +1262,33 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
         baskets.setMatrixAt(i, m4)
         // A steady glow with a slow, small waver: a fast pulse here read as flicker.
         aBurn.array[i] = c.burn * (0.95 + 0.05 * noise(t * 2.5, i * 7.1))
+        burners.setMatrixAt(i, m4)
         cableSegs.forEach(([a, b], k) => {
           const pa = tmp.copy(a).applyMatrix4(m4)
           const pb = b.clone().applyMatrix4(m4)
           const d = pb.clone().sub(pa)
           const len = d.length()
           const qq = new THREE.Quaternion().setFromUnitVectors(up, d.normalize())
-          cables.setMatrixAt(i * 8 + k, new THREE.Matrix4().compose(pa, qq, new THREE.Vector3(1 * c.scale, len, 1 * c.scale)))
+          const r = rigR[k] * c.scale
+          cables.setMatrixAt(i * RIG + k, new THREE.Matrix4().compose(pa, qq, new THREE.Vector3(r, len, r)))
         })
       })
       envelopes.instanceMatrix.needsUpdate = true
       baskets.instanceMatrix.needsUpdate = true
       cables.instanceMatrix.needsUpdate = true
+      burners.instanceMatrix.needsUpdate = true
       aBurn.needsUpdate = true
-      flame.position.set(me.p.x, me.p.y - me.scale * 0.075, me.p.z)
-      flame.scale.setScalar(me.scale * (0.4 + 0.8 * me.burn) * (0.93 + 0.07 * noise(t * 9, 3.3)))
-      flame.visible = me.burn > 0.05
+      // Full burn is a jet about two metres tall; idle, only the small blue pilot burns.
+      const fl = Math.max(me.burn, 0.0)
+      ;[flameMat, flameMat2].forEach((m, k) => {
+        const off = (k ? 1 : -1) * me.scale * 0.0045
+        m.uniforms.uFlamePos.value.set(me.p.x + off, me.p.y - me.scale * 0.062, me.p.z + off * 0.4)
+        m.uniforms.uFlameSize.value.set(me.scale * (0.005 + 0.016 * fl), me.scale * (0.012 + 0.068 * fl) * (k ? 0.92 : 1))
+        m.uniforms.uBurn.value = 0.3 + 0.7 * fl
+        m.uniforms.uTime.value = t
+      })
+      flameLight.position.set(me.p.x, me.p.y - me.scale * 0.045, me.p.z)
+      flameLight.intensity = 70 * fl * (0.93 + 0.07 * noise(t * 7, 5.1))
 
       // Camera: off our basket's left side, looking across the valley into
       // the sunrise; our balloon fills the right of the frame.
@@ -1108,7 +1321,8 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       // The far grid sinks a cell inside the near patch's edge, so the seam stays closed.
       nearBox.set(nx + cf * 1.5, nz + cf * 1.5, nx + NEAR - cf * 1.5, nz + NEAR - cf * 1.5)
 
-      for (const k of kinds) k.update(camera.position.x, camera.position.z)
+      const moved = kinds.map((k) => k.update(camera.position.x, camera.position.z))
+      if (moved[0] || moved[1]) drawSun()
       renderer.setRenderTarget(hdr)
       renderer.render(scene, camera)
       pass(brightMat, bloomA)
@@ -1135,6 +1349,11 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       envTex.dispose()
       wicker.dispose()
       for (const rt of [hdr, bloomA, bloomB]) rt.dispose()
+      sunRT.dispose()
+      for (const o of [sunGround]) {
+        o.geometry.dispose()
+        ;(o.material as THREE.Material).dispose()
+      }
       for (const k of kinds) {
         k.rt.dispose()
         k.placeMat.dispose()

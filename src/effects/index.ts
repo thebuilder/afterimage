@@ -2866,9 +2866,9 @@ const ENTRIES: readonly Entry[] = [
     summary:
       "You drift in a hot air balloon at sunrise, among dozens of others over a valley of soft eroded rock. Hold to fire the burner and climb; let go and you sink. Each height has its own wind, so height is how you steer.",
     explanation: [
-      { title: "The flight", body: "A balloon has no rudder. Hold and the burner roars, the air in the envelope heats, and after a lag you start to rise; let go and it cools and you sink. The wind turns with height: a low breeze one way, a middle layer drifting back, a faster high wind on top. Pilots steer by picking a layer, and so do you. Left alone, a pilot keeps you gently rising and falling between them." },
+      { title: "The flight", body: "A balloon has no rudder. Hold and the twin burners roar, two torn jets of flame lighting the rig and the inside of the envelope, the air heats, and after a lag you start to rise; let go and it cools and you sink. The wind turns with height: a low breeze one way, a middle layer drifting back, a faster high wind on top. Pilots steer by picking a layer, and so do you. Left alone, a pilot keeps you gently rising and falling between them." },
       { title: "The fleet", body: "Two dozen other balloons in eight gore designs float at their own heights and ride their own layers, so they slide past one another as the morning moves. Their envelopes glow when the low sun shines through the fabric and flare orange from the inside when their burners fire." },
-      { title: "The valley", body: "A plateau of soft volcanic tuff cut by a winding network of steep valleys, the walls ribbed by gullies, fluted by rain and banded cream, rose and ochre. Fairy chimneys with dark cap stones stand in clusters on the lower slopes, poplars line the fields and orchards on the valley floor, and the low sun from the left throws every one of them a long shadow. Morning haze pools low and warms toward the sun." },
+      { title: "The valley", body: "A plateau of soft volcanic tuff cut by a winding network of steep valleys, the walls ribbed by gullies, fluted by rain and banded cream, rose and ochre. Fairy chimneys, capped, conical or worn to domes, grow out of the lower slopes in clusters, poplars line the fields and orchards on the valley floor, and the low sun from the left throws every wall, chimney and tree a long, soft shadow. Morning haze pools low and warms toward the sun." },
     ],
     rationale: {
       idea: "Being one of the balloons at sunrise over a rock valley, and steering the only way a balloon can: by height.",
@@ -2884,7 +2884,7 @@ const ENTRIES: readonly Entry[] = [
         "start · an atlas of eight gore designs painted on a canvas, a scalloped lathe envelope, instanced envelopes, baskets and cables for the fleet",
         "cpu · burner heat with lag, buoyancy and drag, ground clearance, three wind layers by height, a pilot that holds a wandering height when idle, a fleet that wraps round us",
         "three.js · a fine near patch and a coarse far grid that follow the camera, displaced by a valley network, an eroded fbm, gully ribs and strata, sun shadows marched per vertex, per-pixel normals with rain flutes, tuff bands, fields; a dawn sky; height fog integrated along each ray; envelopes lit through the fabric with burner glow",
-        "gpu placement · a pass writes one texel per ground cell (where a chimney or tree stands, its height, its sun), read back every few seconds so only placed ones are drawn, each with a shadow strip laid on the ground away from the sun",
+        "gpu placement · a pass writes one texel per ground cell (where a chimney or tree stands, its height, its sun), read back every few seconds so only placed ones are drawn, and a sun shadow map of the ground, chimneys and trees over the near valley, redrawn only when they are re-placed",
         "post · bloom on the sun and flames, ACES tone mapping, sRGB and dither",
       ],
       techniques: ["three.js", "procedural terrain", "height fog", "instancing", "flight model", "tone mapping"],

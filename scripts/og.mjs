@@ -228,7 +228,7 @@ async function threeArt(fx, defaults) {
   }
   const ms = await step(frames)
   console.log(`three ${fx.id}: ${frames.length} frames in ${(ms / 1000).toFixed(1)} s`)
-  const shot = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: W, height: H }, timeout: 120_000 })
+  const shot = await page.screenshot({ type: "png", clip: { x: 0, y: 0, width: W, height: H }, timeout: 600_000 })
   await gl.close()
   const real = errors.filter((e) => !e.includes("GPU stall"))
   if (real.length) {
