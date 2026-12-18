@@ -433,6 +433,8 @@ void main() {
   c += texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
   c *= 0.25;
   float l = max(c.r, max(c.g, c.b));
+  // A NaN anywhere would smear across the bloom; drop it here.
+  if (!(l >= 0.0 && l < 1e4)) { c = vec3(0.0); l = 0.0; }
   gl_FragColor = vec4(min(c * max(l - uThreshold, 0.0) / max(l, 1e-4), vec3(60.0)), 1.0);
 }
 `
@@ -457,6 +459,7 @@ vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.05
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb;
+  if (!(dot(c, vec3(1.0)) >= 0.0)) c = vec3(0.0);
   c += texture2D(tBloom, vUv).rgb * 0.09;
   c = aces(c * 0.85);
   vec2 e = vUv * (1.0 - vUv);
@@ -555,6 +558,11 @@ function envelopeGeometry() {
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2))
   g.setIndex(idx)
   g.computeVertexNormals()
+  // The crown is one point repeated round a ring of zero-area triangles: its
+  // computed normals tilt every which way and one comes out zero, which
+  // turned to NaN in the shader and flashed through the bloom. Point it up.
+  const n = g.attributes.normal
+  for (let i = 0; i <= SEG; i++) n.setXYZ((pts.length - 1) * (SEG + 1) + i, 0, 1, 0)
   return g
 }
 
