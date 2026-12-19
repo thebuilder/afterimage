@@ -104,6 +104,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 59 | **Sea Breeze** | three.js dual-line stunt kite on a sunny beach: flight in the wind window (a point on a sphere round your hands with a heading), three verlet ribbon tails dragged into the moving air, bowed flying lines, an analytic sea with surf and sun glitter, rippled sand with a wet band and wrack line, marram grass and a groyne; press and drag to steer, hold for power, tap to tug | wind |
 | 60 | **Daybreak** | three.js hot air balloon flight at dawn: burner heat with lag and buoyancy, three wind layers by height so height steers, a fleet of instanced balloons glowing through the fabric, an endless eroded tuff valley on a camera-following grid with marched sun shadows, fields and trees, height fog along each ray; hold to burn, tap for a blast | pace |
 | 61 | **Cat's Eye** | three.js tray of sixty glass marbles in window sun: tilt on a spring toward the pointer (rolling at 5/7 g along the slope), ball impulses, hops after a rap, rolling rotation; transmission glass over twisted cat's eye vanes, clearcoat swirls, steelies, tinted caustic spots inside each shadow, contact pools, procedural oak and maple, window bars cast by shadow-only geometry, synthesized glass clicks | volume, tilt |
+| 62 | **Dye House** | three.js dip-dyed silks drying in a bright hall: five Verlet cloth grids gathered onto rings, air acting through the cloth's normals, stiff stretch and soft squash links with long-range tethers, grab and pull on a camera-facing plane; light through the dye from the sun and from whichever window stands behind, sheen, shadows of cloth and window bars, dusty sun shafts | draught |
 
 ## Copy
 
@@ -207,7 +208,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "61 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "62 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

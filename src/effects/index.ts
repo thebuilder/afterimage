@@ -2943,6 +2943,48 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./marbles/scene").then((m) => m.default), threeBlit, [0.2, 0.13, 0.08]),
   },
+  {
+    id: "dyehouse",
+    touch: "drag",
+    name: "Dye House",
+    published: "2026-12-19",
+    category: "Cloth",
+    tagline: "Dip-dyed silks drying in a tall bright hall, glowing where the windows shine through. Take hold of one and pull.",
+    summary:
+      "Five long panels of dip-dyed silk hang drying from a rail in a pale hall, the windows glowing through them and a draught keeping them moving. Press on a panel to take hold of the cloth and pull it; let go and it swings back.",
+    explanation: [
+      { title: "The cloth", body: "Each panel is a grid of points held together by short links along, across and on the diagonals, with a weak bend so silk folds freely but hardly stretches. The tops are gathered onto six rings, so the cloth falls in folds from them. Air pushes on the cloth through its surface, so it billows and flutters in the draught from the windows rather than simply drifting." },
+      { title: "Your hand", body: "Press anywhere on a silk and you take hold of the cloth at that spot. Drag and it follows your hand, pulling the rest of the panel into twists and folds; let go and it drops and swings back under the rail. A quick sweep of the hand without pressing pushes air through the panels." },
+      { title: "The light", body: "The sun stands high behind the silks, beyond tall steel windows. Thin silk lets light through, coloured by its dye, so each panel glows where a window stands behind it and darkens where a pier does. Shafts of dusty sun slant down to bright window patterns on the polished concrete floor." },
+    ],
+    rationale: {
+      idea: "Dip-dyed silks drying in a bright hall that you can take hold of and pull.",
+      firstSeconds: "Five tall silks in saffron, magenta, teal, indigo and coral sway in a draught in front of tall windows, glowing where the light comes through, with window patterns of sun on the floor.",
+      interaction: "You hold real cloth: press on a panel and it comes with your hand, twisting and folding as you pull, and swings back when you let go, which is exactly what anyone wants to do with a curtain of silk.",
+      headline: "The pale concrete floor along the bottom left, under the hems.",
+      nearest: "Mobile hangs rigid plates in a gallery and Windwall ripples metal fins; Dye House is soft cloth, simulated, that you grab and pull, lit from behind so its colour glows.",
+      risks: "Too heavy, so the cloth is five small grids on the CPU with fixed iterations and long-range tethers instead of more iterations, and the scene draws at about 2 megapixels. Rubbery or plastic cloth, so stretch is stiff and squash soft, the tops are gathered into folds, and the light comes through the dye.",
+    },
+    technical: {
+      insight: "Silk reads as silk from two things: it folds but never stretches, and light comes through it coloured by the dye.",
+      pipeline: [
+        "start · a dye atlas painted on a canvas (dip-dye gradients, tide lines, runs, hems), five particle grids gathered onto rings, a hall of steel windows, piers and polished concrete, crossed light ribbons for the sun shafts",
+        "cpu · Verlet steps with gravity and air acting through each point's normal; distance links with stiff stretch and soft squash; long-range tethers to the nearest ring; the grabbed point follows the hand on a plane facing the camera",
+        "three.js · sheen silk with light through the cloth from the sun and from whichever window stands behind each pixel, sun shadows of the cloth and the window bars, dusty shafts",
+        "post · bloom on the windows, ACES tone mapping, vignette, sRGB and dither",
+      ],
+      techniques: ["three.js", "cloth simulation", "Verlet", "translucency", "shadow maps", "tone mapping"],
+      notes:
+        "Long-range tethers keep every point within its rest distance of the nearest ring, which stops the long panels sagging longer under gravity without the cost of many more solver passes.",
+      source: "src/effects/dyehouse",
+    },
+    accent: "#e0306f",
+    maxDpr: 1.25,
+    controls: [
+      ctl("draught", "Draught", 0, 2.5, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./dyehouse/scene").then((m) => m.default), threeBlit, [0.82, 0.82, 0.83]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
