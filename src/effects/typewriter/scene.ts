@@ -12,7 +12,7 @@ import { createTypewriterSound } from "./sound"
  * in ink, and the carriage steps one space left; near the end of a line the
  * bell rings and the carriage runs back as the paper feeds up a line. Tap
  * the keys and it types your letters instead; the space bar spaces, the
- * chrome lever on the left returns the carriage.
+ * RETURN key or the chrome lever on the left returns the carriage.
  *
  * Units are centimetres. The text lives on a canvas the size of the sheet;
  * each strike stamps one glyph with a little unevenness of ink and position,
@@ -328,12 +328,14 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   glyphTex.anisotropy = 4
   const capGeo = new THREE.CylinderGeometry(0.78, 0.78, 0.32, 28, 1)
   {
-    // Only the top carries the letter; the sides and bottom take a black corner of the atlas.
+    // Only the top carries the letter, mapped straight from the cap's x and z so
+    // it stands upright facing the typist; the sides and bottom take a black corner.
     const uv = capGeo.attributes.uv as THREE.BufferAttribute
     const nr = capGeo.attributes.normal as THREE.BufferAttribute
+    const pos = capGeo.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < uv.count; i++) {
       if (nr.getY(i) < 0.5) uv.setXY(i, 0.02, 0.02)
-      else uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i))
+      else uv.setXY(i, 0.5 + pos.getX(i) / 1.56, 0.5 - pos.getZ(i) / 1.56)
     }
   }
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(KEYS.length * 2), 2)
@@ -362,14 +364,59 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     for (let i = 0; i < 10; i++) {
       // Back row high, front row low, each row stepped a little right.
       const front = r
-      keyPos.push(new THREE.Vector3((i - 4.5) * 2.42 + r * 0.55 - 0.8, 7.0 - front * 0.78, 2.9 + front * 2.35))
+      keyPos.push(new THREE.Vector3((i - 4.5) * 2.25 + r * 0.55 - 1.6, 7.0 - front * 0.78, 2.9 + front * 2.35))
       const k = r * 10 + i
       aCell.setXY(k, k % 8, 4 - Math.floor(k / 8))
     }
   aCell.needsUpdate = true
   const spaceBar = rbox(16, 0.5, 1.0, 0.24, chrome, 0, 4.2, 12.6)
+  // A return key at the right end of the home row, wide and labelled, beside the lever.
+  const returnKey = new THREE.Group()
+  returnKey.position.set(11.95, 5.44, 7.6)
+  machine.add(returnKey)
+  {
+    rbox(2.75, 0.2, 1.85, 0.09, chrome, 0, -0.06, 0, returnKey)
+    const top = rbox(2.5, 0.32, 1.6, 0.15, black, 0, 0, 0, returnKey)
+    top.name = "returnKey"
+    const cv = document.createElement("canvas")
+    cv.width = 256
+    cv.height = 160
+    const g = cv.getContext("2d")!
+    g.fillStyle = "#f3efe4"
+    g.strokeStyle = "#f3efe4"
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.font = '600 34px "Helvetica Neue", Helvetica, Arial, sans-serif'
+    g.fillText("RETURN", 128, 58)
+    // The hooked arrow under the word.
+    g.lineWidth = 7
+    g.beginPath()
+    g.moveTo(178, 92)
+    g.lineTo(178, 118)
+    g.lineTo(90, 118)
+    g.stroke()
+    g.beginPath()
+    g.moveTo(78, 118)
+    g.lineTo(98, 104)
+    g.lineTo(98, 132)
+    g.closePath()
+    g.fill()
+    const tex = new THREE.CanvasTexture(cv)
+    tex.colorSpace = THREE.SRGBColorSpace
+    tex.anisotropy = 4
+    const lg = new THREE.PlaneGeometry(2.3, 1.44)
+    lg.rotateX(-Math.PI / 2)
+    geos.push(lg)
+    const label = new THREE.Mesh(lg, new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, envMap: env, envMapIntensity: 0.6 }))
+    label.position.y = 0.165
+    label.name = "returnKey"
+    returnKey.add(label)
+    const stem = rbox(0.2, 2.2, 0.2, 0.05, steel, 0, -1.2, 0, returnKey)
+    stem.castShadow = true
+  }
   const keyDown = new Float32Array(KEYS.length)
   let spaceDown = 0
+  let returnDown = 0
 
   // ---- Type bars in a fan; each flies up to the printing point on the platen.
   const PLATEN_Y = 11.6
@@ -620,6 +667,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   function doReturn() {
     if (returning > 0) return
     returning = 0.4
+    returnDown = 1
     sound.ret()
   }
 
@@ -729,6 +777,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     }
     for (const im of [caps, rings, stems, bars, slugs]) im.instanceMatrix.needsUpdate = true
     spaceBar.position.y = 4.2 - spaceDown * 0.4
+    returnKey.position.y = 5.44 - returnDown * 0.55
   }
 
   const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
@@ -778,7 +827,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         ray.setFromCamera(ndc, camera)
         // Caps, their rings and their levers all answer for the same key.
         for (const im of [caps, rings, stems]) im.computeBoundingSphere()
-        const targets: THREE.Object3D[] = [caps, rings, stems, spaceBar]
+        const targets: THREE.Object3D[] = [caps, rings, stems, spaceBar, ...returnKey.children]
         carriage.traverse((o) => {
           if (o.name === "lever") targets.push(o)
         })
@@ -788,7 +837,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
           lastUser = clock
           if ((hobj === caps || hobj === rings || hobj === stems) && hits[0].instanceId !== undefined) press(KEYS[hits[0].instanceId].toLowerCase(), hits[0].instanceId)
           else if (hobj === spaceBar) press(" ", -1)
-          else if (hobj.name === "lever") doReturn()
+          else if (hobj.name === "lever" || hobj.name === "returnKey") doReturn()
         }
       }
       wasPressed = pressed
@@ -832,6 +881,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         }
       }
       spaceDown = Math.max(0, spaceDown - dt / 0.12)
+      returnDown = Math.max(0, returnDown - dt / 0.25)
 
       // The carriage steps left one character a strike; a return runs it back and feeds a line.
       if (returning > 0) {
