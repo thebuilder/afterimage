@@ -19,6 +19,7 @@ export const THREE_SCENES = {
   balloon: "src/effects/balloon/scene.ts",
   marbles: "src/effects/marbles/scene.ts",
   dyehouse: "src/effects/dyehouse/scene.ts",
+  typewriter: "src/effects/typewriter/scene.ts",
 }
 
 async function bundle(id) {
