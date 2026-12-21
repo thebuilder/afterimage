@@ -20,6 +20,7 @@ export const THREE_SCENES = {
   marbles: "src/effects/marbles/scene.ts",
   dyehouse: "src/effects/dyehouse/scene.ts",
   typewriter: "src/effects/typewriter/scene.ts",
+  solstice: "src/effects/solstice/scene.ts",
 }
 
 async function bundle(id) {

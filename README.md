@@ -106,6 +106,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 61 | **Cat's Eye** | three.js tray of sixty glass marbles in window sun: tilt on a spring toward the pointer (rolling at 5/7 g along the slope), ball impulses, hops after a rap, rolling rotation; transmission glass over twisted cat's eye vanes, clearcoat swirls, steelies, tinted caustic spots inside each shadow, contact pools, procedural oak and maple, window bars cast by shadow-only geometry, synthesized glass clicks | volume, tilt |
 | 62 | **Dye House** | three.js dip-dyed silks drying in a bright hall: five Verlet cloth grids gathered onto rings, air acting through the cloth's normals, stiff stretch and soft squash links with long-range tethers, grab and pull on a camera-facing plane; light through the dye from the sun and from whichever window stands behind, sheen, shadows of cloth and window bars, dusty sun shafts | draught |
 | 63 | **Carriage Return** | three.js red enamel typewriter on a walnut desk: instanced key caps with a glyph atlas, a fan of 40 type bars that swing to the printing point, ray-tested keys, space bar and return lever; each letter stamped once into a canvas paper texture that feeds up line by line; synthesized clack, bell and carriage return; types its own letter when left alone | volume, pace |
+| 64 | **Solstice** | three.js standing stones on a snowy moor at the winter solstice: the real sun path for 51 degrees north, drag scrubs the hour with momentum, a gate on the sunset line; weathered superellipsoid stones, snow with wind ripples, footprints and specular glints, an analytic sky with twilight, moon and stars that also colours the ground haze, one moving shadow map | day speed, snowfall |
 
 ## Copy
 
@@ -209,7 +210,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
-npm run check:registry      # registry invariants: "63 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "64 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

@@ -3029,6 +3029,49 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./typewriter/scene").then((m) => m.default), threeBlit, [0.03, 0.06, 0.04]),
   },
+  {
+    id: "solstice",
+    touch: "drag",
+    name: "Solstice",
+    published: "2026-12-21",
+    category: "Landscape",
+    tagline: "A ring of standing stones in the snow on the shortest day. Drag to run the sun until it sets through the stone gate.",
+    summary:
+      "A ring of standing stones on a snowy moor on the shortest day of the year. The low sun throws long blue shadows across the snow. Drag sideways to run the day forward or back, and watch the sun set through the great stone gate.",
+    explanation: [
+      { title: "The day", body: "The sun follows its real path for 51 degrees north on 21 December: it rises in the south-east, climbs barely fifteen degrees and sets in the south-west after eight hours. The gate on the far side of the ring stands exactly on the line where it sets, so in the last minutes before sunset the sun stands in the gap and a blade of light runs between the stones' shadows across the snow." },
+      { title: "Your hand", body: "Drag sideways and you hold time. Dragging right runs the day forward and dragging left runs it back, with a full screen worth about ten hours. The shadows sweep across the snow like the hands of a sundial. Flick and the day coasts on before it settles back to its own pace. Left alone, the day runs by itself and the long night passes quickly under the moon and stars." },
+      { title: "The snow", body: "The snow is lit by the sun, by the blue sky in the shadows and by light thrown back off the snow onto the stones. It carries wind ripples, a line of footprints walking into the ring and single crystals that glint as you move. Dry grass pokes through in clumps, and light flakes drift past." },
+    ],
+    rationale: {
+      idea: "A ring of standing stones on a snowy moor on the shortest day, where you drag the sun along its low winter arc until it sets through the great gate.",
+      firstSeconds: "A low gold sun over the snow, long blue shadows of the stones stretching toward you and creeping round, glints in the snow, flakes drifting, the sun slowly sinking toward the stone gate.",
+      interaction: "You hold the day: dragging moves the sun and every shadow sweeps across the snow like a sundial, and the reward is finding the moment the sun sits in the gate and its light runs down the ring toward you.",
+      headline: "The snow in the lower left, a calm field of shadow and footprints in front of the ring.",
+      nearest: "Daybreak is a dawn valley you steer a balloon over and Raking Light lets the pointer be the sun on a zen garden; Solstice scrubs time itself, on a real sun path, in a winter palette of snow and blue shadow.",
+      risks: "Flat white snow, so it has blue sky shadows, wind ripples, footprints and glints; stones that read as plastic pills, so they are lumpy, tapering, pitted and lichened with snow on their tops; a washed-out milky look, so the sky keeps its blue above a narrow gold band; and cost, so the shadow map is the only moving pass.",
+    },
+    technical: {
+      insight: "The interaction is time, and a low winter sun makes time visible: every minute moves shadows tens of metres across the snow.",
+      pipeline: [
+        "start · a moor heightfield on a grid dense near the ring, 22 places of standing, fallen and broken stones shaped on the CPU as weathered superellipsoids, a gate with a lintel on the sunset line, clumped grass and copses on the far hills",
+        "cpu · the solar hour from the drag with momentum, then the sun's elevation and bearing from latitude and declination, its colour through the air it crosses, sky and snow bounce light and an exposure that opens as the light goes",
+        "three.js · one sun shadow map; snow with wind ripples, footprints and mirror-sharp glints in the standard material; stones with grain, lichen and lodged snow; an analytic sky with twilight, moon and stars that also colours the haze on the ground; flakes moved on the GPU",
+        "post · bloom on the sun and glints, ACES tone mapping, vignette, sRGB and dither",
+      ],
+      techniques: ["three.js", "solar position", "shadow maps", "procedural sky", "procedural geometry", "tone mapping"],
+      notes:
+        "Glints are single snow crystals: about one cell in a hundred gets a random tilt and near-mirror roughness, so the sun's own specular highlight sparkles in them, shadowed like everything else.",
+      source: "src/effects/solstice",
+    },
+    accent: "#e9a24a",
+    maxDpr: 1.25,
+    controls: [
+      ctl("pace", "Day speed", 0.2, 3, 0.01, 1),
+      ctl("snowfall", "Snowfall", 0, 1, 0.01, 0.35),
+    ],
+    create: threeEffect(() => import("./solstice/scene").then((m) => m.default), threeBlit, [0.6, 0.62, 0.68]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
