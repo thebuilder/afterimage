@@ -21,6 +21,7 @@ export const THREE_SCENES = {
   dyehouse: "src/effects/dyehouse/scene.ts",
   typewriter: "src/effects/typewriter/scene.ts",
   solstice: "src/effects/solstice/scene.ts",
+  falls: "src/effects/falls/scene.ts",
 }
 
 async function bundle(id) {

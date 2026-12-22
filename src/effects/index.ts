@@ -3072,6 +3072,49 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./solstice/scene").then((m) => m.default), threeBlit, [0.6, 0.62, 0.68]),
   },
+  {
+    id: "falls",
+    touch: "drag",
+    name: "Behind the Falls",
+    published: "2026-12-22",
+    category: "Waterfall",
+    tagline: "A cave behind a waterfall. Put your hand in the water and it parts onto a sunlit valley.",
+    summary:
+      "You stand in a mossy cave behind a waterfall, with a forested valley glowing through the falling water. Put your hand in the water and it parts below you. Press to push it wide open and let the sun in.",
+    explanation: [
+      { title: "The water", body: "Water in free fall speeds up as it drops, so the curtain leaves the lip as a sheet, stretches and tears into strands and drops. It bends the valley behind it, catches the sun that stands behind it, and boils up in foam and spray where it lands in the pool." },
+      { title: "Your hand", body: "Move over the water and it splits round your hand. The gap falls away at the speed of the water, so a quick sweep leaves a slanting wake and a still hand holds a clear window. Press and the opening grows, spray jumps off its edge, and sunlight comes through to the pool, the stones and the ferns." },
+      { title: "The place", body: "Outside are limestone towers under rainforest, fading into morning haze. Inside, the wet rock mirrors the mouth of the cave, light from the pool ripples over the roof, and ferns and creepers hang from the lip with the daylight shining through their leaves." },
+    ],
+    rationale: {
+      idea: "You are standing behind a waterfall, and your hand parts the water to show the valley outside.",
+      firstSeconds: "A dark, mossy cave frames a bright curtain of falling water with green mountains glimpsed through it, ferns stirring at the lip and light rippling over the roof.",
+      interaction: "Everyone wants to put a hand into falling water. Here the hand opens the view: the valley appears in the gap, the gap falls with the water, and the sun comes in after it.",
+      headline: "The dark stones and shaded pool in the lower left.",
+      nearest: "Misted wipes a foggy window and Dye House pulls hanging cloth. This is falling water in a real landscape, and what you open closes again by itself as more water comes down.",
+      risks: "A flat white sheet, so the water is two torn layers with the valley showing between strands; a gap that looks cut out, so its edge is ragged and the wake falls with gravity; and cost, so the valley is drawn once and only the water, light and leaves move.",
+    },
+    technical: {
+      insight: "Measured in fall time instead of metres, accelerating water moves at one steady rate, so its pattern stretches by itself and the wake of a hand is a plain shift of a small texture.",
+      pipeline: [
+        "start · a height map of limestone towers and a river, then one ray march of the forested valley into a mipmapped texture, drawn in strips; a cave arch, boulders, ferns and creepers built on the CPU",
+        "sim · a 384 x 320 field in fall time that holds how far the water is parted, its sideways push and its foam, moved down by free fall and split by the swept hand",
+        "three.js · two sheets of strands bending the valley, foam and spray at the foot, a pool that mirrors the mouth and the stones, wet rock and translucent leaves lit by what now stands in the opening",
+        "post · sunlight marched through the spray at quarter size, bloom, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "fluid wake", "ray marching", "refraction", "planar reflection", "volumetric light"],
+      notes:
+        "The rock, pool and leaves all read the same field as the water, so opening a gap brightens exactly the stones the sun would reach through it.",
+      source: "src/effects/falls",
+    },
+    accent: "#8fb84a",
+    maxDpr: 1.25,
+    controls: [
+      ctl("flow", "Flow", 0.5, 1.4, 0.01, 1),
+      ctl("reach", "Hand size", 0.6, 1.6, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./falls/scene").then((m) => m.default), threeBlit, [0.05, 0.075, 0.06]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
