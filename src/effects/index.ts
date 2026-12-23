@@ -3115,6 +3115,49 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./falls/scene").then((m) => m.default), threeBlit, [0.05, 0.075, 0.06]),
   },
+  {
+    id: "honey",
+    touch: "drag",
+    name: "Slow Pour",
+    published: "2026-12-23",
+    category: "Breakfast",
+    tagline: "Warm waffles, morning sun and a dipper of honey in your hand.",
+    summary:
+      "Two waffles in morning light, and you hold the honey. Move to drizzle a thin thread that coils where it lands. Press to pour, and it fills the pockets, spills over the ridges and runs down the side.",
+    explanation: [
+      { title: "The honey", body: "It is a real thick liquid. A thin smear hardly moves, a deep pool levels itself, and a full pocket climbs its ridge and runs into the next. Pour near the front edge and the drips there swell, creep down and spread the puddle on the plate." },
+      { title: "Your hand", body: "The dipper hangs where you point. The thread needs a moment to fall, so it trails behind a quick hand and winds itself up under a still one. Press and it pours thicker." },
+      { title: "The light", body: "Low sun comes past an olive branch on the sill. Honey takes the blue out of light first, then the green, so a film is pale gold and a full pocket is deep amber. You see the bottom of each pocket bent through it." },
+    ],
+    rationale: {
+      idea: "You hold a dipper of honey over warm waffles, and it pours like the real thing.",
+      firstSeconds: "Leaf shadows stir on a pink linen cloth, honey glows in the pockets of a waffle, and a thin gold thread drizzles on from above.",
+      interaction: "Everyone knows how honey should move, so you want to play with it: draw a line, fill a pocket, tip it over the edge. What you pour stays, and goes on flowing after you let go.",
+      headline: "The shaded linen in the lower left, plain cloth in front of the plate.",
+      nearest: "Ebru drops paint on water and Behind the Falls parts falling water. Here you add a thick liquid to a real place, and the shape of the place decides where it goes.",
+      risks: "Honey that looks like plastic, so its colour comes from its depth and it bends what lies under it; honey that runs like water, so its speed falls away steeply as it thins; and cost, so the table is worked out once and the honey runs on a 640 square grid.",
+    },
+    technical: {
+      insight: "Breakfast is a height field. With waffles, plate and honey in the same map, one small flow rule gives filling, spilling and dripping, and one ray march draws it all.",
+      pipeline: [
+        "start · the waffles, plate and cloth as a 2048 square height map with slope and openness to the sky, and the path of every drip down the crust",
+        "sim · honey depth on a 640 square grid, 240 steps a second: each cell passes honey downhill at a rate that grows with the cube of its depth, to near and farther neighbours in turn; then its slope and the sun that reaches it",
+        "three.js · a ray march of the height field with refraction, absorption by depth and reflections of the room; berries, cup and dipper as meshes; the thread rebuilt each frame from where your hand has been",
+        "post · depth of field, edge smoothing, bloom, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "thin film flow", "height field ray marching", "refraction", "absorption", "depth of field"],
+      notes:
+        "On a steep wall the film has to be measured across the wall and not straight down, or honey falls off the side like water.",
+      source: "src/effects/honey",
+    },
+    accent: "#e09a2b",
+    maxDpr: 1.25,
+    controls: [
+      ctl("warmth", "Warmth", 0.3, 3, 0.01, 1),
+      ctl("pour", "Pour", 0.4, 1.8, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./honey/scene").then((m) => m.default), threeBlit, [0.3, 0.15, 0.13]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
