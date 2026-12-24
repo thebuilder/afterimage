@@ -82,6 +82,13 @@ fn water(p: vec2f, t: f32) -> f32 {
   // the ridge down into the groove.
   let g = vec2f(hx, hy);
   let steep = clamp(length(g) * 1.6, 0.0, 1.0);
+  // Open floor: where no ridge stands anywhere near.
+  var around = 0.0;
+  for (var i = 0; i < 6; i++) {
+    let a = f32(i) * 1.0471976 + 0.2;
+    around = max(around, quick(uv + vec2f(cos(a), sin(a)) * t * 5.0));
+  }
+  let bare = (1.0 - smoothstep(0.10, 0.75, around)) * (1.0 - smoothstep(0.10, 0.45, hc));
   let px = uv / t;
   let grain = vec2f(simplex2d(px * 0.62), simplex2d(px * 0.62 + 31.0));
 
@@ -95,7 +102,7 @@ fn water(p: vec2f, t: f32) -> f32 {
   for (var i = 1; i <= 8; i++) {
     let s = f32(i) * 0.85;
     let h = quick(uv + key.xy / length(key.xy) * t * s);
-    shade = min(shade, 1.0 - smoothstep(0.0, 0.32, (h - hc) * deep - s * 0.085));
+    shade = min(shade, 1.0 - smoothstep(0.0, 0.42, (h - hc) * deep - s * 0.070));
   }
   // Grooves are closed in by their walls.
   var pit = 0.0;
@@ -103,7 +110,7 @@ fn water(p: vec2f, t: f32) -> f32 {
     let a = f32(i) * 0.7853981634 + 0.4;
     pit += max(quick(uv + vec2f(cos(a), sin(a)) * t * 4.2) - hc, 0.0);
   }
-  let open = 1.0 - clamp(pit / 8.0 * 1.45 * deep, 0.0, 0.85);
+  let open = 1.0 - clamp(pit / 8.0 * 1.90 * deep, 0.0, 0.93);
 
   let caust = water(p + lobe * 0.3, present.time);
   let dif = max(dot(n, key), 0.0);
@@ -115,13 +122,18 @@ fn water(p: vec2f, t: f32) -> f32 {
   let zone = simplex2d(p * 0.55 + vec2f(1.5, -2.0)) * 0.5 + 0.5 + (uv.x - 0.5) * 0.35;
   var top = mix(vec3f(0.62, 0.085, 0.115), vec3f(0.80, 0.27, 0.085), smoothstep(0.25, 0.60, zone));
   top = mix(top, vec3f(0.74, 0.44, 0.20), smoothstep(0.72, 1.0, zone));
-  var cup = mix(vec3f(0.030, 0.40, 0.24), vec3f(0.10, 0.62, 0.22), smoothstep(0.2, 0.6, zone));
-  cup = mix(cup, vec3f(0.05, 0.42, 0.50), smoothstep(0.66, 1.0, zone));
+  var cup = mix(vec3f(0.010, 0.25, 0.27), vec3f(0.020, 0.42, 0.32), smoothstep(0.2, 0.6, zone));
+  cup = mix(cup, vec3f(0.030, 0.30, 0.46), smoothstep(0.66, 1.0, zone));
   let crest = smoothstep(0.30, 0.86, hc);
   var skin = mix(cup, top, crest);
   // Ridge tops are thin and paler, with a dusting of polyps.
   skin = mix(skin, skin * 1.25 + vec3f(0.16, 0.10, 0.08), smoothstep(0.90, 1.0, hc) * 0.6);
   skin *= 0.86 + 0.22 * grain.x * steep + 0.14 * simplex2d(px * 0.09);
+  // The floor is pale sand over old skeleton: grains, pores and a few shells.
+  let grit = simplex2d(px * 1.35) * 0.5 + simplex2d(px * 0.42 + 7.0) * 0.5;
+  let pore = smoothstep(0.50, 0.78, simplex2d(px * 0.30 + 60.0)) * 0.55;
+  let sand = vec3f(0.34, 0.46, 0.42) * (0.86 + 0.26 * grit) * (1.0 - pore) + vec3f(0.30, 0.22, 0.14) * smoothstep(0.62, 0.80, simplex2d(px * 0.55 + 90.0)) * 0.6;
+  skin = mix(skin, sand, bare);
   // Touched flesh blanches as it draws in.
   skin = mix(skin, vec3f(0.80, 0.62, 0.50), near * 0.45 * crest);
 
@@ -130,11 +142,13 @@ fn water(p: vec2f, t: f32) -> f32 {
   var col = skin * (sun * dif * shade * 1.55 + blue * (0.55 + 0.45 * n.z) * open);
   col += skin * vec3f(1.0, 0.34, 0.22) * (wrap - dif) * 0.65 * open * crest;
   // Grooves fluoresce: they give light back that never fell on them as green.
-  col += cup * (1.0 - crest) * (0.42 + 0.30 * caust) * (0.35 + 0.65 * open);
+  col += cup * (1.0 - crest) * (1.0 - bare) * (0.34 + 0.30 * caust) * (0.15 + 0.85 * open);
+  // Pools hold clear water, blue-green with depth.
+  col = mix(col, col * vec3f(0.42, 0.98, 1.02) + vec3f(0.0, 0.030, 0.036), bare * 0.75);
 
   // Wet skin: one tight highlight, broken up by the pebbling.
   let hv = normalize(key + view);
-  let spec = pow(max(dot(n, hv), 0.0), 90.0) * 1.5 + pow(max(dot(n, hv), 0.0), 18.0) * 0.13;
+  let spec = pow(max(dot(n, hv), 0.0), 60.0) * 0.75 + pow(max(dot(n, hv), 0.0), 14.0) * 0.16;
   col += vec3f(1.0, 0.97, 0.90) * spec * shade * (0.35 + 0.8 * caust);
   let fres = pow(1.0 - max(dot(n, view), 0.0), 4.0);
   col += vec3f(0.16, 0.42, 0.52) * fres * 0.35 * open;
@@ -142,6 +156,8 @@ fn water(p: vec2f, t: f32) -> f32 {
   // The head falls away into blue water at the hollows and the frame's edge.
   let depth = smoothstep(0.05, -0.70, sw) * 0.42 + smoothstep(0.75, 1.75, length(p * vec2f(1.0 / max(present.aspect, 0.8), 0.85))) * 0.45;
   col = mix(col, vec3f(0.006, 0.045, 0.070), clamp(depth, 0.0, 0.88));
+  // Calmer and deeper toward the lower left, where the name sits.
+  col *= 1.0 - 0.45 * smoothstep(0.95, 0.20, length((uv - vec2f(0.0, 1.0)) / vec2f(0.62, 0.62)));
   col = filmic(col * 1.55);
   return vec4f(col + dither(uv, 1.0 / present.texel) , 1.0);
 }

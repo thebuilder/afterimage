@@ -102,12 +102,12 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
 
   // The falcon is judged as the eye sees it, so where it crosses the flock on
   // screen is where the flock opens.
-  let flee = (p - sim.falcon.xyz) * vec3f(1.0, 1.0, 0.45);
+  let flee = (p - sim.falcon.xyz) * vec3f(1.35, 0.72, 0.45);
   let fd = length(flee);
-  let reach = 0.44;
+  let reach = 0.56;
   if (fd < reach) {
     let k = 1.0 - fd / reach;
-    accel += flee / max(fd, 1e-3) * k * k * 21.0 * sim.falcon.w;
+    accel += flee / max(fd, 1e-3) * k * k * 34.0 * sim.falcon.w;
     if (k * sim.falcon.w > 0.22) { cry = 1.0; }
   }
 
@@ -119,8 +119,8 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3u) {
 
   // Stay over the marsh and inside the frame.
   let w = sim.roost.w;
-  accel.x += (max(-w - p.x, 0.0) - max(p.x - w, 0.0)) * 14.0;
-  accel.y += (max(-0.34 - p.y, 0.0) - max(p.y - 0.54, 0.0)) * 14.0;
+  accel.x += (max(-w - p.x, 0.0) - max(p.x - w, 0.0)) * 26.0;
+  accel.y += (max(-0.34 - p.y, 0.0) - max(p.y - 0.52, 0.0)) * 26.0;
 
   var vel = v + accel * sim.dt;
   let cruise = 0.50 * sim.speed * (1.0 + 0.45 * fright);

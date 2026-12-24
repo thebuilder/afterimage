@@ -35,6 +35,17 @@ fn laplacian(uv: vec2f) -> vec2f {
   return sum;
 }
 
+/// Standing pools, at fixed places right of the middle. Shared with present.wgsl
+/// by value: the same three circles, bent out of round.
+fn hollow(g: vec2f) -> f32 {
+  let w = g + 0.018 * vec2f(sin(g.y * 31.0), sin(g.x * 27.0 + 1.0));
+  let narrow = select(0.0, 1.0, sim.aspect < 0.8);
+  let a = length((w - mix(vec2f(0.34, -0.13), vec2f(0.07, -0.20), narrow)) * vec2f(0.82, 1.15)) - 0.088;
+  let b = length((w - mix(vec2f(0.52, 0.22), vec2f(-0.13, 0.12), narrow)) * vec2f(1.2, 0.9)) - 0.050;
+  let c = length(w - mix(vec2f(0.04, 0.33), vec2f(0.15, 0.36), narrow)) - 0.036;
+  return smoothstep(0.010, -0.010, min(a, min(b, c)));
+}
+
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let s = textureSampleLevel(state, samp, uv, 0.0).rg;
   let lap = laplacian(uv);
@@ -53,7 +64,10 @@ fn laplacian(uv: vec2f) -> vec2f {
   let d = length(q - along * k);
   let bite = sim.graze * smoothstep(sim.reach, sim.reach * 0.35, d);
 
-  let feed = sim.feed + drift * 0.0032;
+  // A few hollows in the head never close: the flesh stops at their lip.
+  let well = hollow(g);
+
+  let feed = sim.feed + drift * 0.0046;
   let kill = sim.kill + drift * 0.0008;
 
   let a = s.r;
@@ -61,7 +75,7 @@ fn laplacian(uv: vec2f) -> vec2f {
   let reaction = a * b * b;
 
   let na = a + (0.21 * lap.r - reaction + feed * (1.0 - a));
-  let nb = b + (0.105 * lap.g + reaction - (feed + kill) * b) - bite * 0.045 * b;
+  let nb = b + (0.105 * lap.g + reaction - (feed + kill) * b) - (bite * 0.045 + well * 0.05) * b;
 
   return vec4f(clamp(na, 0.0, 1.0), clamp(nb, 0.0, 1.0), 0.0, 1.0);
 }

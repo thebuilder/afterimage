@@ -66,63 +66,103 @@ fn sky(x: f32, h: f32) -> vec3f {
   return c;
 }
 
-/// Height of a far line of trees at x: hedgerow, copses and bare crowns.
-fn trees(x: f32, seed: f32, size: f32) -> f32 {
-  let copse = smoothstep(0.42, 0.72, vnoise(vec2f(x * 1.1 + seed, seed)));
-  // Overlapping round crowns, roughened with twigs.
-  var crown = 0.0;
-  for (var k = 0; k < 2; k++) {
-    let f = select(17.0, 29.0, k == 1);
+/// A far wood in winter at (x, h): round crowns of different heights and a few
+/// tall poplars, thinning to bare twigs at the top, with gaps between copses.
+/// Returns how much of the sky it hides.
+fn wood(x: f32, h: f32, seed: f32, size: f32, freq: f32, thin: f32) -> f32 {
+  if (h > size * 1.35 || size < 0.045) { return 0.0; }
+  let lie = vnoise(vec2f(x * 0.55 + seed, seed));
+  let copse = smoothstep(0.30, 0.62, vnoise(vec2f(x * 1.3 + seed * 3.0, seed)));
+  var top = size * 0.10 * (0.6 + 0.8 * vnoise(vec2f(x * freq * 1.7, seed)));
+  for (var k = 0; k < 3; k++) {
+    let f = freq * (0.55 + 0.45 * f32(k));
     let u = x * f + f32(k) * 3.3 + seed;
     for (var j = -1; j <= 1; j++) {
       let id = floor(u) + f32(j);
       let r = hash21(vec2f(id, seed + f32(k)));
-      let d = (u - id - 0.2 - 0.6 * r) / (0.55 + 0.5 * r);
-      crown = max(crown, (0.45 + 0.55 * r) * sqrt(max(1.0 - d * d, 0.0)));
+      let r2 = hash21(vec2f(id, seed + 20.0 + f32(k)));
+      let poplar = step(0.90, r2);
+      let half = mix(0.42 + 0.48 * r2, 0.17, poplar);
+      let d = (u - id - 0.2 - 0.6 * r) / half;
+      let tall = mix(0.34 + 0.50 * r * r, 1.15, poplar) * (0.55 + 0.65 * lie);
+      top = max(top, size * tall * pow(max(1.0 - d * d, 0.0), mix(0.42, 0.70, poplar)) * copse);
     }
   }
-  crown *= 0.84 + 0.20 * vnoise(vec2f(x * 130.0, seed)) + 0.12 * vnoise(vec2f(x * 420.0, seed));
-  return size * (0.08 + 0.92 * copse * crown + 0.05 * vnoise(vec2f(x * 60.0, seed)));
+  // Twigs: the edge breaks up before it ends.
+  let twig = fbm(vec2f(x * freq * 7.0, h * freq * 9.0) + seed, 4) - 0.47;
+  let soft = size * 0.055 + present.texel.y * 0.8;
+  return smoothstep(-soft, soft * 1.6, top - h + twig * size * 0.62) * thin;
 }
 
 fn land(base: vec3f, x: f32, h: f32) -> vec3f {
   var c = base;
-  let px = present.texel.y / SHORE;
-  let mist = vec3f(0.93, 0.62, 0.50);
-  c = mix(c, mix(mist, vec3f(0.50, 0.40, 0.46), 0.45), smoothstep(px, -px, h - trees(x * 0.8, 3.0, 0.040) - 0.012));
-  c = mix(c, mist, 0.35 * exp(-abs(h - 0.016) * 110.0));
-  c = mix(c, vec3f(0.235, 0.175, 0.215), smoothstep(px, -px, h - trees(x * 0.55 + 4.0, 11.0, 0.075) - 0.004));
-  c = mix(c, mist, 0.42 * exp(-max(h, 0.0) * 75.0));
+  let sun = 0.55 * present.aspect * 0.5;
+  let near = exp(-pow((x - sun) * 0.62, 2.0));
+  let mist = mix(vec3f(0.80, 0.56, 0.55), vec3f(1.02, 0.66, 0.44), near);
+  c = mix(c, mix(mist, vec3f(0.60, 0.48, 0.56), 0.55), wood(x * 0.9, h - 0.012, 3.0, 0.050, 15.0, 0.62));
+  c = mix(c, mist, 0.40 * exp(-abs(h - 0.012) * 55.0));
+  c = mix(c, mix(mist, vec3f(0.36, 0.27, 0.34), 0.72), wood(x * 0.75 + 7.0, h - 0.005, 17.0, 0.072, 10.0, 0.85));
+  let stand = smoothstep(0.40, 0.66, vnoise(vec2f(x * 0.42 + 2.0, 8.0)) + 0.26 * smoothstep(0.5, 1.3, abs(x)));
+  // Ground fog lies in the low places and hides the feet of the trees.
+  let bank = 0.45 + 0.85 * vnoise(vec2f(x * 1.1 + present.time * 0.01, 5.0));
+  c = mix(c, mist, clamp(0.72 * bank * exp(-max(h, 0.0) * 46.0), 0.0, 0.85));
+  c = mix(c, vec3f(0.185, 0.135, 0.175), wood(x * 0.62 + 4.0, h + 0.012, 11.0, 0.115 * stand + 0.004, 6.5, 0.96));
+  c = mix(c, mist, clamp(0.50 * bank * exp(-max(h, 0.0) * 95.0), 0.0, 0.7));
   return c;
 }
 
-/// Foreground reeds: hashed columns of leaning stems, some with a plume.
-fn reeds(p: vec2f, density: f32, tall: f32, seed: f32) -> f32 {
+struct Reed { cover: f32, lit: f32 }
+
+/// Reeds in clumps: thin leaning stems, long blades, and feathery plumes that
+/// hang to one side. `blur` softens everything, for the ones close to the lens.
+fn reeds(p: vec2f, density: f32, tall: f32, seed: f32, thick: f32, blur: f32) -> Reed {
   let cell = floor(p.x * density);
-  let px = present.texel.y * 2.0;
+  let px = present.texel.y * 2.0 + blur;
   var hit = 0.0;
-  for (var k = -3; k <= 3; k++) {
+  var lit = 0.0;
+  for (var k = -4; k <= 4; k++) {
     let id = cell + f32(k);
     let r = hash21(vec2f(id, seed));
     let r2 = hash21(vec2f(id, seed + 3.0));
     let r3 = hash21(vec2f(id, seed + 7.0));
-    let clump = smoothstep(0.25, 0.75, vnoise(vec2f(id / density * 1.3, seed)));
-    let top = tall * (0.25 + 0.75 * r) * (0.25 + 0.75 * clump);
-    let t = p.y / max(top, 0.001);
-    if (t > 1.0 || t < 0.0) { continue; }
-    let sway = sin(present.time * (0.7 + 0.4 * r3) + id * 0.35) * 0.012;
+    let clump = smoothstep(0.46, 0.72, vnoise(vec2f(id / density * 2.1, seed)));
+    let top = tall * (0.30 + 0.70 * r) * clump;
+    if (top < 0.02) { continue; }
+    let t = p.y / top;
+    if (t > 1.02 || t < 0.0) { continue; }
+    let sway = sin(present.time * (0.7 + 0.4 * r3) + id * 0.35) * 0.014;
     let foot = (id + 0.5 + (r2 - 0.5) * 0.9) / density;
-    let x = foot + (r3 - 0.42) * 0.20 * top * t + ((r2 - 0.3) * 0.10 * top + sway) * t * t * t;
-    var w = 0.0021 * (1.0 - 0.6 * t);
-    // The seed head: a loose feather on the lee side.
-    let len = 0.055 / max(top, 0.06);
-    let up = clamp((t - 1.0 + len) / len, 0.0, 1.0);
-    let head = step(0.42, r2) * smoothstep(0.0, 0.30, up) * smoothstep(1.0, 0.35, up);
-    let fray = 0.45 + 0.9 * vnoise(vec2f(p.y * 330.0 + select(0.0, 9.0, p.x > x), id));
-    w += head * 0.0068 * fray;
-    hit = max(hit, smoothstep(px * 0.6, -px * 0.6, abs(p.x - x - head * 0.003) - w));
+    let bow = ((r2 - 0.25) * 0.16 * top + sway) * t * t * t;
+    let x = foot + (r3 - 0.42) * 0.16 * top * t + bow;
+    let dx = p.x - x;
+    let stem = thick * (0.0019 * (1.0 - 0.65 * t));
+    var a = smoothstep(px * 0.6, -px * 0.6, abs(dx) - stem) * min(1.0, stem * 2.2 / px + 0.35);
+    // Two blades leave each stem and arch away from it.
+    for (var b = 0; b < 2; b++) {
+      let side = select(-1.0, 1.0, (r > 0.5) == (b == 0));
+      let from1 = top * (0.18 + 0.30 * r3 + 0.22 * f32(b));
+      let long = top * (0.34 + 0.22 * r2);
+      let u = (p.y - from1) / long;
+      if (u > 0.0 && u < 1.0) {
+        let bx = side * long * (0.10 * u + 0.42 * u * u);
+        let w = thick * 0.0036 * (1.0 - u) * smoothstep(0.0, 0.12, u);
+        a = max(a, smoothstep(px * 0.6, -px * 0.6, abs(dx - bx + bow) - w) * min(1.0, w * 2.2 / px + 0.25));
+      }
+    }
+    // The plume: soft strands lifting off the stem on the lee side.
+    let len = thick * (0.075 + 0.050 * r);
+    let up = (p.y - (top - len)) / len;
+    if (r2 > 0.30 && up > 0.0 && up < 1.0) {
+      let wide = thick * 0.0125 * pow(up, 0.45) * pow(1.0 - up, 0.75) * 1.7;
+      let lee = (dx - wide * 0.35) / max(wide, 1e-4);
+      let strand = vnoise(vec2f((p.y - abs(dx) * 1.9) * 210.0 / thick, id * 3.7 + select(0.0, 5.0, dx > 0.0)));
+      let feather = smoothstep(1.0, 0.25, abs(lee) + (strand - 0.5) * 0.9) * (0.62 + 0.38 * strand);
+      a = max(a, feather);
+      lit = max(lit, feather * smoothstep(-0.4, 0.9, lee) * (0.45 + 0.55 * strand));
+    }
+    hit = max(hit, a);
   }
-  return hit;
+  return Reed(hit, lit);
 }
 
 fn cross2(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
@@ -134,15 +174,16 @@ fn tri(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {
   return -min(d1, min(d2, d3));
 }
 /// Peregrine silhouette, nose along +x: anchor wings that fold back in a stoop.
-fn peregrine(q: vec2f, fold: f32) -> f32 {
+fn peregrine(q: vec2f, tuck: f32) -> f32 {
   let p = vec2f(q.x, abs(q.y));
+  let fold = 0.62 * tuck;
   let body = length(vec2f(p.x * 0.24, p.y)) - 0.105 * smoothstep(-1.0, -0.1, -abs(p.x) * 0.95);
   let wrist = mix(vec2f(0.34, 0.52), vec2f(0.12, 0.30), fold);
   let tip = mix(vec2f(-0.36, 1.18), vec2f(-0.86, 0.34), fold);
   let arm = min(tri(p, vec2f(0.24, 0.0), wrist, vec2f(-0.20, 0.0)), tri(p, wrist, vec2f(-0.20, 0.0), mix(vec2f(-0.10, 0.50), vec2f(-0.35, 0.20), fold)));
   let hand = tri(p, wrist, tip, mix(vec2f(-0.13, 0.46), vec2f(-0.34, 0.18), fold));
   let tail = tri(p, vec2f(-0.25, 0.0), vec2f(-0.82, 0.12), vec2f(-0.82, -0.12));
-  return min(min(body, tail), min(arm, hand));
+  return min(min(body, tail), min(arm, hand)) - 0.022;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -159,24 +200,39 @@ fn peregrine(q: vec2f, fold: f32) -> f32 {
   let hh = select(h, max(mirrored, 0.0), wet);
   let xx = select(x, x + wave * 0.018 * deep, wet);
 
-  var col = land(sky(xx, hh), xx, hh);
+  let above = sky(xx, hh);
+  var col = above;
+  if (wet) {
+    // Every ripple mirrors a slightly different height, so the woods run down
+    // into the water as soft streaks.
+    col = vec3f(0.0);
+    let run = 0.010 + 0.030 * deep;
+    let grain = hash21(uv / present.texel);
+    for (var i = 0; i < 4; i++) {
+      col += land(above, xx, hh + ((f32(i) + grain) / 4.0 - 0.35) * run) * 0.25;
+    }
+  } else {
+    col = land(above, xx, hh);
+  }
 
   // The flock, sharp in the air, smeared a little in the water.
   let at = vec2f((xx / present.aspect) * 0.5 + 0.5, SHORE - hh * SHORE);
   var birds = textureSampleLevel(src, samp, at, 0.0).r;
   if (wet) {
     birds = 0.0;
-    for (var i = 0; i < 6; i++) {
-      birds += textureSampleLevel(src, samp, at + vec2f(0.0, (f32(i) - 2.5) * 0.0035 * (0.4 + deep)), 0.0).r / 6.0;
+    let grain = hash21(uv / present.texel + 3.0);
+    for (var i = 0; i < 10; i++) {
+      let k = f32(i) + grain;
+      birds += textureSampleLevel(src, samp, at + vec2f((fract(k * 0.618) - 0.5) * 0.010, (k - 5.0) * 0.0062 * (0.5 + deep)), 0.0).r / 10.0;
     }
-    birds *= 0.75;
+    birds *= 0.55;
   }
   let feather = mix(vec3f(0.085, 0.070, 0.095), vec3f(0.20, 0.13, 0.14), smoothstep(0.35, 0.0, hh));
   col = mix(col, feather, clamp(birds, 0.0, 1.0) * 0.92);
 
   if (!wet && present.shown > 0.01) {
     let rel = vec2f(x, (0.5 - uv.y) * 2.0) - present.falcon;
-    let span = 0.050;
+    let span = 0.078;
     if (dot(rel, rel) < span * span * 2.5) {
       let q = vec2f(dot(rel, present.heading), cross2(present.heading, rel)) / span;
       let px = present.texel.y * 2.0 / span;
@@ -193,10 +249,14 @@ fn peregrine(q: vec2f, fold: f32) -> f32 {
   // Reed beds stand in front, in two depths, thickest at the sides.
   let floorY = (1.0 - uv.y) * 2.0;
   let side = smoothstep(0.15, 1.0, abs(x + 0.15) / max(present.aspect, 0.6));
-  let back = reeds(vec2f(x, floorY), 42.0, 0.17 + 0.20 * side, 21.0);
-  col = mix(col, vec3f(0.20, 0.135, 0.145), back * 0.88);
-  let front = reeds(vec2f(x, floorY), 26.0, 0.12 + 0.42 * side, 4.0);
-  col = mix(col, vec3f(0.060, 0.042, 0.055), front);
+  let ember = vec3f(0.98, 0.58, 0.30);
+  let back = reeds(vec2f(x, floorY), 62.0, 0.10 + 0.17 * side, 21.0, 0.62, 0.0);
+  col = mix(col, vec3f(0.26, 0.165, 0.165) + ember * back.lit * 0.30, back.cover * 0.86);
+  let front = reeds(vec2f(x, floorY), 34.0, 0.10 + 0.40 * side, 4.0, 1.15, 0.0);
+  col = mix(col, vec3f(0.070, 0.046, 0.058) + ember * front.lit * 0.24, front.cover * 0.97);
+  // A few right in front of the lens, far out of focus.
+  let lens = reeds(vec2f(x * 0.92 + 3.0, floorY + 0.10), 7.0, 0.16 + 0.80 * smoothstep(0.45, 1.05, abs(x) / present.aspect), 33.0, 3.6, 0.022);
+  col = mix(col, vec3f(0.060, 0.038, 0.050) + ember * lens.lit * 0.10, lens.cover * 0.80 * smoothstep(0.30, 0.85, abs(x) / present.aspect));
 
   let r = length((uv - vec2f(0.52, 0.55)) * vec2f(1.0, 0.9));
   col *= 1.0 - 0.24 * smoothstep(0.45, 0.95, r);

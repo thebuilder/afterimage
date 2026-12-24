@@ -13,8 +13,18 @@ struct View {
   /// Birds drawn for each simulated one, and half a wingspan.
   company: f32,
   size: f32,
-  _a: f32,
-  _b: f32,
+  /// Middle of the flock, which the sweep below bends it round.
+  roost: vec2f,
+}
+
+/// The crowd as the eye finds it: drawn out sideways, pinched and swollen along
+/// its length, and bent like a sheet in slow wind. pipeline.ts holds the same
+/// sum backwards, so the falcon opens the flock where it is seen.
+fn sweep(p: vec3f) -> vec3f {
+  let x = p.x - view.roost.x;
+  let girth = 0.60 + 0.30 * sin(x * 2.2 + view.time * 0.23);
+  let bend = 0.17 * sin(x * 1.7 - view.time * 0.19 + 0.6) + 0.06 * sin(x * 3.9 + view.time * 0.31);
+  return vec3f(view.roost.x + x * 1.42, view.roost.y + (p.y - view.roost.y) * girth + bend, p.z);
 }
 
 @group(0) @binding(0) var<storage, read> birds: array<Bird>;
@@ -54,7 +64,7 @@ fn vs_main(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ou
   let dir = lead.vel.xyz / sp;
   var away = vec3f(cos(a) * ring, h, sin(a) * ring) * (0.035 + 0.135 * sqrt(r3)) * select(1.0, 0.0, k == 0u);
   away += dir * dot(away, dir) * 0.7;
-  let p = lead.pos.xyz + away;
+  let p = sweep(lead.pos.xyz + away);
 
   let ahead = normalize(dir + (vec3f(r1, r2, r3) - 0.5) * 0.35);
   let side0 = normalize(cross(ahead, vec3f(0.0, 1.0, 0.0)) + 1e-5);
@@ -85,7 +95,7 @@ fn vs_main(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ou
   var out: Out;
   out.position = vec4f(at.x / view.aspect, at.y, 0.0, 1.0);
   // Far birds sink into the haze.
-  out.shade = vec2f(clamp(0.80 + p.z * 0.35, 0.42, 1.0), 1.0);
+  out.shade = vec2f(clamp(0.76 + p.z * 0.55, 0.30, 1.0), 1.0);
   return out;
 }
 

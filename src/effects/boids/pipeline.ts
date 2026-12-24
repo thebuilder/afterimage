@@ -101,19 +101,26 @@ export function createBoids(
     threat = shown * (held ? 1.9 : led ? 0.55 + Math.min(0.75, pace * 0.35) : 0.8)
 
     // The roost the flock keeps returning to wanders over the marsh.
-    const room = (aspect * 0.9) / zoom
+    const room = (aspect * 0.54) / zoom
     const roost = [
-      room * (0.16 + 0.42 * Math.sin(t * 0.13 + 0.6)),
-      0.08 + 0.13 * Math.sin(t * 0.19 + 1.0),
+      room * (0.02 + 0.32 * Math.sin(t * 0.13 + 0.6)) * Math.min(1, aspect),
+      0.05 + 0.10 * Math.sin(t * 0.19 + 1.0),
       0.3 * Math.sin(t * 0.11),
       room,
     ]
+
+    // The falcon on screen, taken back through sweep() in draw.wgsl.
+    const fx = (hawk[0] / zoom - roost[0]) / 1.42
+    const girth = 0.6 + 0.3 * Math.sin(fx * 2.2 + t * 0.23)
+    const bend =
+      0.17 * Math.sin(fx * 1.7 - t * 0.19 + 0.6) + 0.06 * Math.sin(fx * 3.9 + t * 0.31)
+    const near = [roost[0] + fx, roost[1] + (hawk[1] / zoom - roost[1] - bend) / girth]
 
     flock.set({
       src: birds.read,
       dst: birds.write,
       sim: {
-        falcon: [hawk[0] / zoom, hawk[1] / zoom, roost[2], threat],
+        falcon: [near[0], near[1], roost[2], threat],
         roost,
         dt,
         time: t,
@@ -131,7 +138,7 @@ export function createBoids(
 
     darts.set({
       birds: birds.read,
-      view: { aspect, far: FAR, zoom, time: t, company: COMPANY, size: 0.0096, _a: 0, _b: 0 },
+      view: { aspect, far: FAR, zoom, time: t, company: COMPANY, size: 0.0084, roost: [roost[0], roost[1]] },
     })
     frame.pass({ target: flockBuffer, clear: [0, 0, 0, 0] }, darts)
 

@@ -53,7 +53,7 @@ fn vs_main(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Ou
   let along = f32(k) / f32(view.points - 1u);
 
   // Thread ends taper and sink under their neighbours.
-  let end = smoothstep(0.0, 0.10, along) * smoothstep(1.0, 0.86, along);
+  let end = smoothstep(0.0, 0.18, along) * smoothstep(1.0, 0.72, along);
   let thick = view.width * mix(0.45, 1.35, r1 * r1) * sqrt(end);
   let normal = vec2f(-node.w, node.z);
   let p = node.xy + normal * side * thick;
