@@ -69,7 +69,7 @@ fn waves(xz: vec2f, t: f32, swell: f32, octaves: i32, lod: f32) -> vec4f {
     speed *= 1.075;
   }
   let k = 1.75 * swell / norm;
-  return vec4f(h * k, g * k * 1.35, lost * k * k * 1.8);
+  return vec4f(h * k, g * k, lost * k * k * 1.8);
 }
 
 struct Sun { dir: vec3f, low: f32 }
@@ -83,7 +83,7 @@ fn air(rd: vec3f, s: Sun) -> vec3f {
     mix(vec3f(0.95, 0.78, 0.58), vec3f(1.10, 0.36, 0.12), s.low), pow(toward, 6.0));
   var c = mix(rim, zenith, 1.0 - exp(-up * 4.6));
   let sd = max(dot(rd, s.dir), 0.0);
-  c += vec3f(1.0, 0.50, 0.18) * (pow(sd, 14.0) * 0.30 + pow(sd, 160.0) * 0.55 + pow(sd, 1100.0) * 1.5);
+  c += vec3f(1.0, 0.50, 0.18) * (pow(sd, 14.0) * 0.30 + pow(sd, 90.0) * 0.45 + pow(sd, 500.0) * 1.0 + pow(sd, 1600.0) * 1.8);
   return c;
 }
 
@@ -170,7 +170,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     for (var i = 0; i < 2; i++) {
       let pos = ro + rd * d;
       let v = waves(pos.xz, t, swell, 14, d * px);
-      d = max(d + clamp((pos.y - v.x) / max(dot(v.yz, rd.xz) / 1.35 - rd.y, 0.12), -0.8, 0.8), 0.3);
+      d = max(d + clamp((pos.y - v.x) / max(dot(v.yz, rd.xz) - rd.y, 0.12), -0.8, 0.8), 0.3);
     }
     d = mix(d, mean, smoothstep(9.0, 26.0, mean));
     let pos = ro + rd * d;
@@ -184,35 +184,39 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let gust = smoothstep(0.25, 0.62, vnoise(pos.xz * 0.45 + vec2f(5.0 - t * 0.25, 5.0)));
     let rp = pos.xz * 5.5 + vec2f(t * 0.9, t * 0.6);
     let sp = TURN * pos.xz * 17.0 - vec2f(t * 1.7, t * 1.1);
+    let sq = TURN * sp * 2.6 + vec2f(t * 1.3, -t * 0.7);
     let paw = (vec2f(fbm(rp) - fbm(rp + vec2f(0.22, 0.0)), fbm(rp + 9.0) - fbm(rp + vec2f(9.0, 9.22))) * 2.6 +
-      vec2f(vnoise(sp) - vnoise(sp + vec2f(0.4, 0.0)), vnoise(sp + 4.0) - vnoise(sp + vec2f(4.0, 4.4))) * 0.55) *
+      vec2f(vnoise(sp) - vnoise(sp + vec2f(0.4, 0.0)), vnoise(sp + 4.0) - vnoise(sp + vec2f(4.0, 4.4))) * 0.60 +
+      vec2f(vnoise(sq) - vnoise(sq + vec2f(0.4, 0.0)), vnoise(sq + 4.0) - vnoise(sq + vec2f(4.0, 4.4))) * 0.45 * exp(-d * 0.25)) *
       near * params.wind * (0.30 + 0.70 * gust);
     // Far water shows only the faces turned to you, so its slopes flatten out.
     let calm = 1.0 / (1.0 + d * 0.012);
     var n = normalize(vec3f(-w.y * calm + paw.x, 1.0, -w.z * calm + paw.y));
     // A face turned just past edge-on is really the crest in front of it.
     let facing = dot(n, -rd);
-    let seen = 0.5 * (facing + sqrt(facing * facing + 0.018));
+    let seen = 0.5 * (facing + sqrt(facing * facing + 0.050));
     n = normalize(n - rd * (seen - facing));
 
     // Rough water leans its visible faces toward the eye, so the far sea takes
     // its colour from higher in the sky and meets the horizon a shade darker.
     let spread = sqrt(rough);
     var r = reflect(rd, n);
-    r.y = abs(r.y) + spread * 0.9;
+    r.y = sqrt(r.y * r.y + 0.006 * near) + spread * 0.9;
     r = normalize(r);
-    let fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 5.0) / (1.0 + spread * 5.0);
+    let fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 4.2) / (1.0 + spread * 5.0);
 
     // The cloud bank darkens the sky the water sees, softly.
     let rq = r.xz / (r.y + 0.12) * 0.62 + vec2f(t * 0.010, t * 0.004) + 3.7;
     let shade = smoothstep(0.36, 0.72, vnoise(rq) * 0.65 + vnoise(rq * 2.1 + 11.3) * 0.35);
-    var mirror = air(r, s) * mix(0.96, 0.50, shade * smoothstep(0.02, 0.22, r.y));
+    // Ripples too small to draw blur the sky they mirror up and down.
+    let up = normalize(vec3f(r.x, r.y * 1.7 + 0.05, r.z));
+    let mirror = (air(r, s) * 0.55 + air(up, s) * 0.45) * mix(0.96, 0.55, shade * smoothstep(0.02, 0.22, r.y));
 
     // Light coming through the thin tops of the waves on the sun's side.
     let crest = clamp((pos.y - level * 0.75) / max(swell, 0.05) * 1.7, 0.0, 1.0);
     let through = pow(max(dot(rd, vec3f(s.dir.x, -0.05, s.dir.z)), 0.0), 3.0);
     let thin = crest * smoothstep(0.05, 0.55, length(w.yz));
-    let body = vec3f(0.004, 0.024, 0.044) + vec3f(0.008, 0.100, 0.105) * crest * (0.35 + 0.9 * through) +
+    let body = vec3f(0.010, 0.046, 0.082) + vec3f(0.008, 0.100, 0.105) * crest * (0.35 + 0.9 * through) +
       vec3f(0.030, 0.200, 0.150) * thin * (0.25 + through) + vec3f(0.10, 0.10, 0.02) * crest * crest * through;
     col = mix(body, mirror, fres);
 
@@ -231,14 +235,14 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let holes = abs(vnoise(lp * 2.3) - 0.5) + abs(vnoise(TURN * lp * 5.1 + 3.0) - 0.5) * 0.6;
     let lace = fbm(lp) + (0.24 - holes) * 0.9 * near;
     let steep = length(w.yz);
-    let whip = smoothstep(0.40, 0.95, steep * 0.62 + crest * 0.42 + 0.10 * params.hand.y);
-    let foam = whip * smoothstep(0.44, 0.62, lace) * exp(-d * 0.03);
+    let whip = smoothstep(0.40, 0.95, steep * 0.62 + crest * 0.42 + 0.04 * params.hand.y);
+    let foam = whip * smoothstep(0.44, 0.62, lace) * exp(-d * 0.03) * smoothstep(0.4, 2.2, d);
     let bubbles = 0.75 + 0.5 * vnoise(pos.xz * 60.0) * near;
     col = mix(col, vec3f(0.66, 0.50, 0.46) * (0.40 + 0.85 * through) * bubbles, foam * 0.75);
 
     // Distance pulls the far water up into the haze, all the way at the edge.
     let haze = 1.0 - exp(-max(d - 8.0, 0.0) * 0.0062);
-    col = mix(col, air(normalize(vec3f(rd.x, 0.010, rd.z)), s) * 0.86, haze);
+    col = mix(col, air(normalize(vec3f(rd.x, 0.010, rd.z)), s) * 0.97, haze);
     col = mix(col, above, smoothstep(-line, 0.0, rd.y));
   }
   // Mist lies along the horizon and glows under the sun.

@@ -107,9 +107,11 @@ fn alps(p: vec2f, octaves: i32) -> f32 {
   var f = q * 0.36 + vec2f(3.7, 1.9);
   f += (vec2f(vnoise(f * 1.3), vnoise(f * 1.3 + 17.0)) - 0.5) * 0.55;
   for (var i = 0; i < octaves; i++) {
+    // Big forms fold into ridges; the small stuff is only rubble, or it would
+    // draw worms across the snowfields.
     let n = vnoise(f);
     var r = 1.0 - abs(n * 2.0 - 1.0);
-    r = r * r;
+    r = mix(r * r, n * n, smoothstep(2.5, 4.5, f32(i)));
     h += a * r * w;
     w = clamp(r * 1.35, 0.0, 1.0);
     a *= 0.50;
@@ -124,7 +126,7 @@ struct Land { col: vec3f, cover: f32 }
 fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
   if (rd.y > 0.34 * rd.z || rd.y < -0.001) { return Land(vec3f(0.0), 0.0); }
   let dir = rd / rd.z;
-  let steps = select(90, 40, wet);
+  let steps = select(90, 60, wet);
   var z = 6.2;
   var last = z;
   var hit = false;
@@ -133,7 +135,7 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
     let d = y - alps(vec2f(dir.x * z, z), 4);
     if (d < 0.0) { hit = true; break; }
     last = z;
-    z += max(d * 0.36, z * select(0.0045, 0.016, wet));
+    z += max(d * 0.36, z * select(0.0045, 0.008, wet));
     if (z > 16.0) { break; }
   }
   if (!hit) { return Land(vec3f(0.0), 0.0); }
@@ -145,8 +147,8 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
   }
   z = hi;
   let p = vec2f(dir.x * z, z);
-  let oct = select(8, 5, wet);
-  let e = z * 1.4 / params.res.y;
+  let oct = select(8, 6, wet);
+  let e = z * select(1.4, 3.0, wet) / params.res.y;
   let h = alps(p, oct);
   let n = normalize(vec3f(alps(p - vec2f(e, 0.0), oct) - alps(p + vec2f(e, 0.0), oct), 2.0 * e, alps(p - vec2f(0.0, e), oct) - alps(p + vec2f(0.0, e), oct)));
   // Broad shape, for light that is too soft to see the small stones.
@@ -154,16 +156,21 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
   let nb = normalize(vec3f(alps(p - vec2f(e2, 0.0), 3) - alps(p + vec2f(e2, 0.0), 3), 2.0 * e2, alps(p - vec2f(0.0, e2), 3) - alps(p + vec2f(0.0, e2), 3)));
 
   // Snow holds where it is not too steep; wind strips the ribs.
-  let grit = vnoise(p * 9.0) * 0.5 + vnoise(p * 27.0) * 0.5;
-  let snow = smoothstep(0.30, 0.52, n.y + (grit - 0.5) * 0.30 + h * 0.05);
-  let rock = vec3f(0.075, 0.082, 0.100) * (0.5 + 1.0 * grit);
+  let face3 = vec2f(p.x * 0.8 + p.y * 0.6, h);
+  let grit = vnoise(face3 * vec2f(14.0, 11.0)) * 0.45 + vnoise(face3 * vec2f(39.0, 31.0)) * 0.35 + vnoise(face3 * vec2f(96.0, 74.0)) * 0.20;
+  // Ledges run level across the cliffs and each holds a little snow.
+  let bed = h * 15.0 + vnoise(p * 2.2) * 2.6 + grit * 1.4;
+  let ledge = smoothstep(0.55, 0.95, fract(bed)) * 0.13;
+  let hold = 0.62 * n.y + 0.38 * nb.y;
+  let snow = smoothstep(0.375, 0.435, hold + (grit - 0.5) * 0.34 + ledge);
+  let rock = mix(vec3f(0.105, 0.105, 0.120), vec3f(0.165, 0.150, 0.145), fract(floor(bed) * 0.37)) * (0.35 + 1.25 * grit);
   let skin = mix(rock, vec3f(0.60, 0.68, 0.80), snow);
   // A thin moon from the left, and the whole sky burning above.
   let moon = max(dot(n, normalize(vec3f(-0.72, 0.42, -0.55))), 0.0) * smoothstep(-0.05, 0.35, dot(nb, normalize(vec3f(-0.72, 0.42, -0.55))));
   let sky = 0.35 + 0.65 * smoothstep(-0.1, 0.9, 0.55 * n.y + 0.45 * nb.y - 0.25 * nb.x);
   let under = exp(-pow((dir.x - (centered(params.mouse, params.res).x) / 0.92) * 1.7, 2.0)) * params.hand.x;
   let wash = 0.65 + 0.6 * vnoise(vec2f(dir.x * 1.6 - t * 0.08, 2.0));
-  var col = skin * (vec3f(0.17, 0.23, 0.36) * moon + glow * sky * wash * (1.0 + 1.5 * under * (1.0 + params.hand.y)) * 0.34);
+  var col = skin * (vec3f(0.34, 0.42, 0.60) * moon + glow * sky * wash * (1.0 + 1.5 * under * (1.0 + params.hand.y)) * 0.34);
   // Cold air pools over the lake and between the ridges.
   let haze = 1.0 - exp(-max(z - 6.0, 0.0) * 0.075);
   col = mix(col, vec3f(0.006, 0.018, 0.030) + glow * 0.055, haze * 0.7);
@@ -181,17 +188,17 @@ fn spruce(x: f32, y: f32, dense: f32, size: f32, seed: f32, px: f32) -> f32 {
     let c = c0 + f32(j);
     let r = hash21(vec2f(c, seed));
     let r2 = hash21(vec2f(c, seed + 31.0));
-    let stand = smoothstep(0.26, 0.60, vnoise(vec2f(c / dense * 5.5, seed + 2.0)));
-    let tall = size * (0.30 + 0.70 * r * r) * (0.22 + 0.95 * stand);
+    let stand = smoothstep(0.34, 0.62, vnoise(vec2f(c / dense * 7.0, seed + 2.0)));
+    let tall = size * (0.24 + 0.86 * r * r) * (0.10 + 1.10 * stand);
     let at = (c + 0.5 + (r2 - 0.5) * 0.9) / dense;
     let k = y / tall;
     if (k > 1.0) { continue; }
-    let dx = x - at - (r2 - 0.5) * 0.06 * tall * k;
+    let dx = x - at - (r2 - 0.5) * 0.16 * tall * k;
     // Boughs hang in tiers that droop at the tip, wider toward the ground.
     let tiers = 8.0 + 5.0 * r2;
     let side = select(-1.0, 1.0, dx > 0.0);
     let step = fract((1.0 - k) * tiers + 0.35 * side * r + abs(dx) / tall * 3.5);
-    let half = tall * (0.012 + 0.185 * pow(1.0 - k, 0.85) * (0.50 + 0.50 * step) * (0.85 + 0.3 * hash21(vec2f(floor((1.0 - k) * tiers), c + side))));
+    let half = tall * (0.012 + (0.135 + 0.085 * r) * pow(1.0 - k, 0.85) * (0.50 + 0.50 * step) * (0.85 + 0.3 * hash21(vec2f(floor((1.0 - k) * tiers), c + side))));
     cover = max(cover, smoothstep(half + px, half - px, abs(dx)));
   }
   return cover;
@@ -243,9 +250,9 @@ fn spruce(x: f32, y: f32, dense: f32, size: f32, seed: f32, px: f32) -> f32 {
   let sx = x + pan * 0.35;
   let back = spruce(sx, y - 0.004, 118.0, 0.040, 7.0, soft);
   col = mix(col, vec3f(0.006, 0.014, 0.020) + glow * 0.030, back);
-  let front = spruce(sx + pan * 0.2, y, 62.0, 0.075, 3.0, soft);
+  let front = spruce(sx + pan * 0.2, y - 0.002, 62.0, 0.080, 3.0, soft);
   col = mix(col, vec3f(0.0022, 0.0045, 0.0070) + glow * 0.004, front);
-  let bank = 0.0045 + 0.0060 * vnoise(vec2f(sx * 5.0, 2.0)) + 0.0015 * vnoise(vec2f(sx * 40.0, 4.0));
+  let bank = 0.0010 + 0.0170 * pow(vnoise(vec2f(sx * 3.4, 2.0)), 2.0) + 0.0040 * vnoise(vec2f(sx * 17.0, 4.0)) + 0.0012 * vnoise(vec2f(sx * 90.0, 6.0));
   let ground = smoothstep(bank + soft, bank - soft, y);
   col = mix(col, vec3f(0.020, 0.030, 0.042) + glow * 0.10 * (0.6 + 0.8 * vnoise(vec2f(sx * 60.0, y * 500.0))), ground);
 
@@ -255,7 +262,10 @@ fn spruce(x: f32, y: f32, dense: f32, size: f32, seed: f32, px: f32) -> f32 {
   // Mist along the water.
   col += (vec3f(0.008, 0.022, 0.028) + glow * 0.045) * exp(-abs(p.y - SHORE) * 30.0) * (0.5 + 0.8 * vnoise(vec2f(p.x * 3.0 - params.time * 0.04, 1.0)));
 
-  col = filmic(col * 1.25);
+  // A storm may burn bright, but never past its own colour.
+  let peak = max(col.r, max(col.g, col.b));
+  col = col / max(peak, 1e-4) * (peak / (1.0 + peak * 0.42));
+  col = filmic(col * 1.45);
   col = pow(col, vec3f(1.0 / 1.12));
   col *= 1.0 - 0.40 * smoothstep(0.45, 1.05, length((uv - 0.5) * vec2f(1.1, 1.0)));
   return vec4f(col + dither(uv, params.res), 1.0);

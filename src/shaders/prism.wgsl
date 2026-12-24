@@ -289,7 +289,7 @@ fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
   let shade = smoothstep(-0.02, 0.22, sh.edge) * shThere;
   col *= mix(vec3f(1.0), thrown * 0.84 + 0.02, shade * 0.80);
   let focus = exp(-pow((sh.edge - 0.13) * 16.0, 2.0)) * shThere;
-  col += mix(vec3f(1.0), thrown, 0.70) * focus * 0.30;
+  col += mix(vec3f(1.0), thrown, 0.70) * focus * (0.05 + 0.25 * shClear) * (0.4 + 1.1 * vnoise(sq * 3.7));
   // Contact: the table darkens right beside each piece.
   let e = s.edge - gap;
   col *= 1.0 - 0.30 * exp(-max(-e, 0.0) * 26.0) * there;
@@ -327,13 +327,14 @@ fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
     // Clear pieces for the most part of the light, films on the rest.
     let film = smoothstep(0.42, 0.50, h3.x);
     let hue = h.x * 0.9 + 0.1 + h.y * 0.3 + (1.0 - n.z) * 1.1 + near * 0.22;
-    let tint = mix(vec3f(0.965, 0.985, 0.985), dichroic(hue), film);
+    let tint = mix(mix(vec3f(0.80, 0.95, 0.97), vec3f(0.97, 0.88, 0.93), smoothstep(0.3, 0.7, h.x)), dichroic(hue), film);
     // Five colours, each with its own glass.
+    let grainAt = fract(52.9829189 * fract(dot(uv * params.res, vec2f(0.06711056, 0.00583715))));
     var seen = vec3f(0.0);
     var path = 0.0;
     var turns = 0.0;
     for (var i = 0; i < 6; i++) {
-      let k = (f32(i) + 0.5) / 6.0;
+      let k = (f32(i) + 0.5 + (grainAt - 0.5) * 0.9) / 6.0;
       let ior = 1.0 + params.refraction * 1.35 * (1.0 + (k - 0.5) * 0.36 * params.chroma);
       let hit = follow(start, refract(view, n, 1.0 / ior), ior, q - s.arm - drift, scale, t);
       seen += hit.col * slice(k);
@@ -367,7 +368,7 @@ fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
     let nd = top(x - vec2f(step2, step2)).n;
     let bend = length(na - nd) + length(nb - nc);
     let lean = 0.35 + 0.65 * smoothstep(-0.2, 0.6, dot(normalize(na + nb + nc + nd).xy, rot2(turn) * normalize(vec2f(-0.62, 0.78))));
-    glass += vec3f(1.0, 0.985, 0.95) * min(bend * 0.55, 0.42) * lean;
+    glass += vec3f(1.0, 0.985, 0.95) * min(bend * 0.55, 0.42) * lean * lean * (0.35 + 1.0 * vnoise(x * 7.0 + h * 40.0));
     // The wall's foot, a soft line of its own colour and no black outline.
     glass = mix(glass, glass * mix(vec3f(0.72), tint, 0.5), smoothstep(px * 3.0, 0.0, e) * 0.5);
     col = mix(col, glass, inside);

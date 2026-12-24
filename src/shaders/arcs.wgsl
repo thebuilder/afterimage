@@ -185,8 +185,10 @@ fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, px: f32) -> vec3f {
 
   let light = wash(pos, n);
   let rake = wash(pos, normalize(n * 0.4 + along * select(-1.0, 1.0, x > 0.0) * -1.0));
-  var col = skin * (LAMP * light + vec3f(0.020, 0.026, 0.045));
-  col += skin * LAMP * pier * rake * 0.9;
+  var col = skin * (LAMP * light + vec3f(0.034, 0.042, 0.066));
+  col += skin * LAMP * pier * rake * 0.12;
+  // Each pier casts a soft edge of shade onto the wall beside it.
+  col *= 1.0 - 0.45 * smoothstep(0.16, 0.0, 1.13 - ax) * (1.0 - onPier);
 
   if (win < 0.16) {
     // Reveal, sill and arch of dressed stone, then the panes: night outside.
@@ -232,9 +234,9 @@ fn hall(ro: vec3f, rd: vec3f, sharp: f32) -> vec3f {
     let steel = max(smoothstep(0.10 + px, 0.10 - px, beam), 0.6 * smoothstep(0.035 + px, 0.035 - px, purlin));
     col = mix(vec3f(0.035), vec3f(0.16, 0.16, 0.18), steel) * (LAMP * wash(pos, vec3f(0.0, -1.0, 0.0)) + vec3f(0.01, 0.012, 0.022));
   } else if (d == tb) {
-    col = brick(pos.x - 0.55, pos.y, pos, vec3f(0.0, 0.0, -1.0), vec3f(1.0, 0.0, 0.0), px);
+    col = brick(pos.x - 1.35, pos.y, pos, vec3f(0.0, 0.0, -1.0), vec3f(1.0, 0.0, 0.0), px);
   } else {
-    col = brick(pos.z, pos.y, pos, vec3f(-hand, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), px / max(abs(rd.x), 0.2));
+    col = brick(pos.z - 3.65, pos.y, pos, vec3f(-hand, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), px / max(abs(rd.x), 0.2));
   }
   // The air holds some of the light: distance goes blue and soft.
   let haze = 1.0 - exp(-d * 0.050);
@@ -316,12 +318,17 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
       let around = (fract(ang / TAU * 18.0) - 0.5) * TAU / 18.0 * 0.66;
       let stud = length(vec2f(around, pos.y - 0.155));
       let head = smoothstep(0.024 + px, 0.024 - px, stud);
-      c = mix(c, vec3f(0.62, 0.42, 0.16) * (lit(pos, normalize(n + vec3f(0.0, 0.5, 0.0) * (pos.y - 0.155) / 0.024), r, 10.0) + sky * 3.0 + moon * 3.0), head);
+      let side = vec3f(-sin(ang), 0.0, cos(ang));
+      let bn = normalize(n * 0.55 + (vec3f(0.0, 1.0, 0.0) * (pos.y - 0.155) - side * around) / 0.026);
+      c = mix(c, vec3f(0.60, 0.40, 0.16) * (lit(pos, bn, reflect(rd, bn), 12.0) * 0.9 + (0.5 + 0.8 * bn.y) * vec3f(0.10, 0.12, 0.18)), head);
       c *= 1.0 - 0.6 * smoothstep(0.012, 0.0, abs(stud - 0.031));
     }
     return c;
   }
-  return vec3f(0.98, 0.45, 0.20) * (lit(pos, n, r, 24.0) + (sky + moon) * 2.4 + vec3f(0.05, 0.03, 0.02) * total) * 1.3;
+  // Drawn copper pipe: a mirror of the hall tinted red, dull where hands have been.
+  let worn = 0.55 + 0.9 * fbm(vec2f(atan2(pos.z, pos.x) * 9.0, length(pos.xz) * 24.0));
+  let seen = hall(pos, vec3f(r.x, abs(r.y), r.z), 10.0) * 1.6 + lit(pos, n, r, 40.0) * 1.1;
+  return vec3f(0.95, 0.42, 0.17) * (seen + (lit(pos, n, r, 5.0) * 0.30 + (sky + moon) * 1.2 + vec3f(0.03, 0.02, 0.015) * total) * worn) * smoothstep(-0.9, 0.1, n.y);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -404,7 +411,7 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
     let foot = smoothstep(0.60, 1.20, length(pos.xz));
     let light = wash(pos, vec3f(0.0, 1.0, 0.0));
     let albedo = mix(0.10 + 0.22 * fine, 0.07 + 0.06 * fine, wet) * joint * (1.0 - crack);
-    col = (vec3f(0.40, 0.42, 1.0) * light * 1.15 + vec3f(0.026, 0.034, 0.058)) * albedo * (0.30 + 0.70 * foot);
+    col = (vec3f(0.40, 0.42, 1.0) * light * 1.15 + vec3f(0.040, 0.052, 0.084)) * albedo * (0.30 + 0.70 * foot);
 
     // The mirror: the coil itself, the bolts, and the hall behind them.
     let ripple = (vec2f(vnoise(pos.xz * 9.0), vnoise(pos.xz * 9.0 + 31.0)) - 0.5) * mix(0.075, 0.006, wet) +

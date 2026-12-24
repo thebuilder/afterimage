@@ -44,18 +44,18 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | # | Effect | What it exercises | Controls |
 |---|--------|-------------------|----------|
 | 01 | **Flux Field** | 7,000 silk threads traced through curl noise in compute every frame, instanced strips from storage, anisotropic sheen, shadows from a height buffer; the hand combs the current | current, length, sheen |
-| 02 | **Event Horizon** | 180-step geodesic integration per pixel, shearing gas on staggered clocks, relativistic beaming, lensed galaxy; press drops a cloud of gas in | disk, orbit, tilt |
+| 02 | **Event Horizon** | 180-step geodesic integration per pixel, shearing gas with body on staggered clocks, relativistic beaming, lensed galaxy; press drops a cloud of gas in | disk, orbit, tilt |
 | 03 | **Deep Water** | wave heightfield solved per pixel by a safe walk and slope-aware Newton steps, clouded sunset sky mirrored in it; hold raises the swell | swell, chop, sun |
 | 04 | **Membrane** | a brain coral grown by 12 Gray-Scott passes per frame on an `rgba16float` ping-pong pair, cubic height, self-shadow, caustics; flinches from the hand, press grazes it | feed, kill, relief |
 | 05 | **Ink** | incompressible fluid: advection, vorticity confinement, 16 Jacobi pressure steps on a small grid, three absorbing inks on a finer one | vorticity, dissipation, dye |
 | 06 | **Lattice** | 1,280 ceramic prisms moved whole in the vertex stage over an ember core, shadow map, offscreen depth target | displace, facets, spin |
 | 07 | **Murmuration** | 3D O(n²) flocking in compute with contagious alarm, 19,200 instanced beating birds, dusk marsh that mirrors them; the pointer is a falcon | cohesion, separation, speed |
 | 08 | **Liquid Chrome** | sphere-traced droplets rising from a chrome pool, softboxes with real positions, magnet pull and strike rings | melt, spin, exposure |
-| 09 | **Prism** | Voronoi shards of dichroic glass on a white table, true cell borders, six-band refraction, coloured shadows | shards, refraction, dispersion |
-| 10 | **Aurora Veil** | curtains marched through 40 layers of high air over snow peaks and a lake that mirrors them | brightness, drift, fringe |
-| 11 | **Iridescent Silk** | shot silk in pleated folds: anisotropic satin light, two dyes picked by angle, thin film, a pinch that gathers creases | fold scale, film, sheen |
-| 12 | **Tesla Arc** | sphere-traced coil in a wet concrete hall lit only by its own forked bolts, which strike the hand | energy, chaos, fire rate |
-| 13 | **Truchet** | Truchet maze of round glass tubes marched in a thin slab over lacquer, arc-length pulses, charge from the hand | tile scale, flow, charge |
+| 09 | **Prism** | cut dichroic stones on a white table: Voronoi cells closed into convex solids, six colours traced through their facets, coloured shadows | shards, refraction, dispersion |
+| 10 | **Aurora Veil** | curtains marched through 44 layers of high air over a ray-marched snow range and a lake that mirrors them | brightness, drift, fringe |
+| 11 | **Iridescent Silk** | shot silk in pleated folds: anisotropic satin light, a ramp of dyes picked by the lean of the cloth, a grip that twists it into a rosette | fold scale, film, sheen |
+| 12 | **Tesla Arc** | sphere-traced coil in a wet brick power hall lit only by its own forked bolts, which strike the hand | energy, chaos, fire rate |
+| 13 | **Truchet** | Truchet maze of round glass tubes marched in a thin slab over brushed steel, light summed along the arcs, arc-length pulses, charge from the hand | tile scale, flow, charge |
 | 14 | **Lowlight Harbor** | art-pixel quantisation, Bayer dither onto an indexed 16-colour palette, mirrored water | palette, resolution, lamp |
 | 15 | **Overprint** | three rotated cosine halftone screens, subtractive ink overprint, plate misregistration, magnifier remap | screen, register, ink |
 | 16 | **Letterlight** | per-cell sphere trace lit by a moving lamp, coverage-sorted glyph ramp from a bit-packed 5×7 font, typed soft shadow | type size, lamp, spin |

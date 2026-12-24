@@ -173,9 +173,12 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
     if (d2 > 0.0) {
       let p2 = start + r * d2;
       let n2 = normalAt(p2, t, 0.004);
-      seen = room(p2, reflect(r, n2), 1.0) * 0.80;
+      let r2 = reflect(r, n2);
+      // A third look would find the pool again, which only shows the room upside
+      // down, so a downward ray is folded back up and dimmed.
+      seen = room(p2, vec3f(r2.x, abs(r2.y), r2.z), 1.0) * mix(0.55, 0.82, smoothstep(-0.2, 0.1, r2.y));
     } else {
-      seen = room(pos, r, open);
+      seen = room(pos, vec3f(r.x, abs(r.y), r.z), open);
     }
     col = seen * tint;
     // The far pool dissolves into the glow on the wall.

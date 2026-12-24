@@ -25,7 +25,7 @@ fn vnoise(p: vec2f) -> f32 {
 /// stands up when it is pushed together.
 fn pleat(x: f32) -> f32 {
   let s = sin(x * 0.5);
-  return sqrt(s * s + 0.012);
+  return sqrt(s * s + 0.0035);
 }
 
 /// Height of the cloth. Long folds all run one way; slow bends lead them
@@ -56,11 +56,11 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   if (grip > 0.001) {
     let r = sqrt(r2);
     let a = atan2(v.y, v.x);
-    let twist = a + 0.55 * r + 0.10 * sin(a * 2.0 + 1.0);
+    let twist = a + 0.22 * r + 0.16 * sin(a * 2.0 + 1.0) + 0.09 * sin(a * 3.0 + r * 3.0);
     let star = 0.5 * sin(twist * 7.0 + 0.8 * sin(a * 2.0)) + 0.28 * sin(twist * 12.0 + 2.0);
-    let reach = grip * exp(-r2 * 1.1) * smoothstep(0.0, 0.50, r);
-    h = mix(h, 0.42, 0.88 * (1.0 - exp(-reach * 2.2))) + star * reach * 0.30;
-    h += grip * exp(-r2 * 9.0) * 0.14;
+    let reach = grip * exp(-r2 * 1.1) * smoothstep(0.06, 0.62, r);
+    h = mix(h, 0.42, 0.98 * (1.0 - exp(-grip * exp(-r2 * 1.3) * 4.5))) + star * reach * 0.30;
+    h += grip * exp(-r2 * 16.0) * 0.22;
   }
   return h;
 }
@@ -107,23 +107,32 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
   // Shade thrown by the next fold toward the light, softer the further it is.
   var sun = 1.0;
   var open = 1.0;
-  for (var i = 1; i <= 5; i++) {
-    let step = 0.055 * f32(i) * f32(i) * 0.42;
+  let grain = fract(52.9829189 * fract(dot(uv * params.res, vec2f(0.06711056, 0.00583715))));
+  for (var i = 1; i <= 11; i++) {
+    let far = (f32(i) - 0.35 + 0.7 * (grain - 0.5)) / 11.0;
+    let step = 0.60 * far * far + 0.012;
     let up = cloth(p + key.xy / length(key.xy) * step, t, hand);
-    sun = min(sun, 1.0 - clamp((up - h - step * 0.80) * 6.5, 0.0, 1.0));
-    open -= max(up - h, 0.0) * 0.62 / f32(i);
+    sun = min(sun, 1.0 - clamp((up - h - step * 0.80) * mix(9.0, 3.6, far), 0.0, 1.0));
+    open -= max(up - h, 0.0) * 0.125 / (0.25 + far);
   }
   open = clamp(open, 0.12, 1.0);
 
   // The weave: a fine twill that lies in the sheet, so it bunches up where the
   // cloth climbs, and is gone before it can shimmer.
   let q = rot2(-0.62) * p + vec2f(h * 0.85, h * 0.30);
-  let cycles = 118.0;
-  let steepness = 1.0 + length(g) * 0.9;
-  let tooSmall = smoothstep(0.16, 0.36, cycles * steepness * zoom * 2.55 / params.res.y);
-  let twill = sin((q.x + q.y * 0.55) * cycles * 6.2831853) * (1.0 - tooSmall);
-  let slub = (vnoise(q * vec2f(230.0, 9.0)) - 0.5) * (1.0 - 0.7 * tooSmall);
-  n = normalize(n + vec3f(twill * 0.020 + slub * 0.045, twill * 0.012, 0.0));
+  let cycles = 135.0;
+  let steepness = 1.0 + length(g) * 0.55;
+  let tooSmall = smoothstep(0.22, 0.46, cycles * steepness * zoom * 2.55 / params.res.y);
+  // Four-over-one satin: long floats of weft, each a tiny barrel of light, with
+  // the tie-downs stepped along from thread to thread.
+  let row = q.y * cycles;
+  let col0 = q.x * cycles * 0.34 + floor(row) * 0.4;
+  let barrel = sin(fract(row) * 3.14159265);
+  let tie = smoothstep(0.0, 0.16, fract(col0)) * smoothstep(1.0, 0.84, fract(col0));
+  let own = hash21(vec2f(floor(row), floor(col0))) - 0.5;
+  let twill = ((barrel * (0.35 + 0.65 * tie)) * 1.9 - 1.0 + own * 0.9) * (1.0 - tooSmall);
+  let slub = (vnoise(q * vec2f(4.0, 210.0)) - 0.5) * (1.0 - 0.6 * tooSmall) + (vnoise(q * vec2f(1.6, 46.0)) - 0.5) * 0.8;
+  n = normalize(n + vec3f(0.0, (fract(row) - 0.5) * 0.07 * (1.0 - tooSmall) + slub * 0.030, 0.0));
 
   // Thread direction follows the sheet over the folds.
   let dir = rot2(0.62) * vec2f(0.0, 1.0);
@@ -151,7 +160,7 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
   // Light that has come through the cloth fills the valleys with its own colour.
   col += dye * dye * 1.6 * (1.0 - open) * 0.18;
   col += shot(0.85) * pow(1.0 - cosV, 3.0) * 0.30 * open;
-  col *= (1.0 + twill * 0.14 + slub * 0.16) * params.sheen;
+  col *= (1.0 + twill * 0.085 + slub * 0.17) * params.sheen;
 
   // Quieter in the corner where the title sits.
   col *= 1.0 - 0.42 * smoothstep(0.95, 0.25, length((uv - vec2f(0.0, 1.0)) / vec2f(0.75, 0.75)));

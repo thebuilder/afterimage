@@ -52,10 +52,10 @@ fn starField(dir: vec3f) -> vec3f {
   // The galaxy: a dusty band with dark lanes through it.
   let axis = normalize(vec3f(0.62, 0.72, 0.30));
   let lat = dot(dir, axis);
-  let cloud = vnoise(dir * 5.0) * 0.55 + vnoise(dir * 11.0) * 0.30 + vnoise(dir * 24.0) * 0.15;
+  let cloud = vnoise(dir * 5.0) * 0.55 + vnoise(dir * 11.0) * 0.26 + abs(vnoise(dir * 27.0 + 3.0) - 0.5) * 0.34 + abs(vnoise(dir * 61.0) - 0.5) * 0.22;
   let band = exp(-pow(lat * 2.2 + (cloud - 0.5) * 0.8, 2.0));
   let lane = smoothstep(0.30, 0.62, cloud);
-  col += band * lane * mix(vec3f(0.030, 0.050, 0.135), vec3f(0.150, 0.095, 0.110), band * lane) * (0.8 + 2.2 * smoothstep(0.50, 0.75, cloud));
+  col += band * lane * mix(vec3f(0.030, 0.050, 0.135), vec3f(0.150, 0.095, 0.110), band * lane) * (0.55 + 1.1 * smoothstep(0.50, 0.75, cloud));
   // A far emission nebula, rose and teal, off to one side of it.
   let far = vnoise(dir * 3.1 + 7.0) * 0.6 + vnoise(dir * 8.3 + 2.0) * 0.4;
   col += smoothstep(0.52, 0.86, far) * mix(vec3f(0.020, 0.075, 0.095), vec3f(0.130, 0.030, 0.070), cloud) * 1.7;
@@ -118,7 +118,7 @@ fn diskColor(pos: vec3f, t: f32, beam: f32, foot: f32) -> vec4f {
   hot = mix(hot, vec3f(1.0, 0.80, 0.52), smoothstep(0.38, 1.05, temp));
   hot = mix(hot, vec3f(0.80, 0.90, 1.12), smoothstep(1.15, 1.9, temp));
   let glow = hot * radial * (gas + flare) * (0.16 + pow(temp, 1.4) * 1.35) * beam;
-  return vec4f(glow, clamp(radial * (0.35 + gas * 0.95 + flare), 0.0, 0.97));
+  return vec4f(glow, clamp(smoothstep(DISK_IN, DISK_IN + 0.35, r) * (1.0 - smoothstep(DISK_OUT * 0.72, DISK_OUT, r)) * (0.80 + gas * 0.8 + flare), 0.0, 0.985));
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -141,6 +141,7 @@ fn diskColor(pos: vec3f, t: f32, beam: f32, foot: f32) -> vec4f {
   let upv = cross(fwd, right);
   // Hold the horizon a little off level, and the hole a little right of centre.
   let q = rot2(-0.16) * (p - vec2f(0.17 * smoothstep(0.8, 1.6, aspect), 0.03));
+  let eye = normalize(fwd * lens + right * q.x * 2.0 + upv * q.y * 2.0);
   var rd = normalize(fwd * lens + right * q.x * 2.0 + upv * q.y * 2.0);
 
   var pos = ro;
@@ -192,7 +193,7 @@ fn diskColor(pos: vec3f, t: f32, beam: f32, foot: f32) -> vec4f {
       let vel = normalize(vec3f(-hitP.z, 0.0, hitP.x));
       let speed = 0.40 / sqrt(max(length(hitP.xz) / DISK_IN, 1.0));
       let doppler = 1.0 / (1.0 + speed * dot(vel, rd));
-      let foot = length(hitP - ro) * pixel / max(abs(rd.y), 0.06) * (1.0 + 7.0 * crossed);
+      let foot = length(hitP - ro) * pixel / max(abs(rd.y), 0.06) * (1.0 + 7.0 * crossed + 7.0 * (1.0 - dot(rd, eye)));
       crossed += 1.0;
       let e = diskColor(hitP, t, pow(doppler, 2.0), foot);
       col += e.rgb * clear;

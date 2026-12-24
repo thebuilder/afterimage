@@ -1,5 +1,5 @@
 // Truchet: quarter-turn tiles of bent glass tube that join into one maze, lying
-// over a dark lacquered board, with current running through the gas.
+// over plates of blackened steel, with current running through the gas.
 import { centered, filmic, dither, hash21 } from "./common.wgsl";
 
 struct Params {
