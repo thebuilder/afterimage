@@ -3,7 +3,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 
 import type { Point } from "@/archive/space"
 import { wallFor } from "@/archive/shared"
-import type { Wall, WallItem } from "@/archive/wall"
+import type { Rect, Wall, WallItem } from "@/archive/wall"
 import type { HeroEffect } from "@/effects/types"
 
 /**
@@ -31,6 +31,8 @@ export interface GridHandle {
   move: (across: number, down: number) => void
   /** Bring the selected tile forward and open it. */
   open: () => void
+  /** Fly the screen they came from back out to `screen`, then call `done`. False if it cannot. */
+  leave: (position: number, screen: Rect, done: () => void) => boolean
   /** Put the page's own picture over a tile, for its screen to grow out of. False if it is out of view. */
   present: (position: number) => boolean
 }
@@ -45,7 +47,10 @@ export function ArchiveGrid({
   items,
   initial,
   arriving,
+  photo,
+  screen,
   onOpen,
+  onHome,
   onIntent,
   onSelect,
   ref,
@@ -57,6 +62,11 @@ export function ArchiveGrid({
   initial: number
   /** The page is morphing that screen into its tile. */
   arriving: boolean
+  /** That screen's last live frame, and where it filled the page. Its tile starts out there. */
+  photo: HTMLCanvasElement | null
+  screen: Rect | null
+  /** They chose the screen they came from. */
+  onHome: () => void
   onOpen: (index: number) => void
   /** Someone is about to open this one, so its code can start downloading. */
   onIntent: (index: number) => void
@@ -91,9 +101,9 @@ export function ArchiveGrid({
     resting: false,
   })
 
-  const latest = useRef({ items, onOpen, onIntent, onSelect })
+  const latest = useRef({ items, onOpen, onHome, onIntent, onSelect })
   useLayoutEffect(() => {
-    latest.current = { items, onOpen, onIntent, onSelect }
+    latest.current = { items, onOpen, onHome, onIntent, onSelect }
   })
 
   const select = useCallback((slot: number) => {
@@ -126,7 +136,8 @@ export function ArchiveGrid({
         s.raf = 0
         return
       }
-      const gap = s.last ? now - s.last : 16
+      // A frame's own time can be a little before a tick made by hand.
+      const gap = s.last ? Math.max(0, now - s.last) : 16
       const dt = Math.min(gap, 50) / 1000
       s.last = now
       s.scroll = el.scrollTop
@@ -223,7 +234,11 @@ export function ArchiveGrid({
     (slot: number) => {
       const s = live.current
       const item = latest.current.items[slot]
-      if (!item || s.opening) return
+      if (!item || s.opening || wall.current?.flying) return
+      if (wall.current?.carries(slot)) {
+        latest.current.onHome()
+        return
+      }
       select(slot)
       s.opening = true
       s.pressed = -1
@@ -277,7 +292,10 @@ export function ArchiveGrid({
         w.jump(el.scrollTop)
         if (reducedMotion()) w.settle()
         else w.enter(initial)
-        if (arriving) showCard(initial)
+        if (photo && screen) {
+          w.carry(initial, photo)
+          w.fly(screen, true)
+        } else if (arriving) showCard(initial)
         window.setTimeout(hideCard, 800)
       }
       // Now, not next frame: a view transition into the Archive photographs this.
@@ -345,6 +363,14 @@ export function ArchiveGrid({
         kick()
       },
       open: () => open(live.current.selected),
+      leave: (position, to, done) => {
+        const w = wall.current
+        const slot = latest.current.items.findIndex((i) => i.index === position)
+        if (!w || live.current.opening || !w.carries(slot) || !w.inView(slot)) return false
+        w.fly(to, false, done)
+        kick()
+        return true
+      },
       present: (position) => {
         const slot = latest.current.items.findIndex((i) => i.index === position)
         if (slot < 0 || !wall.current?.inView(slot)) return false

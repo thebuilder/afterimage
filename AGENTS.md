@@ -137,6 +137,9 @@ native scroller that holds the real links. Three things break quietly:
   the links drift off the pictures.
 - Never mount or warm a live effect while someone browses. That was the lag in
   the version before this one. An effect mounts when its tile is chosen.
+- The tile you came from shows the live canvas's own last frame (`photograph()`
+  in `stage.ts`), so there is no picture to swap. That frame can only be read in
+  the task that drew it, and the feed has to pause in the same task.
 - The loop stops when nothing moves. Anything new that animates has to report
   itself as busy, or it freezes halfway.
 

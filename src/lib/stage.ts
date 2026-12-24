@@ -56,6 +56,70 @@ interface Entry {
 const entries = new Set<Entry>()
 let raf = 0
 
+/** One frame of one entry, `dt` after its last. False if the effect threw and was dropped. */
+function draw(e: Entry, dt: number): boolean {
+  e.time += dt
+  e.pointer = Math.max(0, e.pointer - dt * 1.6)
+
+  const inputs: FrameInputs = {
+    time: e.time,
+    dt,
+    mouse: e.mouse,
+    pointer: e.pointer,
+    gesture: e.gesture,
+    pressed: e.pressed,
+    controls: e.controls,
+  }
+  try {
+    frame(e.gpu, (f) => e.instance.render(f, e.surface, inputs))
+  } catch (err) {
+    const v = err as { code?: string; message?: string; where?: string }
+    console.error(`vgpu-fail ${e.effect.id} code=${v?.code} where=${v?.where} msg=${v?.message}`)
+    e.active = false
+    e.opts.onFail?.()
+    return false
+  }
+
+  return true
+}
+
+/** Longest side of a photograph. It only has to survive one trip across the screen. */
+const PHOTO_MAX = 2560
+
+/**
+ * A copy of what a canvas shows, for the Archive to carry off as a picture.
+ *
+ * A WebGPU canvas is only sure to be readable in the task that drew it, so this
+ * draws one more frame first. Deactivate the effect in the same task and that
+ * frame is also the one left on the canvas. Null when there is nothing to copy.
+ */
+export function photograph(canvas: HTMLCanvasElement): HTMLCanvasElement | null {
+  const e = [...entries].find((entry) => entry.canvas === canvas)
+  if (!e?.hasDrawn || e.instance.settled === false) return null
+  const now = performance.now()
+  // A paused effect should not visibly move on for having its picture taken.
+  const dt = e.active ? Math.max(1 / 240, Math.min((now - e.lastDraw) / 1000, 1 / 20)) : 1 / 240
+  e.lastDraw = now
+  if (!draw(e, dt)) return null
+
+  const scale = Math.min(1, PHOTO_MAX / Math.max(canvas.width, canvas.height))
+  const photo = document.createElement("canvas")
+  photo.width = Math.round(canvas.width * scale)
+  photo.height = Math.round(canvas.height * scale)
+  const check = document.createElement("canvas")
+  check.width = check.height = 16
+  try {
+    photo.getContext("2d")?.drawImage(canvas, 0, 0, photo.width, photo.height)
+    // Some browsers hand back an empty picture instead of an error.
+    const c = check.getContext("2d", { willReadFrequently: true })
+    c?.drawImage(photo, 0, 0, 16, 16)
+    const seen = c?.getImageData(0, 0, 16, 16).data
+    return seen?.some((v, i) => i % 4 !== 3 && v > 3) ? photo : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * One requestAnimationFrame for the whole page.
  *
@@ -85,27 +149,7 @@ function tick(now: number) {
     e.lastDraw = minStepMs > 0 ? e.lastDraw + minStepMs : now
     if (now - e.lastDraw > minStepMs) e.lastDraw = now
 
-    e.time += dt
-    e.pointer = Math.max(0, e.pointer - dt * 1.6)
-
-    const inputs: FrameInputs = {
-      time: e.time,
-      dt,
-      mouse: e.mouse,
-      pointer: e.pointer,
-      gesture: e.gesture,
-      pressed: e.pressed,
-      controls: e.controls,
-    }
-    try {
-      frame(e.gpu, (f) => e.instance.render(f, e.surface, inputs))
-    } catch (err) {
-      const v = err as { code?: string; message?: string; where?: string }
-      console.error(`vgpu-fail ${e.effect.id} code=${v?.code} where=${v?.where} msg=${v?.message}`)
-      e.active = false
-      e.opts.onFail?.()
-      continue
-    }
+    if (!draw(e, dt)) continue
 
     e.frames++
     e.fpsWindow += dt

@@ -28,10 +28,12 @@ vec4 place(vec3 p) {
 
 /**
  * Which part of the picture a tile shows, from -1..1 across it. The pictures
- * leave their left side quiet for a title, so the crop keeps to the right.
+ * leave their left side quiet for a title, so the crop keeps to the right; a
+ * frame taken off the screen itself is cropped from the middle.
  */
-const CROP = /* glsl */ `vec2 crop(vec2 at) {
-  return (at * uCover) * 0.5 + 0.5 + vec2((1.0 - uCover.x) * 0.5 * 0.7, 0.0);
+const CROP = /* glsl */ `uniform float uBias;
+vec2 crop(vec2 at) {
+  return (at * uCover) * 0.5 + 0.5 + vec2((1.0 - uCover.x) * 0.5 * uBias, 0.0);
 }`
 
 export const GLOW_VERT = /* glsl */ `${SPACE}
@@ -135,6 +137,8 @@ uniform vec3 uTile;
 uniform vec2 uHalf;
 uniform vec2 uTip;      // the tile tipping under the pointer
 uniform float uLabel;   // height of the line of type
+uniform float uLand;    // 1 on the wall, 0 still filling the screen
+uniform vec4 uFrom;     // that screen: its middle and half its size, -1..1
 out vec2 vLocal;
 void main() {
   // The quad covers the picture and the type below it, plus a pixel of edge.
@@ -144,6 +148,10 @@ void main() {
   float z = dot(vLocal, uTip);
   vec2 unbent = vec2(uSpace.y / (uSpace.y - uTile.z), uSpace.z / (uSpace.z + uTile.z));
   gl_Position = place(vec3(uTile.xy + vLocal * unbent, uTile.z + z));
+  if (uLand < 1.0) {
+    vec2 screen = uFrom.xy + vLocal / uHalf * uFrom.zw;
+    gl_Position = vec4(mix(screen, gl_Position.xy / gl_Position.w, uLand), 0.0, 1.0);
+  }
 }`
 
 export const TILE_FRAG = /* glsl */ `#version 300 es
@@ -166,14 +174,16 @@ uniform vec2 uTip;
 uniform float uLabel;
 uniform float uRing;
 uniform float uFloor;   // where the page's own caption starts, up from the bottom
+uniform float uLand;    // 0 is the bare picture, 1 a tile with everything on it
 in vec2 vLocal;
 float box(vec2 p, vec2 h, float r) {
   vec2 q = abs(p) - h + r;
   return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 void main() {
-  float light = dusk();
-  float d = box(vLocal, uHalf, 5.0);
+  float light = mix(1.0, dusk(), uLand);
+  float worn = smoothstep(0.75, 1.0, uLand);
+  float d = box(vLocal, uHalf, 5.0 * uLand);
   float px = max(fwidth(d), 1e-4);
   float face = clamp(0.5 - d / px, 0.0, 1.0);
 
@@ -182,17 +192,17 @@ void main() {
   vec3 c = mix(uAccent * 0.1 + 0.02, pic, uLoaded);
   // A cut glass edge: it catches the light along the top, and more when the tile tips.
   float edge = 1.0 - smoothstep(0.0, 1.6, -d);
-  c += edge * (0.10 + 0.16 * clamp(vLocal.y / uHalf.y, 0.0, 1.0)) ;
+  c += edge * (0.10 + 0.16 * clamp(vLocal.y / uHalf.y, 0.0, 1.0)) * worn;
   float sheen = dot(vLocal / uHalf, vec2(0.5, 0.8)) + dot(uTip, vec2(9.0, -9.0));
-  c += 0.10 * exp(-pow((sheen - 0.55) * 2.6, 2.0)) * smoothstep(0.0, 0.05, length(uTip));
-  c *= uBright * light;
+  c += 0.10 * exp(-pow((sheen - 0.55) * 2.6, 2.0)) * smoothstep(0.0, 0.05, length(uTip)) * worn;
+  c *= mix(1.0, uBright, uLand) * light;
 
   float ringD = abs(d - 0.2) - 0.8;
   float ring = uRing * clamp(0.5 - ringD / px, 0.0, 1.0);
   c = mix(c, vec3(0.95), ring);
   float a = max(face, ring);
   // The slab under the glass: a few pixels of side, seen from a little above.
-  float side = clamp(0.5 - box(vLocal + vec2(0.0, 3.5), uHalf, 5.0) / px, 0.0, 1.0) * (1.0 - a);
+  float side = clamp(0.5 - box(vLocal + vec2(0.0, 3.5), uHalf, 5.0) / px, 0.0, 1.0) * (1.0 - a) * worn;
   float lip = 1.0 - smoothstep(0.0, 1.2, -vLocal.y - uHalf.y);
   c = c * a + (mix(uAccent * 0.1, pic, uLoaded) * 0.3 + 0.03 + 0.10 * lip) * light * uBright * side;
   a += side;
@@ -205,7 +215,7 @@ void main() {
     if (at.x > 0.0 && at.x < 1.0 && below < 1.0) {
       vec4 type = texture(uType, uTypeAt.xy + at * uTypeAt.zw, -0.5);
       // Names step aside for the caption instead of ghosting through it.
-      light *= smoothstep(uFloor, uFloor * 1.35, gl_FragCoord.y);
+      light *= worn * smoothstep(uFloor, uFloor * 1.35, gl_FragCoord.y);
       float ta = type.a * light;
       // The tile stands in its own light, so the wall is darker right below it.
       float shade = 0.55 * smoothstep(1.0, 0.0, below) * smoothstep(0.0, 0.06, at.x) * smoothstep(1.0, 0.94, at.x) * light;
@@ -217,6 +227,6 @@ void main() {
     }
   }
   // Gone before it turns edge on, rather than a black slab over the row in front.
-  a *= uShow * (1.0 - smoothstep(0.74, 0.9, abs(vRoll)));
+  a *= mix(1.0, uShow * (1.0 - smoothstep(0.74, 0.9, abs(vRoll))), uLand);
   frag = vec4(c * a, a);
 }`

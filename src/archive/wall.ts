@@ -62,6 +62,8 @@ const WALL_Z = -46
 const LIFT_STEPS = 16
 /** Height of the caption along the bottom of a wide window, in pixels. */
 const CAPTION = 112
+/** Seconds between filling the screen and hanging on the wall. */
+const FLIGHT = 0.75
 /** How finely each surface is cut to follow the bend. */
 const TILE_STEPS = [14, 6] as const
 const WALL_STEPS = [48, 32] as const
@@ -141,6 +143,10 @@ export class Wall {
   private readonly arrived: Array<{ tile: Tile; image: ImageBitmap }> = []
   /** Called when a picture lands while nothing is being drawn. */
   wake: () => void = () => {}
+  /** The screen the visitor came from, still showing the frame they left it on. */
+  private carried: { tile: Tile; texture: WebGLTexture; shape: number } | null = null
+  /** That tile on its way between filling the screen and hanging in its place. */
+  private flight: { screen: Rect; t: number; home: boolean; done: () => void } | null = null
   private slots: Tile[] = []
   private top = 0
   private scroll = 0
@@ -288,6 +294,50 @@ export class Wall {
       t.z = t.slot === from ? 0 : -300
       t.wait = t.slot === from ? 0 : Math.min(0.22, far * 0.2)
     }
+  }
+
+  /** Hang the live screen's own last frame in a slot, in place of its picture. */
+  carry(slot: number, photo: HTMLCanvasElement) {
+    this.putDown()
+    const { gl } = this
+    const texture = this.texture()
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photo)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    if (this.anisotropy) gl.texParameteri(gl.TEXTURE_2D, this.anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, 4)
+    this.carried = { tile: this.slots[slot], texture, shape: photo.width / photo.height }
+  }
+
+  /** Whether this slot shows the live screen's last frame. */
+  carries(slot: number): boolean {
+    return slot >= 0 && this.carried?.tile.slot === slot
+  }
+
+  private putDown() {
+    if (this.carried) this.gl.deleteTexture(this.carried.texture)
+    this.carried = null
+    this.flight = null
+  }
+
+  /**
+   * Take the carried tile from filling `screen` to its place on the wall, or
+   * back out. It is the same tile throughout, so there is nothing to swap at
+   * either end: full size it is the live canvas's frame, pixel for pixel.
+   */
+  fly(screen: Rect, home: boolean, done: () => void = () => {}) {
+    this.flight = { screen, t: 0, home, done }
+  }
+
+  get flying(): boolean {
+    return this.flight !== null
+  }
+
+  /** How far a tile has landed: 1 for all but the one in flight. */
+  private landed(t: Tile): number {
+    const f = this.flight
+    if (!f || t !== this.carried?.tile) return 1
+    // Off gently, so the first frame is not already a jump, and a long settle.
+    const k = 1 - (1 - f.t ** 1.3) ** 3.6
+    return f.home ? k : 1 - k
   }
 
   /** The scroll was set, not scrolled: no rush of speed for it. */
@@ -519,6 +569,7 @@ export class Wall {
 
   /** The Archive closed: keep what was last in view and give the rest back. */
   rest() {
+    this.putDown()
     this.trim(KEEP_CLOSED)
   }
 
@@ -609,9 +660,17 @@ export class Wall {
       if (t.texture) this.held++
     }
     if (this.held > KEEP) this.trim(KEEP)
+    const f = this.flight
+    // Opening the Archive makes for a slow frame or two. That should delay the
+    // flight, not skip the start of it.
+    if (f) f.t = Math.min(1, f.t + Math.min(dt, f.t < 0.05 ? 1 / 60 : 1 / 15) / FLIGHT)
     this.draw()
     this.request()
-    return busy || this.arrived.length > 0 || grid.columns === 0
+    if (f && f.t === 1) {
+      this.flight = null
+      f.done()
+    }
+    return busy || f !== null || this.arrived.length > 0 || grid.columns === 0
   }
 
   private step(
@@ -692,17 +751,37 @@ export class Wall {
     gl.uniform4f(p.at("uSpace"), space.eye, space.wrap, space.roll, view.back)
     gl.uniform3f(p.at("uLook"), view.eyeX, view.eyeY, view.lean)
     gl.uniform2f(p.at("uHalf"), this.drawn.w / 2, this.drawn.h / 2)
-    const shape = this.drawn.w / this.drawn.h / PICTURE
-    gl.uniform2f(p.at("uCover"), Math.min(1, shape), Math.min(1, 1 / shape))
     gl.uniform1i(p.at("uPicture"), 0)
   }
 
   private paint(p: Program, t: Tile, gain = 1) {
     const { gl } = this
-    gl.bindTexture(gl.TEXTURE_2D, t.texture ?? this.blank)
+    const own = this.carried?.tile === t ? this.carried : null
+    const land = this.landed(t)
+    const { w, h } = this.drawn
+    // The frame it is cut to right now, which in flight is not yet the tile's.
+    let frame = w / h
+    if (this.flight && land < 1) {
+      const { screen } = this.flight
+      const wide = this.rect(t.slot)?.width ?? w
+      frame = (screen.width + (wide - screen.width) * land) / (screen.height + ((wide * h) / w - screen.height) * land)
+      const { width, height } = this.space
+      gl.uniform4f(
+        p.at("uFrom"),
+        ((screen.left + screen.width / 2) / width) * 2 - 1,
+        1 - ((screen.top + screen.height / 2) / height) * 2,
+        screen.width / width,
+        screen.height / height
+      )
+    }
+    const shape = frame / (own?.shape ?? PICTURE)
+    gl.uniform2f(p.at("uCover"), Math.min(1, shape), Math.min(1, 1 / shape))
+    gl.uniform1f(p.at("uBias"), own ? 0 : 0.7)
+    gl.uniform1f(p.at("uLand"), land)
+    gl.bindTexture(gl.TEXTURE_2D, own?.texture ?? t.texture ?? this.blank)
     gl.uniform3f(p.at("uTile"), t.x, this.space.height / 2 - (t.y - this.scroll), t.z)
     gl.uniform3fv(p.at("uAccent"), rgb(t.item.accent))
-    gl.uniform1f(p.at("uLoaded"), t.loaded)
+    gl.uniform1f(p.at("uLoaded"), own ? 1 : t.loaded)
     gl.uniform1f(p.at("uShow"), t.show)
     gl.uniform1f(p.at("uBright"), t.bright * gain)
     gl.drawElements(gl.TRIANGLES, this.tileMesh.count, gl.UNSIGNED_SHORT, 0)
@@ -711,7 +790,11 @@ export class Wall {
   private draw() {
     const { gl, grid } = this
     const narrow = this.space.width < 640
-    const seen = this.tiles.filter((t) => t.show > 0.004 && this.near(t)).sort((a, b) => a.z - b.z)
+    // Furthest first, and the one in flight in front of everything.
+    const over = this.flight ? this.carried?.tile : undefined
+    const seen = this.tiles
+      .filter((t) => t === over || (t.show > 0.004 && this.near(t)))
+      .sort((a, b) => Number(a === over) - Number(b === over) || a.z - b.z)
     const behind = narrow ? WALL_Z * 0.6 : WALL_Z
 
     // First the light they throw on the wall, all added up, small.
@@ -729,7 +812,7 @@ export class Wall {
     gl.uniform1f(this.glow.at("uWall"), behind)
     gl.uniform1f(this.glow.at("uGap"), narrow ? 34 : 58)
     // A tile that comes forward turns its light up.
-    for (const t of seen) this.paint(this.glow, t, 1 + (Math.max(0, t.z - 40) / 65) * 1.4)
+    for (const t of seen) this.paint(this.glow, t, (1 + (Math.max(0, t.z - 40) / 65) * 1.4) * this.landed(t) ** 2)
 
     // Then the wall that catches it, once.
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -754,7 +837,7 @@ export class Wall {
     gl.enable(gl.BLEND)
     gl.bindVertexArray(this.tileMesh.vao)
 
-    // Then the tiles, furthest first.
+    // Then the tiles.
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
     this.common(this.face)
     gl.activeTexture(gl.TEXTURE1)
