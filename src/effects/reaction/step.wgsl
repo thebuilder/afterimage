@@ -3,13 +3,16 @@
 // B' = B + (Db·∇²B + A·B² − (f+k)·B)·dt
 struct Sim {
   texel: vec2f,
-  mouse: vec2f,
+  /// Where the hand was and where it is, so a fast stroke leaves no gaps.
+  from0: vec2f,
+  to: vec2f,
   feed: f32,
   kill: f32,
   time: f32,
-  inject: f32,
+  /// How strongly the hand grazes: it eats chemical B and starves the ground.
+  graze: f32,
   aspect: f32,
-  _pad: f32,
+  reach: f32,
 }
 @group(0) @binding(0) var state: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -36,22 +39,29 @@ fn laplacian(uv: vec2f) -> vec2f {
   let s = textureSampleLevel(state, samp, uv, 0.0).rg;
   let lap = laplacian(uv);
 
-  // Feed and kill vary slowly across the frame, so one image holds several
-  // regimes at once: mitosis in one corner, coral in another.
+  // Feed and kill drift across the frame and over time, so grooves run long in
+  // one place and break into cups in another, and the border keeps moving.
   let g = (uv - 0.5) * vec2f(sim.aspect, 1.0);
-  let feed = sim.feed + g.x * 0.0055 + sin(sim.time * 0.05) * 0.0012;
-  let kill = sim.kill + g.y * 0.0035;
+  let t = sim.time * 0.05;
+  let drift = sin(g.x * 2.6 + t * 1.3) * cos(g.y * 3.1 - t) + 0.5 * sin(g.x * 5.2 - g.y * 3.7 + t * 1.7);
+
+  // The hand, as a stroke from where it was to where it is.
+  let asp = vec2f(sim.aspect, 1.0);
+  let q = (uv - sim.from0) * asp;
+  let along = (sim.to - sim.from0) * asp;
+  let k = clamp(dot(q, along) / max(dot(along, along), 1e-9), 0.0, 1.0);
+  let d = length(q - along * k);
+  let bite = sim.graze * smoothstep(sim.reach, sim.reach * 0.35, d);
+
+  let feed = sim.feed + drift * 0.0032;
+  let kill = sim.kill + drift * 0.0008;
 
   let a = s.r;
   let b = s.g;
   let reaction = a * b * b;
 
-  var na = a + (0.21 * lap.r - reaction + feed * (1.0 - a));
-  var nb = b + (0.105 * lap.g + reaction - (feed + kill) * b);
-
-  // The pointer paints B into the medium.
-  let d = length((uv - sim.mouse) * vec2f(sim.aspect, 1.0));
-  nb += sim.inject * smoothstep(0.06, 0.0, d);
+  let na = a + (0.21 * lap.r - reaction + feed * (1.0 - a));
+  let nb = b + (0.105 * lap.g + reaction - (feed + kill) * b) - bite * 0.045 * b;
 
   return vec4f(clamp(na, 0.0, 1.0), clamp(nb, 0.0, 1.0), 0.0, 1.0);
 }
