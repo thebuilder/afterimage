@@ -27,6 +27,8 @@ struct Bolt {
   seed: f32,
 }
 var<private> bolts: array<Bolt, 6>;
+/// Light of all the bolts together, and of the ones the hand has called.
+var<private> total: f32;
 
 /// 1D noise with straight runs between corners. Lightning has kinks, not
 /// curves, so the interpolation stays linear.
@@ -49,7 +51,6 @@ fn channel(p: vec2f, a: vec2f, b: vec2f, seed: f32, t: f32, wide: f32, soft: f32
   let dir = ab / len;
   let q = p - a;
   let u = dot(q, dir) / len;
-  if (u < -0.08 || u > 1.08) { return vec3f(0.0); }
   let v = clamp(u, 0.0, 1.0);
   let side = dot(q, vec2f(-dir.y, dir.x));
   let env = pow(max(sin(v * 3.14159265), 0.0), 0.6);
@@ -63,12 +64,12 @@ fn channel(p: vec2f, a: vec2f, b: vec2f, seed: f32, t: f32, wide: f32, soft: f32
   return (vec3f(0.92, 0.95, 1.0) * hot * 7.0 / (1.0 + soft * 60.0) + vec3f(0.27, 0.24, 1.0) * sheath * 0.42) * taper;
 }
 
-fn lightning(p: vec2f, t: f32, soft: f32) -> vec3f {
+fn lightning(p: vec2f, t: f32, soft: f32, last: i32) -> vec3f {
   var c = vec3f(0.0);
-  for (var i = 0; i < ARCS; i++) {
+  for (var i = 0; i < last; i++) {
     let k = bolts[i];
     if (k.power < 0.004) { continue; }
-    var l = channel(p, k.a, k.b, k.seed, t, 0.7, soft);
+    var l = channel(p, k.a, k.b, k.seed, t, 0.7 + max(k.power - 1.0, 0.0) * 0.9, soft);
     // Two forks leave the main channel and die in the air.
     let dir = k.b - k.a;
     let nrm = vec2f(-dir.y, dir.x) / max(length(dir), 1e-3);
@@ -138,6 +139,191 @@ fn coil(p: vec3f) -> vec2f {
   return d;
 }
 
+/// The colour of a spark once it has gone some way through the air.
+const LAMP: vec3f = vec3f(0.66, 0.60, 1.0);
+/// Half width, depth and height of the hall behind the coil.
+const HALL: vec3f = vec3f(5.4, 5.0, 4.9);
+
+/// Light the bolts throw on a surface far away, one lamp to a bolt.
+fn wash(pos: vec3f, n: vec3f) -> f32 {
+  var d = 0.0;
+  for (var i = 0; i < ARCS; i++) {
+    let v = vec3f(mix(bolts[i].a, bolts[i].b, 0.5), 0.0) - pos;
+    let l2 = dot(v, v) + 0.1;
+    d += bolts[i].power * max(dot(v, n), 0.0) / (l2 * sqrt(l2)) * 2.4;
+  }
+  return d;
+}
+
+/// One bay of brick wall: `u` runs along it, `v` up. A tall arched window with
+/// iron bars sits between two piers.
+fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, px: f32) -> vec3f {
+  let bay = 2.7;
+  let x = (fract(u / bay + 0.5) - 0.5) * bay;
+  let ax = abs(x);
+  // Distance to the window's outline: straight sides, a round head.
+  let head = 2.75;
+  let half = 0.62;
+  let win = select(max(ax - half, 1.05 - v), length(vec2f(ax, v - head)) - half, v > head);
+  // Piers stand proud of the wall and catch the light on their edges.
+  let pier = 1.0 - smoothstep(0.0, 0.012 + px, abs(ax - 1.13));
+  let onPier = step(1.13, ax);
+
+  let course = v / 0.085;
+  let row = floor(course);
+  let b = vec2f(u / 0.26 + 0.5 * fract(row * 0.5) * 2.0, course);
+  let cell = floor(b);
+  let f = abs(fract(b) - 0.5);
+  let keep = 1.0 - smoothstep(0.012, 0.045, px);
+  let joint = smoothstep(0.42 , 0.47, max(f.x * 1.0 + 0.0, f.y * 0.93)) * keep;
+  let tone = 0.62 + 0.55 * mix(0.5, hash21(cell), keep) + 0.30 * (fbm(vec2f(u, v) * 1.1) - 0.5);
+  var skin = vec3f(0.46, 0.20, 0.13) * tone;
+  skin = mix(skin, vec3f(0.17, 0.16, 0.16), joint * 0.8);
+  // Damp climbs from the floor, soot hangs under the roof.
+  skin *= mix(0.55, 1.0, smoothstep(0.0, 1.0, v + 0.5 * fbm(vec2f(u * 0.9, 3.0)))) * (1.0 - 0.35 * smoothstep(3.2, 4.8, v));
+  skin *= 1.0 + 0.25 * onPier;
+
+  let light = wash(pos, n);
+  let rake = wash(pos, normalize(n * 0.4 + along * select(-1.0, 1.0, x > 0.0) * -1.0));
+  var col = skin * (LAMP * light + vec3f(0.020, 0.026, 0.045));
+  col += skin * LAMP * pier * rake * 0.9;
+
+  if (win < 0.16) {
+    // Reveal, sill and arch of dressed stone, then the panes: night outside.
+    let stone = smoothstep(0.16, 0.16 - px - 0.004, win);
+    col = mix(col, vec3f(0.42, 0.40, 0.40) * (0.75 + 0.4 * fbm(vec2f(u, v) * 5.0)) * (LAMP * light + vec3f(0.022, 0.028, 0.048)), stone);
+    let deep = smoothstep(px + 0.004, 0.0, win);
+    let bars = min(abs(fract(x / 0.31) - 0.5) * 0.31, abs(fract(v / 0.42) - 0.5) * 0.42);
+    let iron = smoothstep(0.013 + px, 0.013 - px * 0.5, bars);
+    let pane = floor(vec2f(x / 0.31 + 0.5, v / 0.42 + 0.5));
+    let sky = mix(vec3f(0.030, 0.085, 0.110), vec3f(0.010, 0.030, 0.055), smoothstep(1.0, 3.4, v)) * (0.55 + 0.9 * hash21(pane + floor(u / bay) * 7.0)) * (0.6 + 0.8 * fbm(vec2f(u, v) * 1.6 + 9.0));
+    let flash = vec3f(0.45, 0.45, 1.0) * total * 0.022 * (0.5 + hash21(pane + 3.0));
+    col = mix(col, mix(sky + flash, vec3f(0.004), iron), deep);
+    // The reveal's own shade.
+    col *= 1.0 - 0.6 * smoothstep(0.045, 0.0, abs(win)) * deep;
+  }
+  // An iron crane rail runs round the hall above the windows.
+  let rail = abs(v - 3.92);
+  if (rail < 0.16) {
+    let edge = smoothstep(0.13 + px, 0.13 - px, rail);
+    let web = 0.35 + 0.65 * smoothstep(0.085, 0.10, rail);
+    let rivet = smoothstep(0.020 + px, 0.012, length(vec2f((fract(u / 0.22) - 0.5) * 0.22, rail - 0.112)));
+    col = mix(col, vec3f(0.10, 0.10, 0.12) * web * (vec3f(0.5, 0.5, 1.0) * light * 1.5 + vec3f(0.02, 0.025, 0.04)) * (1.0 + 1.2 * rivet), edge);
+  }
+  return col;
+}
+
+/// The hall as seen along any ray from inside it, without the floor's wet.
+fn hall(ro: vec3f, rd: vec3f, sharp: f32) -> vec3f {
+  let back = (HALL.y - ro.z) / max(rd.z, 1e-4);
+  let hand = select(-1.0, 1.0, rd.x >= 0.0);
+  let side = (HALL.x * hand - ro.x) / (hand * max(abs(rd.x), 1e-4));
+  let roof = (HALL.z - ro.y) / max(rd.y, 1e-4);
+  let tb = select(1e5, back, rd.z > 1e-4);
+  let tr = select(1e5, roof, rd.y > 1e-4);
+  let d = min(tb, min(side, tr));
+  let pos = ro + rd * d;
+  let px = d * sharp / (1.42 * params.res.y);
+  var col: vec3f;
+  if (d == tr) {
+    // Roof: steel trusses under black boards.
+    let beam = abs(fract(pos.z / 1.6) - 0.5) * 1.6;
+    let purlin = abs(fract(pos.x / 0.8) - 0.5) * 0.8;
+    let steel = max(smoothstep(0.10 + px, 0.10 - px, beam), 0.6 * smoothstep(0.035 + px, 0.035 - px, purlin));
+    col = mix(vec3f(0.035), vec3f(0.16, 0.16, 0.18), steel) * (LAMP * wash(pos, vec3f(0.0, -1.0, 0.0)) + vec3f(0.01, 0.012, 0.022));
+  } else if (d == tb) {
+    col = brick(pos.x - 0.55, pos.y, pos, vec3f(0.0, 0.0, -1.0), vec3f(1.0, 0.0, 0.0), px);
+  } else {
+    col = brick(pos.z, pos.y, pos, vec3f(-hand, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), px / max(abs(rd.x), 0.2));
+  }
+  // The air holds some of the light: distance goes blue and soft.
+  let haze = 1.0 - exp(-d * 0.050);
+  return mix(col, vec3f(0.018, 0.022, 0.050) * (0.30 + 0.36 * min(total, 4.0)), haze);
+}
+
+struct Hit { dist: f32, part: f32 }
+
+fn seek(ro: vec3f, rd: vec3f, near: f32, far: f32, steps: i32) -> Hit {
+  var d = near;
+  for (var i = 0; i < steps; i++) {
+    let h = coil(ro + rd * d);
+    if (h.x < 0.0015) { return Hit(d, h.y); }
+    d += h.x;
+    if (d > far) { break; }
+  }
+  return Hit(1e5, 0.0);
+}
+
+/// The coil's own surfaces. `fine` is 0 in reflections, which skip the detail.
+fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
+  let e = vec2f(1.0, -1.0) * 0.0012;
+  var n = normalize(e.xyy * coil(pos + e.xyy).x + e.yyx * coil(pos + e.yyx).x +
+    e.yxy * coil(pos + e.yxy).x + e.xxx * coil(pos + e.xxx).x);
+  let sky = vec3f(0.030, 0.040, 0.070) * (0.45 + 0.55 * n.y);
+  // Moonlight from the windows on the left, enough to find an edge by.
+  let moon = vec3f(0.060, 0.080, 0.130) * max(dot(n, normalize(vec3f(-0.75, 0.45, -0.50))), 0.0);
+  // The primary glows a little warm onto what stands over it.
+  if (part < 1.5) {
+    // Corrugated aluminium duct bent into a ring: ribs run round the tube.
+    let ang = atan2(pos.z, pos.x);
+    let onTube = smoothstep(RING - 0.06, RING + 0.02, length(pos.xz));
+    let round3 = vec3f(-sin(ang), 0.0, cos(ang));
+    let pitch = px / (length(pos.xz) * TAU / 110.0) / max(abs(dot(n, rd)), 0.15);
+    let rib = (1.0 - smoothstep(0.18, 0.50, pitch)) * onTube;
+    let wave = ang * 110.0;
+    n = normalize(n + round3 * cos(wave) * 0.42 * rib);
+    let r = reflect(rd, n);
+    let groove = mix(1.0, 0.62 + 0.38 * sin(wave), rib);
+    var env = vec3f(0.0);
+    if (r.y < 0.0) {
+      // It looks down on the wet floor and the copper.
+      let at = pos + r * (pos.y / max(-r.y, 0.05));
+      env = vec3f(0.42, 0.44, 1.0) * wash(at, vec3f(0.0, 1.0, 0.0)) * 0.20 + vec3f(0.012, 0.015, 0.028);
+      env += vec3f(0.62, 0.24, 0.09) * exp(-dot(at.xz, at.xz) * 1.6) * (0.10 + 0.22 * total) * 0.55;
+    } else {
+      env = hall(pos, normalize(r + vec3f(0.0, 0.0, 0.0)), 14.0) * 1.3;
+    }
+    let brushed = 0.92 + 0.16 * (vnoise(vec2f(ang * 40.0, pos.y * 260.0)) - 0.5) * fine;
+    var c = (env * 0.80 + lit(pos, n, r, 26.0) * 0.55 + lit(pos, n, r, 160.0) * 0.85) * brushed;
+    c += vec3f(0.62, 0.64, 0.68) * (sky + moon * 1.5 + vec3f(0.30, 0.32, 0.9) * wash(pos, n) * 0.10);
+    c *= groove;
+    // The tube shades its own underside, and the disc in the middle.
+    c *= mix(0.45, 1.0, smoothstep(-0.9, 0.2, n.y));
+    return c;
+  }
+  let r = reflect(rd, n);
+  let fres = pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
+  // Everything below the toroid stands in its shade.
+  let roof = 0.45 + 0.55 * smoothstep(0.0, 0.9, TOP - TUBE - pos.y);
+  if (part < 2.5) {
+    // Copper wire, turn on turn, faded out where they pass under a pixel.
+    let y = pos.y * 62.0;
+    let wire = mix(0.5 + 0.5 * cos(y * TAU), 0.5, smoothstep(0.25, 0.7, px * 62.0));
+    var c = vec3f(0.95, 0.36, 0.13) * (lit(pos, n, r, 14.0) * vec3f(1.6, 1.3, 1.0) + sky + moon * 2.6 + vec3f(0.05, 0.03, 0.02) * total) * (0.18 + 1.02 * wire) * roof;
+    c += vec3f(0.9, 0.45, 0.25) * fres * 0.10;
+    // Two bands of black tape hold the ends of the winding.
+    let tape = smoothstep(0.022 + px, 0.022 - px, min(abs(pos.y - 0.47), abs(pos.y - 1.57)));
+    return mix(c, vec3f(0.02) * (lit(pos, n, r, 30.0) + sky * 6.0), tape);
+  }
+  if (part < 3.5) {
+    // The plinth: black enamel over cast iron, a brass plate and a ring of bolts.
+    let ang = atan2(pos.z, pos.x);
+    let enamel = hall(pos, r, 6.0) * (0.06 + 0.94 * fres) * step(0.0, r.y) + lit(pos, n, r, 60.0) * 0.40;
+    var c = vec3f(0.050, 0.052, 0.062) * (lit(pos, n, r, 6.0) * 2.0 + (sky + moon) * 5.0) + enamel;
+    c *= 1.0 - 0.7 * (1.0 - smoothstep(0.004, 0.010 + px, abs(pos.y - 0.255)));
+    c *= 1.0 - 0.7 * (1.0 - smoothstep(0.004, 0.010 + px, abs(pos.y - 0.055)));
+    if (n.y < 0.5) {
+      let around = (fract(ang / TAU * 18.0) - 0.5) * TAU / 18.0 * 0.66;
+      let stud = length(vec2f(around, pos.y - 0.155));
+      let head = smoothstep(0.024 + px, 0.024 - px, stud);
+      c = mix(c, vec3f(0.62, 0.42, 0.16) * (lit(pos, normalize(n + vec3f(0.0, 0.5, 0.0) * (pos.y - 0.155) / 0.024), r, 10.0) + sky * 3.0 + moon * 3.0), head);
+      c *= 1.0 - 0.6 * smoothstep(0.012, 0.0, abs(stud - 0.031));
+    }
+    return c;
+  }
+  return vec3f(0.98, 0.45, 0.20) * (lit(pos, n, r, 24.0) + (sky + moon) * 2.4 + vec3f(0.05, 0.03, 0.02) * total) * 1.3;
+}
+
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = centered(uv, params.res);
   let aspect = params.res.x / params.res.y;
@@ -146,7 +332,7 @@ fn coil(p: vec3f) -> vec2f {
 
   // The coil stands right of centre on a wide screen, and in the middle of a tall one.
   let shift = vec2f(0.36 * wide, 0.02);
-  let ro = vec3f(0.0, 1.22, mix(-6.3, -4.75, wide));
+  let ro = vec3f(0.0, 1.22, mix(-6.6, -4.85, wide));
   let focal = 1.42;
   let rd = normalize(vec3f(p - shift, focal));
   let toPlane = -ro.z / focal;
@@ -155,7 +341,10 @@ fn coil(p: vec3f) -> vec2f {
   // Aim the bolts. Each lives for a beat, then strikes again somewhere else.
   let hand = ro.xy + (centered(params.mouse, params.res) - shift) * toPlane;
   let grip = params.hand.x;
-  var total = 0.0;
+  let hold = params.hand.y * grip;
+  // A held bolt burns unevenly, as a real one hunts for its path.
+  let roar = 0.82 + 0.18 * zig(t * 17.0);
+  total = 0.0;
   for (var i = 0; i < ARCS; i++) {
     let f = f32(i);
     let clock = t * params.beat * (0.42 + 0.05 * f) + f * 0.37;
@@ -172,136 +361,125 @@ fn coil(p: vec3f) -> vec2f {
     // The hand is the easiest way to ground: one bolt finds it, a press calls three.
     var pull = 0.0;
     if (i == 0) { pull = grip; }
-    if (i == 1 || i == 2) { pull = params.hand.y; }
-    let near = hand + vec2f(h - 0.5, h2 - 0.5) * 0.05;
-    b = mix(b, near, smoothstep(0.25, 0.6, pull));
-    power = mix(power, 1.15 + 0.25 * params.hand.y, smoothstep(0.25, 0.6, pull));
+    if (i == 1 || i == 2) { pull = hold; }
+    // Held right up against the terminal there would be no gap to jump, so the
+    // strike always runs at least an arm's length.
+    let from2 = hand - vec2f(0.0, TOP);
+    let gapLen = length(from2);
+    let far = from2 / max(gapLen, 0.02) * max(gapLen, 1.15) + vec2f(0.0, TOP);
+    let near = far + vec2f(h - 0.5, h2 - 0.5) * (0.05 + 0.10 * f * hold);
+    b = mix(b, vec2f(near.x, max(near.y, 0.0)), smoothstep(0.25, 0.6, pull));
+    let called = select(0.55, 2.6, i == 0) * hold * roar;
+    power = mix(power, 1.10 + called, smoothstep(0.25, 0.6, pull));
     // Leave the toroid on the side facing the target.
     let away = b - vec2f(0.0, TOP);
     let e = normalize(away + vec2f(1e-3, 0.0));
     let root = vec2f(e.x * (RING + TUBE * 0.8), TOP + e.y * TUBE * 0.95);
     bolts[i] = Bolt(root, b, power * params.energy, h * 0.9 + f * 0.31 + 0.05);
-    total += power;
+    total += power * params.energy;
   }
 
   var col = vec3f(0.0);
   // The coil, inside a box so the empty room costs nothing.
-  var dist = 1e5;
-  var part = 0.0;
-  if (abs(here.x) < 0.95 && here.y < TOP + 0.4) {
-    var d = -ro.z - 1.0;
-    for (var i = 0; i < 60; i++) {
-      let h = coil(ro + rd * d);
-      if (h.x < 0.0015) { dist = d; part = h.y; break; }
-      d += h.x;
-      if (d > -ro.z + 1.4) { break; }
-    }
-  }
-
+  var hit = Hit(1e5, 0.0);
+  if (abs(here.x) < 0.95 && here.y < TOP + 0.4) { hit = seek(ro, rd, -ro.z - 1.0, -ro.z + 1.4, 60); }
+  let part = hit.part;
+  let dist = hit.dist;
   let floorAt = select(1e5, -ro.y / rd.y, rd.y < -1e-4);
-  let wallZ = 3.6;
-  let wallAt = (wallZ - ro.z) / rd.z;
-  let idle = vec3f(0.010, 0.012, 0.026);
+  let back = min((HALL.y - ro.z) / rd.z, HALL.x / max(abs(rd.x), 1e-4));
 
   if (part > 0.0) {
-    let pos = ro + rd * dist;
-    let e = vec2f(1.0, -1.0) * 0.0012;
-    let n = normalize(e.xyy * coil(pos + e.xyy).x + e.yyx * coil(pos + e.yyx).x +
-      e.yxy * coil(pos + e.yxy).x + e.xxx * coil(pos + e.xxx).x);
-    let r = reflect(rd, n);
-    let fres = pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
-    if (part < 1.5) {
-      // Spun aluminium: a mirror of a dark room, a pale floor line, and the bolts.
-      // The lathe leaves rings, which spread each light into a streak.
-      let glow = 0.35 + 0.30 * total;
-      var env = mix(vec3f(0.006, 0.007, 0.018), vec3f(0.035, 0.040, 0.085), smoothstep(0.0, 1.0, r.y));
-      env += vec3f(0.20, 0.23, 0.55) * smoothstep(-0.02, -0.10, r.y) * smoothstep(-0.75, -0.12, r.y) * glow * 0.7;
-      env += vec3f(0.55, 0.62, 1.0) * smoothstep(0.30, 0.34, r.y) * (1.0 - smoothstep(0.42, 0.46, r.y)) *
-        (0.5 + 0.5 * smoothstep(-0.4, 0.8, abs(r.x))) * glow * 0.42;
-      // The winding below shows as a copper stain on the underside.
-      env += vec3f(0.60, 0.22, 0.08) * smoothstep(-0.55, -0.95, r.y) * glow * 0.7;
-      let spun = 0.94 + 0.06 * sin(length(pos.xz) * 900.0) * (1.0 - smoothstep(0.3, 0.9, dist * 143.0 / (focal * params.res.y)));
-      col = (env + lit(pos, n, r, 220.0) * 1.3 + lit(pos, n, r, 18.0) * vec3f(0.5, 0.55, 1.0) * 0.10) * spun;
-      col += vec3f(0.45, 0.50, 1.0) * fres * 0.35 * glow;
-    } else if (part < 2.5) {
-      // Copper wire, turn on turn, faded out where they pass under a pixel.
-      let y = pos.y * 62.0;
-      let w = dist * 62.0 / (focal * params.res.y);
-      let wire = mix(0.5 + 0.5 * cos(y * TAU), 0.5, smoothstep(0.25, 0.7, w));
-      col = vec3f(0.95, 0.36, 0.13) * (lit(pos, n, r, 14.0) * vec3f(1.6, 1.3, 1.0) + idle) * (0.22 + 0.98 * wire);
-      col += vec3f(0.9, 0.45, 0.25) * fres * 0.12;
-    } else if (part < 3.5) {
-      col = vec3f(0.10, 0.10, 0.12) * lit(pos, n, r, 20.0) * 1.2 + idle * 0.5;
-      // A machined groove round the drum.
-      col *= 1.0 - 0.6 * (1.0 - smoothstep(0.004, 0.010, abs(pos.y - 0.24)));
-    } else {
-      col = vec3f(0.98, 0.45, 0.20) * (lit(pos, n, r, 24.0) + vec3f(0.03, 0.03, 0.07)) * 1.4;
-    }
-  } else if (floorAt < wallAt) {
-    // Wet concrete: matt where dry, a mirror in the puddles.
+    col = shade(ro + rd * dist, rd, part, dist / (focal * params.res.y), 1.0);
+  } else if (floorAt < back) {
+    // Old screed, worn and wet: matt where dry, a mirror in the puddles.
     let pos = ro + rd * floorAt;
-    let g = fbm(pos.xz * 1.1 + 4.0);
+    let px = floorAt / (focal * params.res.y) / max(-rd.y, 0.06);
+    let g = fbm(pos.xz * vec2f(0.75, 0.95) + 4.0);
     let fine = fbm(pos.xz * 7.0);
-    let wet = smoothstep(0.30, 0.62, g + 0.10 * (fine - 0.5));
+    let wet = smoothstep(0.36, 0.56, g + 0.10 * (fine - 0.5));
     let slab = min(abs(fract(pos.x / 2.4 + 0.21) - 0.5), abs(fract(pos.z / 2.4 + 0.3) - 0.5)) * 2.4;
-    let joint = 1.0 - 0.6 * (1.0 - smoothstep(0.008, 0.012 + 0.004 * floorAt, slab));
+    let joint = 1.0 - 0.6 * (1.0 - smoothstep(0.008, 0.014 + px * 0.5, slab));
+    let crack = smoothstep(0.016 + px * 0.05, 0.0, abs(vnoise(pos.xz * 1.9 + 11.0) - 0.5)) * smoothstep(0.5, 0.7, vnoise(pos.xz * 0.7)) * 0.5;
     // The coil's own shadow is a dark pool under the plinth.
-    let foot = smoothstep(0.55, 1.25, length(pos.xz));
-    var dl = 0.0;
-    for (var i = 0; i < ARCS; i++) {
-      for (var j = 0; j < 3; j++) {
-        let c = mix(bolts[i].a, bolts[i].b, 0.15 + 0.4 * f32(j));
-        let v = vec3f(c, 0.0) - pos;
-        let l2 = dot(v, v) + 0.06;
-        dl += bolts[i].power * max(v.y, 0.03) / (l2 * sqrt(l2));
+    let foot = smoothstep(0.60, 1.20, length(pos.xz));
+    let light = wash(pos, vec3f(0.0, 1.0, 0.0));
+    let albedo = mix(0.10 + 0.22 * fine, 0.07 + 0.06 * fine, wet) * joint * (1.0 - crack);
+    col = (vec3f(0.40, 0.42, 1.0) * light * 1.15 + vec3f(0.026, 0.034, 0.058)) * albedo * (0.30 + 0.70 * foot);
+
+    // The mirror: the coil itself, the bolts, and the hall behind them.
+    let ripple = (vec2f(vnoise(pos.xz * 9.0), vnoise(pos.xz * 9.0 + 31.0)) - 0.5) * mix(0.075, 0.006, wet) +
+      (vec2f(vnoise(pos.xz * 46.0), vnoise(pos.xz * 46.0 + 9.0)) - 0.5) * mix(0.060, 0.0, wet);
+    let mr = normalize(vec3f(rd.x + ripple.x, -rd.y + abs(ripple.y), rd.z));
+    let fres = 0.06 + 0.94 * pow(1.0 - max(-rd.y, 0.0), 4.0);
+    var seen = hall(pos, mr, mix(8.0, 1.5, wet));
+    var clear = 1.0;
+    if (pos.z < 0.7) {
+      let q = pos.xy + mr.xy * (max(-pos.z, 0.0) / mr.z);
+      if (abs(q.x) < 0.9) {
+        let m = seek(pos, mr, max(-pos.z - 0.9, 0.02), -pos.z + 1.2, 44);
+        if (m.part > 0.0) {
+          seen = shade(pos + mr * m.dist, mr, m.part, (floorAt + m.dist) / (focal * params.res.y), 0.0);
+          clear = select(0.0, 1.0, m.part < 1.5 && pos.z < -0.6) * 0.0;
+        }
+      }
+      if (pos.z < 0.0) { seen += lightning(q, t, mix(0.030, 0.0030, wet), ARCS) * clear; }
+    }
+    col = mix(col, seen, fres * mix(0.30, 0.95, wet) * joint);
+    // Rubber cables run from the plinth out of the picture.
+    for (var i = 0; i < 2; i++) {
+      let f = f32(i);
+      let bend = pos.x + 0.62 + 0.34 * f + (0.42 + 0.16 * f) * (pos.z + 0.35) * (0.6 + 0.4 * f) + 0.10 * sin(pos.z * 2.3 + f * 2.0);
+      let off = abs(bend) / sqrt(1.0 + (0.42 + 0.16 * f) * (0.42 + 0.16 * f));
+      let w = 0.036;
+      if (pos.z < -0.30 && off < w * 3.0) {
+        let body = smoothstep(w + px * 0.6, w - px * 0.6, off);
+        let top = sqrt(max(1.0 - off * off / (w * w), 0.0));
+        let cn = normalize(vec3f(bend / w, top + 0.05, 0.0));
+        let rub = vec3f(0.022) * (vec3f(0.5, 0.5, 1.0) * wash(pos, cn) * 3.0 + vec3f(0.05, 0.06, 0.1)) + lit(pos, cn, reflect(rd, cn), 24.0) * 0.12;
+        col *= 1.0 - 0.6 * smoothstep(w * 2.6, w, off);
+        col = mix(col, rub, body);
       }
     }
-    let albedo = mix(0.16 + 0.26 * fine, 0.07 + 0.05 * fine, wet) * joint;
-    col = (vec3f(0.26, 0.31, 0.92) * dl * 0.34 + idle) * albedo * (0.25 + 0.75 * foot);
-    // Mirror: where the reflected ray crosses the plane of the bolts.
-    if (pos.z < 0.0) {
-      let ripple = (vec2f(vnoise(pos.xz * 9.0), vnoise(pos.xz * 9.0 + 31.0)) - 0.5) * mix(0.10, 0.012, wet);
-      let mr = normalize(vec3f(rd.x + ripple.x, -rd.y + ripple.y, rd.z));
-      let q = pos.xy + mr.xy * (-pos.z / mr.z);
-      let fres = 0.10 + 0.90 * pow(1.0 - max(-rd.y, 0.0), 5.0);
-      var seen = lightning(q, t, mix(0.030, 0.0035, wet));
-      // The dark column and toroid block what is behind them.
-      let body = smoothstep(0.02, 0.0, min(abs(q.x) - 0.165, 2.0)) * step(q.y, TOP) +
-        smoothstep(0.02, 0.0, length(vec2f(max(abs(q.x) - RING, 0.0), q.y - TOP)) - TUBE);
-      seen = mix(seen, vec3f(0.16, 0.09, 0.10) * (0.3 + 0.2 * total), clamp(body, 0.0, 1.0) * 0.8);
-      col += seen * mix(0.25, 1.0, wet) * fres * joint * foot;
-    }
-  } else {
-    // The far wall: poured concrete with formwork seams and tie holes.
-    let pos = ro + rd * wallAt;
-    let cell = vec2f(1.8, 1.2);
-    let g = abs(fract(pos.xy / cell + vec2f(0.5, 0.08)) - 0.5) * cell;
-    let seam = smoothstep(0.004, 0.022, min(g.x, g.y));
-    let hole = smoothstep(0.030, 0.045, length(vec2f(g.x, g.y) - vec2f(0.32, 0.26)));
-    let grain = 0.55 + 0.55 * fbm(pos.xy * vec2f(1.3, 0.7)) + 0.2 * (fbm(pos.xy * 9.0) - 0.5);
-    var dl = 0.0;
+    // Where a bolt grounds it leaves the wet boiling with light.
     for (var i = 0; i < ARCS; i++) {
-      let c = mix(bolts[i].a, bolts[i].b, 0.5);
-      let v = vec3f(c, 0.0) - pos;
-      dl += bolts[i].power / dot(v, v);
+      if (bolts[i].b.y < 0.04) {
+        let v = pos - vec3f(bolts[i].b.x, 0.0, 0.0);
+        col += vec3f(0.55, 0.58, 1.0) * bolts[i].power * 0.010 / (dot(v, v) + 0.006);
+      }
     }
-    col = (vec3f(0.20, 0.21, 0.70) * dl * 0.75 + idle * 1.6) * grain * (0.35 + 0.65 * seam) * (0.5 + 0.5 * hole) * 0.62;
+    let haze = 1.0 - exp(-floorAt * 0.030);
+    col = mix(col, vec3f(0.018, 0.022, 0.050) * (0.30 + 0.36 * min(total, 4.0)), haze * 0.6);
+  } else {
+    col = hall(ro, rd, 1.0);
     // The coil throws its own soft shadow behind it.
+    let pos = ro + rd * back;
     col *= 1.0 - 0.35 * exp(-pow(pos.x / 0.9, 2.0)) * smoothstep(3.0, 1.0, pos.y);
   }
 
   // The air on the plane of the bolts, unless something stands in front of it.
+  // The bolt the hand has called comes round the front of the terminal.
   if (dist > -ro.z / rd.z - 0.45 && floorAt > -ro.z / rd.z) {
-    col += lightning(here, t, 0.0);
+    col += lightning(here, t, 0.0, ARCS);
+  } else if (grip > 0.3 && floorAt > -ro.z / rd.z - 0.2) {
+    col += lightning(here, t, 0.0, 1);
   }
+  // Light hanging in the damp air round every channel.
+  var air = 0.0;
+  for (var i = 0; i < ARCS; i++) {
+    let ab = bolts[i].b - bolts[i].a;
+    let u = clamp(dot(here - bolts[i].a, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    let v = here - bolts[i].a - ab * u;
+    air += bolts[i].power / (dot(v, v) * 7.0 + 0.45);
+  }
+  col += vec3f(0.16, 0.13, 0.62) * air * 0.030;
   // Corona: the violet breath round the toroid, and a spark at the fingertip.
   let ring = length(vec2f(max(abs(here.x) - RING, 0.0), here.y - TOP));
   let open = select(1.0, 0.0, part > 0.0);
-  col += vec3f(0.30, 0.20, 0.95) * open * exp(-max(ring - TUBE, 0.0) * 5.5) * 0.20 * params.energy * (0.7 + 0.2 * total);
-  let tip = length(here - hand);
-  col += vec3f(0.60, 0.66, 1.0) * (0.0022 / (tip * tip + 0.0016)) * smoothstep(0.3, 0.8, grip) * params.energy * 0.6;
+  col += vec3f(0.34, 0.20, 0.95) * open * exp(-max(ring - TUBE, 0.0) * 7.0) * 0.16 * params.energy * (0.7 + 0.2 * total);
+  let tip = length(here - bolts[0].b);
+  col += vec3f(0.60, 0.66, 1.0) * (0.0026 / (tip * tip + 0.0016)) * smoothstep(0.3, 0.8, grip) * params.energy * (0.6 + 1.6 * hold);
 
-  col = filmic(col * 1.05);
+  col = filmic(col * 1.15);
   col = pow(col, vec3f(1.0 / 1.25));
   col *= 1.0 - 0.45 * smoothstep(0.45, 1.05, length((uv - 0.5) * vec2f(1.15, 1.0)));
   return vec4f(col + dither(uv, params.res), 1.0);
