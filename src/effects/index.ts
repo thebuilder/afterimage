@@ -15,9 +15,8 @@ import letterlightWgsl from "@/shaders/letterlight.wgsl"
 import windwallWgsl from "@/shaders/windwall.wgsl"
 
 import { createFlux } from "./flux/pipeline"
-import fluxAdvect from "./flux/advect.wgsl"
-import fluxSplat from "./flux/splat.wgsl"
-import fluxFade from "./flux/fade.wgsl"
+import fluxTrace from "./flux/trace.wgsl"
+import fluxThread from "./flux/thread.wgsl"
 import fluxPresent from "./flux/present.wgsl"
 
 import { createReaction } from "./reaction/pipeline"
@@ -209,21 +208,12 @@ const ENTRIES: readonly Entry[] = [
     },
     accent: "#ff8fc4",
     controls: [
-      ctl("exposure", "Exposure", 0.2, 2.5, 0.01, 1),
-      ctl("flow", "Flow", 0.1, 2.5, 0.01, 1),
-      ctl("persistence", "Trail", 0.75, 0.985, 0.001, 0.92),
+      ctl("flow", "Current", 0, 2.5, 0.01, 1),
+      ctl("persistence", "Length", 0.4, 1.6, 0.01, 1),
+      ctl("exposure", "Sheen", 0, 2.5, 0.01, 1),
     ],
     create: (setup) =>
-      createFlux(
-        setup,
-        { advect: fluxAdvect, splat: fluxSplat, fade: fluxFade, present: fluxPresent },
-        // Quality scales area, so the population follows it squared: a tile at
-        // 0.85 draws into ~72% of the pixels and gets ~72% of the particles,
-        // which keeps the density of the streaks the same as the hero's. The
-        // floor keeps a tile from thinning out into visible specks, and the
-        // pipeline divides sprite energy by the count, so exposure is unmoved.
-        { count: Math.max(30_000, Math.round(140_000 * Math.min(1, setup.quality) ** 2)) }
-      ),
+createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }),
   },
   {
     id: "blackhole",

@@ -7,17 +7,16 @@ import { root } from "./registry.mjs"
 const load = async (p) => (await resolveShader({ entry: path.join(root, p) })).wgsl
 
 /** `{ id: () => Promise<EffectInstance> }` for every multi-pass effect. */
-export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
+export function multipassSpecs(gpu, tgt) {
   return {
     flux: async () => {
       const { createFlux } = await import(path.join(root, "src/effects/flux/pipeline.ts"))
       const src = {
-        advect: await load("src/effects/flux/advect.wgsl"),
-        splat: await load("src/effects/flux/splat.wgsl"),
-        fade: await load("src/effects/flux/fade.wgsl"),
+        trace: await load("src/effects/flux/trace.wgsl"),
+        thread: await load("src/effects/flux/thread.wgsl"),
         present: await load("src/effects/flux/present.wgsl"),
       }
-      return createFlux({ gpu, target: tgt, quality: 1 }, src, { count: fluxCount })
+      return createFlux({ gpu, target: tgt, quality: 1 }, src)
     },
     ink: async () => {
       const { createInk } = await import(path.join(root, "src/effects/ink/pipeline.ts"))
