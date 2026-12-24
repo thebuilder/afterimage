@@ -17,7 +17,7 @@ struct Flow {
   swirl: f32,
   _a: f32,
   _b: f32,
-  drops: array<Drop, 4>,
+  drops: array<Drop, 6>,
 }
 @group(0) @binding(0) var vel: texture_2d<f32>;
 @group(0) @binding(1) var dye: texture_2d<f32>;
@@ -54,7 +54,7 @@ fn curl(uv: vec2f) -> f32 {
   let p = (uv - 0.5) * vec2f(flow.aspect, 1.0);
   u += vec2f(sin(p.y * 5.0 + flow.time * 0.17), sin(p.x * 4.0 - flow.time * 0.13)) * 0.010 * flow.dt;
 
-  for (var i = 0; i < 4; i++) {
+  for (var i = 0; i < 6; i++) {
     let s = flow.drops[i];
     if (s.r <= 0.0) { continue; }
     let q = (uv - s.at) * vec2f(flow.aspect, 1.0);

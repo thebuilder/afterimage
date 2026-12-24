@@ -8,6 +8,7 @@ export interface LatticeSources {
   readonly mesh: Wgsl
   readonly core: Wgsl
   readonly shadow: Wgsl
+  readonly glow: Wgsl
   readonly present: Wgsl
 }
 
@@ -87,9 +88,15 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
   // to render offscreen and get composited across.
   const scene = makeTarget(gpu, {
     size: [w0, h0],
-    format: "rgba16float",
+    format: "rgba8unorm",
     depth: true,
+    msaa: true,
   })
+  const small = (w: number, h: number): [number, number] => [
+    Math.max(2, Math.round(w / 4)),
+    Math.max(2, Math.round(h / 4)),
+  ]
+  const glow = makeTarget(gpu, { size: small(w0, h0), format: "rgba16float" })
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear" })
 
   const cut = plates(3)
@@ -116,6 +123,7 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
     geometry: geometry(gpu, icosphere({ radius: 1, subdivisions: 4 })),
     cull: "back",
   })
+  const bright = effect(gpu, src.glow, { set: { samp: linear } })
   const present = effect(gpu, src.present, { set: { samp: linear } })
 
   let lastDims: readonly [number, number] = [w0, h0]
@@ -156,7 +164,7 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
     // of the headline; the camera steps back until it fits a narrow one.
     const aspect = lastDims[0] / Math.max(lastDims[1], 1)
     const wide = Math.min(1, Math.max(0, (aspect - 0.8) / 0.7))
-    const dist = 4.55 / Math.min(1, 0.33 + aspect * 0.58)
+    const dist = 4.6 / Math.min(1, 0.30 + aspect * 0.56)
     const shift = [0.34 * wide, 0.05 + 0.2 * (1 - wide)]
 
     // The camera is a scene node: `position` is a live Float32Array, so it is
@@ -193,7 +201,7 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
     const pz = Math.sqrt(Math.max(0, 1 - px * px - py * py))
     const aim = [0, 1, 2].map((i) => right[i] * px + up[i] * py + back[i] * pz)
     const near = 1 - Math.min(1, Math.max(0, (off - 1.5) / 1.2)) * 0.6
-    const want = (0.35 + 0.65 * Math.min(1, inputs.pointer * 2)) * near + (inputs.pressed ? 0.5 : 0)
+    const want = (0.24 + 0.76 * Math.min(1, inputs.pointer * 2)) * near + (inputs.pressed ? 0.5 : 0)
     open += (want - open) * Math.min(1, inputs.dt * 5)
     tap += inputs.dt
     if (inputs.pressed && !held) {
@@ -217,7 +225,7 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
     }
     const shape = {
       time: inputs.time,
-      morph: inputs.controls.morph ?? 0.35,
+      morph: inputs.controls.morph ?? 0.26,
       facets: inputs.controls.facets ?? 7,
       tap: Math.min(tap, 100),
       aim,
@@ -238,8 +246,11 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
       pass.draw(mesh)
     })
 
+    bright.set({ src: scene.color })
+    frame.pass(glow, bright)
     present.set({
       src: scene.color,
+      glow: glow.color,
       present: {
         texel: scene.texelSize,
         middle: [0.5 + shift[0] / 2, 0.5 - shift[1] / 2],
@@ -260,11 +271,13 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
       if (w === lastDims[0] && h === lastDims[1]) return
       lastDims = [w, h]
       scene.resize([w, h])
+      glow.resize(small(w, h))
       camera.set({ aspect: w / Math.max(h, 1) })
     },
     dispose() {
       release(scene)
       release(shade)
+      release(glow)
     },
   }
 }

@@ -19,7 +19,13 @@ const DYE_EDGE = 1180
 /** Pressure steps per frame. Each frame starts from the last answer, so few are enough. */
 const JACOBI = 16
 /** Seconds between drops when nobody is touching the tank. */
-const DRIP = 2.6
+const DRIP = 1.9
+/** The opening: a handful of drops close together, so the tank is never seen empty. */
+const OPENING = [0, 0.18, 0.55, 1.0]
+/** Sources the shaders take per frame: two from the hand, the rest falling. */
+const DROPS = 6
+/** How long one drop goes on streaming behind its own head. */
+const POUR = 1.15
 
 interface Drop {
   at: [number, number]
@@ -78,8 +84,9 @@ export function createInk(setup: EffectSetup, src: InkSources): EffectInstance {
   let hv: [number, number] = [0, 0]
   let bottle = 0
   /** Drops fall on their own clock, and wait while a hand is in the water. */
-  let clock = DRIP * 0.86
+  let clock = 0
   let count = 0
+  const falling: { age: number; n: number }[] = []
 
   function render(frame: Frame, tgt: Target, inputs: FrameInputs) {
     const aspect = tgt.size[0] / Math.max(tgt.size[1], 1)
@@ -110,31 +117,36 @@ export function createInk(setup: EffectSetup, src: InkSources): EffectInstance {
           at: [from[0] + (inputs.mouse[0] - from[0]) * f, from[1] + (inputs.mouse[1] - from[1]) * f],
           vel: [hv[0] * cap * 0.9, hv[1] * cap * 0.9 + (pressed && speed < 0.05 ? 0.12 : 0)],
           ink,
-          r: pressed ? 0.034 : 0.024,
+          r: pressed ? 0.030 : 0.017,
         })
       }
     }
 
-    clock += dt * (inputs.pointer > 0.05 ? 0.35 : 1)
-    if (clock > DRIP) {
-      clock -= DRIP
-      count++
-    }
+    clock += dt * (count >= OPENING.length && inputs.pointer > 0.05 ? 0.35 : 1)
+    const due =
+      count < OPENING.length
+        ? OPENING[count]
+        : OPENING[OPENING.length - 1] + DRIP * (count - OPENING.length + 1)
+    if (clock >= due) falling.push({ age: 0, n: ++count })
     // Each drop is let go just under the surface, right of the middle, and goes
     // on streaming for a moment behind its own head.
-    if (clock < 0.62 && count > 0) {
-      const h = hash(count)
-      const x = 0.40 + 0.46 * hash(count * 3.1 + 1)
-      const f = 1 - clock / 0.62
+    for (const d of falling) {
+      const h = hash(d.n)
+      // Spread by the golden ratio, so two in a row never land together.
+      const x = 0.34 + 0.56 * ((d.n * 0.618 + 0.22) % 1)
+      const y = d.n <= OPENING.length ? 0.05 + 0.16 * hash(d.n + 9) : 0.04 + 0.05 * h
+      const f = 1 - d.age / POUR
       drops.push({
-        at: [x + Math.sin(clock * 9 + h * 6) * 0.004, 0.035 + 0.05 * h],
-        vel: [(h - 0.5) * 0.16, 0.34 * f + 0.10],
-        ink: BOTTLES[(count + bottle) % 3].map((v) => v * (2.6 + 3.4 * f)) as [number, number, number],
-        r: 0.020 + 0.020 * h * f,
+        at: [x + Math.sin(d.age * 9 + h * 6) * 0.004, y],
+        vel: [(h - 0.5) * 0.22, 0.46 * f + 0.14],
+        ink: BOTTLES[(d.n + bottle) % 3].map((v) => v * (2.6 + 4.2 * f)) as [number, number, number],
+        r: 0.030 + (0.026 + 0.022 * h) * f,
       })
+      d.age += dt
     }
-    while (drops.length < 4) drops.push(NONE)
-    const list = drops.slice(0, 4)
+    while (falling.length > 0 && falling[0].age > POUR) falling.shift()
+    while (drops.length < DROPS) drops.push(NONE)
+    const list = drops.slice(0, DROPS)
 
     flow.set({
       vel: vel.read.color,
@@ -168,7 +180,7 @@ export function createInk(setup: EffectSetup, src: InkSources): EffectInstance {
     carry.set({
       dye: dye.read.color,
       vel: vel.read.color,
-      carry: { aspect, dt, fade: inputs.controls.dissipation ?? 0.5, time: inputs.time, drops: list },
+      carry: { aspect, dt, fade: inputs.controls.dissipation ?? 0.35, time: inputs.time, drops: list },
     })
     frame.pass(dye.write, carry)
     dye.swap()

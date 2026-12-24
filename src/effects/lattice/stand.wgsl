@@ -52,7 +52,7 @@ export fn stand(position: vec3f, centre: vec3f, foot: f32, model: mat4x4f, shape
   let twist = (lift * 0.55 + ring * 0.8) * (own - 0.5) * 2.0;
   var arm = position - c;
   arm = arm * cos(twist) + cross(c, arm) * sin(twist);
-  let gap = 0.955 - 0.05 * lift;
+  let gap = 0.925 - 0.05 * lift;
   let local = (c + arm * gap) * mix(out0, 0.80, foot);
   let world = (model * vec4f(local, 1.0)).xyz;
 

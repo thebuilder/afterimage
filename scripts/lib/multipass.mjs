@@ -43,6 +43,7 @@ export function multipassSpecs(gpu, tgt) {
         mesh: await load("src/effects/lattice/mesh.wgsl"),
         core: await load("src/effects/lattice/core.wgsl"),
         shadow: await load("src/effects/lattice/shadow.wgsl"),
+        glow: await load("src/effects/lattice/glow.wgsl"),
         present: await load("src/effects/lattice/present.wgsl"),
       })
     },

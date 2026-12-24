@@ -12,6 +12,7 @@ struct Present {
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> present: Present;
+@group(0) @binding(3) var glow: texture_2d<f32>;
 
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
@@ -24,70 +25,46 @@ fn vnoise(p: vec2f) -> f32 {
   );
 }
 
-fn tone(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 fn untone(c: vec3f) -> vec3f { return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.02); }
 fn at(uv: vec2f) -> vec4f { return textureSampleLevel(src, samp, uv, 0.0); }
 
-/// Smooth the stepped edges: find the edge direction from the brightness and
-/// coverage around the pixel and blend along it.
-fn soft(uv: vec2f) -> vec4f {
-  let t = present.texel;
-  let w = vec4f(0.30, 0.55, 0.12, 0.9);
-  let m = at(uv);
-  let nw = dot(vec4f(tone(at(uv + vec2f(-t.x, -t.y)).rgb), at(uv + vec2f(-t.x, -t.y)).a), w);
-  let ne = dot(vec4f(tone(at(uv + vec2f(t.x, -t.y)).rgb), at(uv + vec2f(t.x, -t.y)).a), w);
-  let sw = dot(vec4f(tone(at(uv + vec2f(-t.x, t.y)).rgb), at(uv + vec2f(-t.x, t.y)).a), w);
-  let se = dot(vec4f(tone(at(uv + vec2f(t.x, t.y)).rgb), at(uv + vec2f(t.x, t.y)).a), w);
-  let c = dot(vec4f(tone(m.rgb), m.a), w);
-  let hi = max(c, max(max(nw, ne), max(sw, se)));
-  let lo = min(c, min(min(nw, ne), min(sw, se)));
-  if (hi - lo < 0.03) { return m; }
-  var d = vec2f((sw + se) - (nw + ne), (nw + sw) - (ne + se));
-  d /= max(min(abs(d.x), abs(d.y)), 0.01) ;
-  d = clamp(d, vec2f(-5.0), vec2f(5.0)) * t;
-  let a = at(uv - d * 0.17);
-  let b = at(uv + d * 0.17);
-  let e = at(uv - d * 0.5);
-  let f = at(uv + d * 0.5);
-  let near = vec4f(tone(a.rgb) + tone(b.rgb), a.a + b.a) * 0.5;
-  let all = near * 0.5 + vec4f(tone(e.rgb) + tone(f.rgb), e.a + f.a) * 0.25;
-  let l = dot(all, w);
-  let pick = select(all, near, l < lo || l > hi);
-  return vec4f(untone(pick.rgb), pick.a);
-}
-
-/// Only the fire is bright enough to bloom.
-fn fire(uv: vec2f, r: f32) -> vec3f {
+/// Light spilled from the fire: a wide disc over the small glow picture.
+fn spill(uv: vec2f, r: f32) -> vec3f {
   var acc = vec3f(0.0);
-  for (var i = 0; i < 10; i++) {
-    let a = f32(i) * 2.39996;
-    let c = at(uv + vec2f(cos(a), sin(a)) * present.texel * r * sqrt((f32(i) + 0.5) / 10.0)).rgb;
-    acc += c * smoothstep(1.1, 2.6, c.r) * smoothstep(0.75, 0.35, c.b / max(c.r, 0.01));
+  // Turned a little differently in every pixel, so the taps never show as rings.
+  let turn = hash21(uv / present.texel) * 6.2832;
+  for (var i = 0; i < 28; i++) {
+    let a = f32(i) * 2.39996 + turn;
+    acc += textureSampleLevel(glow, samp, uv + vec2f(cos(a) / present.aspect, sin(a)) * r * sqrt((f32(i) + 0.5) / 28.0), 0.0).rgb;
   }
-  return acc / 10.0;
+  return acc / 28.0;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let asp = vec2f(present.aspect, 1.0);
   let q = (uv - present.middle) * asp / present.size;
 
-  // Plaster sweep, lit from the window up on the left.
+  // Plaster wall in deep slate, lit from the window up on the left.
   let p = uv * asp;
-  let trowel = vnoise(p * vec2f(2.2, 3.4) + 4.0) * 0.6 + vnoise(p * vec2f(7.0, 9.0)) * 0.28 + vnoise(p * vec2f(60.0, 60.0)) * 0.12;
-  var wall = mix(vec3f(0.50, 0.475, 0.45), vec3f(0.23, 0.215, 0.21), smoothstep(-0.3, 1.45, dot(uv, vec2f(0.55, 0.85))));
-  wall *= 0.90 + 0.20 * trowel;
-  // Shadow of the ball on the sweep: thrown down and right, softening as it goes.
-  let s = q - vec2f(0.55, 0.62);
+  let trowel = vnoise(p * vec2f(1.7, 2.6) + 4.0) * 0.55 + vnoise(p * vec2f(5.0, 7.0)) * 0.27 + vnoise(p * vec2f(21.0, 26.0)) * 0.12 + vnoise(p * vec2f(190.0, 190.0)) * 0.06;
+  let fall = length((uv - vec2f(0.18, 0.02)) * vec2f(present.aspect * 0.62, 0.95));
+  var wall = mix(vec3f(0.235, 0.275, 0.285), vec3f(0.036, 0.046, 0.054), smoothstep(0.0, 1.25, fall));
+  wall *= 0.80 + 0.40 * trowel;
+  // The shadow of the ball: thrown down and right, sharper near where it touches
+  // the light's edge and softer the further it falls.
+  let s = q - vec2f(0.62, 0.70);
   let along = dot(s, normalize(vec2f(0.66, 0.75)));
-  let shade = 1.0 - smoothstep(0.55 , 1.55 + 0.25 * max(along, 0.0), length(s));
-  wall *= mix(vec3f(1.0), vec3f(0.36, 0.33, 0.36), shade);
+  let shade = 1.0 - smoothstep(0.78, 1.24 + 0.30 * max(along, 0.0), length(s));
+  wall *= mix(vec3f(1.0), vec3f(0.20, 0.19, 0.22), shade);
   // The core lights the plaster close to the ball.
-  wall += vec3f(0.30, 0.085, 0.02) * exp(-max(length(q) - 1.0, 0.0) * 2.3) * 0.55;
+  let far = max(length(q) - 0.92, 0.0);
+  wall += vec3f(0.42, 0.095, 0.016) * exp(-far * 2.6) * (0.55 + 0.35 * trowel);
 
-  let ball = soft(uv);
-  var col = wall * (1.0 - clamp(ball.a, 0.0, 1.0)) + ball.rgb;
-  let k = present.size / 0.27 / (present.texel.y * 900.0);
-  col += fire(uv, 9.0 * k) * 0.16 + fire(uv, 34.0 * k) * 0.24;
-  col = filmic(col * 1.08);
+  let shell = at(uv);
+  let root = shell.rgb / max(shell.a, 0.001);
+  let ball = untone(root * root);
+  var col = mix(wall, ball, clamp(shell.a, 0.0, 1.0));
+  col += spill(uv, 0.030 * present.size / 0.27) * 0.20 + spill(uv, 0.11 * present.size / 0.27) * 0.26;
+  col = filmic(col * 1.12);
   return vec4f(col + dither(uv, 1.0 / present.texel), 1.0);
 }

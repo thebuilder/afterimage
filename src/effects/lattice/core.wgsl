@@ -18,5 +18,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) p: vec3f }
   let p = normalize(in.p);
   let a = fbmSimplex3d(p * 2.6 + vec3f(0.0, core.time * 0.06, 0.0), 3, 2.1, 0.5);
   let vein = pow(1.0 - min(abs(a) * 2.6, 1.0), 2.0);
-  return vec4f(vec3f(3.0, 0.62, 0.09) * (0.35 + 1.5 * vein) + vec3f(2.2, 1.6, 0.8) * vein * vein * 1.4, 1.0);
+  let col = vec3f(3.4, 0.80, 0.10) * (0.55 + 1.5 * vein) + vec3f(3.2, 2.2, 0.9) * vein * vein * 1.6;
+  return vec4f(sqrt(col / (1.0 + max(col.r, max(col.g, col.b)))), 1.0);
 }

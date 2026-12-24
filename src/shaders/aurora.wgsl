@@ -101,7 +101,7 @@ fn ridge(x: f32, seed: f32) -> f32 {
 fn crest(x: f32) -> f32 {
   let r = clamp((ridge(x * 1.5 + 9.1, 1.0) - 0.36) / 0.36, 0.0, 1.15);
   let mass = 0.40 + 0.60 * smoothstep(-0.9, 0.55, x) * (1.0 - 0.45 * smoothstep(0.55, 1.1, x));
-  return 0.020 + 0.150 * pow(r, 1.5) * mass * 1.25 + 0.012 * r;
+  return 0.020 + 0.255 * pow(r, 1.35) * mass + 0.012 * r;
 }
 
 /// The far shore. Returns the colour and how much of the sky it covers.
@@ -113,14 +113,14 @@ fn land(x: f32, y: f32, glow: vec3f, px: f32) -> vec4f {
   if (y < far + px) {
     // The mountain's body: ribs run down from every peak, drawn as the same
     // ridge noise dragged sideways, so light and shade fall in long facets.
-    let depth = (far - y) / 0.12;
+    let depth = (far - y) / 0.17;
     let drag = x * 3.1 + (far - y) * 2.6;
     let slope = ridge(drag + 0.01, 5.0) - ridge(drag - 0.01, 5.0);
     let rock = vnoise(vec2f(x * 60.0 + (far - y) * 40.0, y * 46.0)) * 0.6 + vnoise(vec2f(x * 130.0, y * 120.0)) * 0.4;
     let snow = smoothstep(0.25, 0.70, rock + 0.42 - depth * 0.42);
     let face = 0.22 + 0.78 * smoothstep(-0.06, 0.10, slope);
-    col = mix(vec3f(0.006, 0.010, 0.018), vec3f(0.045, 0.070, 0.105) * face, snow);
-    col += glow * mix(0.02, 0.16, snow) * face;
+    col = mix(vec3f(0.006, 0.010, 0.018), vec3f(0.095, 0.135, 0.190) * face, snow);
+    col += glow * mix(0.03, 0.30, snow) * face;
     col = mix(col, vec3f(0.018, 0.034, 0.052) + glow * 0.06, smoothstep(0.09, 0.0, y) * 0.75);
     cover = smoothstep(far + px, far - px, y);
   }

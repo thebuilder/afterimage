@@ -1,6 +1,7 @@
 // A sphere cut into triangular plates of white ceramic, each plate a solid
 // prism of its own, riding in and out over a core that burns underneath.
 import { Shape, stand } from "./stand.wgsl";
+import { hash21 } from "../../shaders/common.wgsl";
 
 struct Camera { viewProjection: mat4x4f }
 struct Model { model: mat4x4f }
@@ -71,10 +72,10 @@ fn lit(world: vec3f, n: vec3f, px: vec2f) -> f32 {
   var sum = 0.0;
   for (var i = 0; i < 16; i++) {
     let a = f32(i) * 2.39996 + turn;
-    let o = vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 16.0) * 5.5;
+    let o = vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 16.0) * 9.0;
     let q = clamp(vec2i(at + o), vec2i(0), vec2i(size) - 1);
     let d = textureLoad(shadow, q, 0).r;
-    sum += smoothstep(-0.030, -0.006, d - p.z * SPAN);
+    sum += smoothstep(-0.055, -0.010, d - p.z * SPAN);
   }
   return sum / 16.0;
 }
@@ -104,24 +105,38 @@ fn fs_main(in: Out) -> @location(0) vec4f {
   let r = length(in.world);
   let sunk = clamp((1.10 - r) * 2.6, 0.0, 1.0);
 
-  // Ceramic: warm white, a few plates in celadon and clay.
-  var base = vec3f(0.80, 0.775, 0.735);
-  base = mix(base, vec3f(0.36, 0.52, 0.50), step(0.86, own));
-  base = mix(base, vec3f(0.72, 0.36, 0.22), step(0.955, own));
-  base *= 0.93 + 0.12 * fract(own * 37.0);
+  // Ceramic: warm white, a few plates in celadon and clay, each fired a little
+  // differently.
+  var base = vec3f(0.84, 0.80, 0.745);
+  base = mix(base, vec3f(0.30, 0.47, 0.45), step(0.88, own));
+  base = mix(base, vec3f(0.70, 0.31, 0.18), step(0.955, own));
+  base *= 0.88 + 0.20 * fract(own * 37.0);
+  // Glaze pools thicker toward the middle of a plate and breaks thin and brown
+  // over its edges.
+  let thin = smoothstep(0.20, 0.0, e) * (1.0 - wall);
+  base = mix(base, base * vec3f(0.80, 0.66, 0.54), thin * 0.45);
+  let speck = step(0.985, hash21(floor(in.bary.xy * 90.0) + own * 40.0)) * (1.0 - wall) * smoothstep(0.02, 0.008, w);
+  base *= 1.0 - 0.45 * speck;
 
-  var col = base * (vec3f(1.0, 0.95, 0.87) * dif * 2.1 * (1.0 - 0.45 * sunk) + mix(vec3f(0.24, 0.22, 0.21), vec3f(0.40, 0.46, 0.55), sky) * (1.0 - 0.65 * sunk));
-  // Glaze on the top faces only; the cut sides are raw clay.
+  // Open shade on the far side is lit back by the room, never dead.
+  let shade = mix(vec3f(0.17, 0.125, 0.105), vec3f(0.26, 0.31, 0.37), sky);
+  let sun3 = vec3f(1.0, 0.93, 0.82) * dif * 2.1 * (1.0 - 0.35 * sunk);
+  var col = base * (sun3 + shade * (1.0 - 0.55 * sunk));
+
+  // Glaze on the top faces; the cut sides are raw, a touch darker.
   let refl = reflect(-view, n);
-  let fres = 0.045 + 0.95 * pow(1.0 - max(dot(n, view), 0.0), 5.0);
-  col += studio(refl) * fres * (1.0 - 0.85 * wall) * 0.9;
+  let fres = 0.05 + 0.95 * pow(1.0 - max(dot(n, view), 0.0), 5.0);
+  col = mix(col, base * vec3f(0.92, 0.84, 0.76) * (sun3 * 0.85 + shade * 0.9), wall);
+  col += studio(refl) * fres * (1.0 - 0.9 * wall);
 
-  // Fire from below: it pours up the side walls and dies toward the rim.
-  let beat = 0.86 + 0.14 * sin(shape.time * 0.9 + own * 5.0);
-  let raw = mix(vec3f(0.62, 0.52, 0.45), base, 0.4);
-  let heat = wall * pow(depth, 1.35) * beat;
-  let shut = 1.0 - 0.80 * smoothstep(0.0, 0.5, depth);
-  col = mix(col, raw * (0.10 + 0.5 * dif) * shut, wall);
-  col += vec3f(3.6, 0.92, 0.16) * heat * 1.25 + vec3f(2.4, 1.5, 0.7) * pow(heat, 5.0) * 1.6;
-  return vec4f(col, 1.0);
+  // Fire from below: it pours up the side walls, white at the foot, and dies in
+  // deep red before it reaches the rim. It also catches the bevels.
+  let beat = 0.88 + 0.12 * sin(shape.time * 0.9 + own * 5.0);
+  let glow = wall * clamp((1.24 - r) / 0.36, 0.0, 1.0) * beat;
+  col *= 1.0 - 0.55 * wall * smoothstep(0.05, 0.45, depth);
+  col += vec3f(2.6, 0.34, 0.03) * pow(glow, 1.7) + vec3f(4.2, 1.9, 0.45) * pow(glow, 4.0) * 1.7;
+  col += vec3f(0.60, 0.16, 0.03) * bevel * (0.25 + 0.75 * max(-dot(n, key), 0.0)) * beat * 0.55;
+  // Folded below one and stored as a square root, so eight bits hold it and the
+  // edges average cleanly. The last pass undoes both.
+  return vec4f(sqrt(col / (1.0 + max(col.r, max(col.g, col.b)))), 1.0);
 }

@@ -37,7 +37,7 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   let near = exp(-dot(v, v) * 0.75) * params.hand.x;
   let drag = vec2f(params.hand.z, -params.hand.w);
   p -= drag * near * 0.16;
-  p += v * near * (0.22 + 0.45 * params.hand.y);
+  p += v * near * (0.22 + 0.26 * params.hand.y);
 
   let q = rot2(-0.62) * p;
   let bend = vnoise(q * vec2f(0.50, 0.42) + vec2f(t * 0.045, -t * 0.03)) - 0.5;
@@ -47,11 +47,11 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   // Broad folds, then narrower ones riding on their shoulders where it gathers.
   var h = pleat(x * 3.4 + t * 0.10) * 0.60;
   h += pleat(x * 6.9 + sway * 6.0 - t * 0.07) * 0.24 * smoothstep(0.20, 0.70, calm);
-  h += pleat(x * 15.0 + bend * 14.0 + sway * 9.0) * 0.085 * smoothstep(0.40, 0.80, calm + near * 0.5);
+  h += pleat(x * 15.0 + bend * 14.0 + sway * 9.0) * 0.085 * smoothstep(0.40, 0.80, calm + near * 0.25);
   h += (vnoise(q * vec2f(1.5, 0.5) + 3.0) - 0.5) * 0.35;
   // Fine creases radiate from the grip.
   let a = atan2(v.y, v.x);
-  h += near * 0.05 * params.hand.y * sin(a * 11.0 + vnoise(v * 3.0) * 4.0) * smoothstep(0.02, 0.4, length(v));
+  h += near * 0.045 * params.hand.y * sin(a * 7.0 + vnoise(v * 2.0) * 5.0) * smoothstep(0.05, 0.55, length(v));
   return h;
 }
 
