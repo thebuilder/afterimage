@@ -1,7 +1,6 @@
 // Event Horizon: photons integrated through a Schwarzschild-like potential,
 // with an accretion disk sampled where a ray crosses the equatorial plane.
 import { centered, filmic, dither, hash21, rot2 } from "./common.wgsl";
-import { fbmSimplex2d } from "@vgpu/wgsl-std/noise/simplex";
 
 struct Params {
   res: vec2f,
@@ -41,7 +40,7 @@ fn starField(dir: vec3f) -> vec3f {
     let s = 34.0 * pow(1.9, f32(i));
     let cell = floor(dir * s);
     let h = hash21(cell.xy + cell.z * 71.0);
-    if (h > 0.978 - 0.006 * f32(i)) {
+    if (h > 0.930 - 0.020 * f32(i)) {
       // Keep the star inside its cell, off the walls, or it is cut in half.
       let j = vec3f(hash21(cell.yz + 3.1), hash21(cell.zx + 9.7), hash21(cell.xy + 5.3)) * 0.4 + 0.3;
       let d = length(fract(dir * s) - j);
@@ -56,13 +55,18 @@ fn starField(dir: vec3f) -> vec3f {
   let cloud = vnoise(dir * 5.0) * 0.55 + vnoise(dir * 11.0) * 0.30 + vnoise(dir * 24.0) * 0.15;
   let band = exp(-pow(lat * 2.2 + (cloud - 0.5) * 0.8, 2.0));
   let lane = smoothstep(0.30, 0.62, cloud);
-  col += band * lane * mix(vec3f(0.030, 0.045, 0.120), vec3f(0.090, 0.070, 0.110), band) * 1.5;
+  col += band * lane * mix(vec3f(0.030, 0.050, 0.135), vec3f(0.150, 0.095, 0.110), band * lane) * (0.8 + 2.2 * smoothstep(0.50, 0.75, cloud));
+  // A far emission nebula, rose and teal, off to one side of it.
+  let far = vnoise(dir * 3.1 + 7.0) * 0.6 + vnoise(dir * 8.3 + 2.0) * 0.4;
+  col += smoothstep(0.52, 0.86, far) * mix(vec3f(0.020, 0.075, 0.095), vec3f(0.130, 0.030, 0.070), cloud) * 1.7;
   return col;
 }
 
 /// Disk emission at a point in the equatorial plane. `beam` is how much the gas
 /// there is moving toward the eye: it brightens, and it turns bluer.
-fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
+/// `foot` is the width one pixel covers there: streaks finer than that fade to
+/// their average, because the lens squeezes the far images down to a few pixels.
+fn diskColor(pos: vec3f, t: f32, beam: f32, foot: f32) -> vec4f {
   let r = length(pos.xz);
   if (r < DISK_IN || r > DISK_OUT) { return vec4f(0.0); }
 
@@ -70,16 +74,29 @@ fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
   // staggered clocks and each fades out before it winds too tight.
   let omega = 3.4 / pow(r, 1.5);
   var n = 0.0;
+  var lumps = 0.0;
   for (var i = 0; i < 2; i++) {
-    let clock = fract(t / 24.0 + 0.5 * f32(i));
-    let a = (clock * 24.0 + 6.0) * omega;
-    let q = rot2(a) * pos.xz;
+    let clock = fract(t / 16.0 + 0.5 * f32(i));
+    let age = clock * 16.0 + 4.0;
+    let q = rot2(age * omega) * pos.xz;
     let w = 1.0 - abs(clock * 2.0 - 1.0);
-    let ringy = fbmSimplex2d(vec2f(r * 2.0, f32(i) * 9.0) + q * 0.34, 4, 2.2, 0.55);
-    let fine = fbmSimplex2d(q * 1.1 + vec2f(0.0, r * 2.2), 3, 2.3, 0.55);
-    n += w * (ringy * 0.75 + fine * 0.45);
+    // How many times faster the winding makes the pattern change along r.
+    let wound = 1.0 + 1.5 * age * omega;
+    let seed = f32(i) * 19.0;
+    let bend = (vnoise(vec3f(q * 0.55, seed)) - 0.5) * 1.6;
+    var amp = 0.50;
+    var freq = 0.42;
+    for (var o = 0; o < 6; o++) {
+      let keep = 1.0 - smoothstep(0.20, 0.70, foot * freq * wound);
+      if (keep <= 0.0) { break; }
+      n += w * keep * amp * (vnoise(vec3f(q * freq + bend, r * freq * 1.6 + seed)) - 0.5) * 2.0;
+      amp *= 0.74;
+      freq *= 2.03;
+    }
+    lumps += w * vnoise(vec3f(q * 0.30 + 5.0, seed + 3.0));
   }
-  let gas = pow(smoothstep(-0.65, 0.80, n), 1.35) * 1.35 + 0.16;
+  // Bright knots and thin, ragged gaps the stars show through.
+  let gas = pow(smoothstep(-0.62, 0.78, n), 1.5) * (0.65 + 1.25 * lumps) * 1.25 + 0.10;
 
   let radial = smoothstep(DISK_IN, DISK_IN + 0.35, r) * (1.0 - smoothstep(DISK_OUT * 0.55, DISK_OUT, r));
   // A press drops a cloud of gas onto the disk. It falls in along a spiral,
@@ -101,7 +118,7 @@ fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
   hot = mix(hot, vec3f(1.0, 0.80, 0.52), smoothstep(0.38, 1.05, temp));
   hot = mix(hot, vec3f(0.80, 0.90, 1.12), smoothstep(1.15, 1.9, temp));
   let glow = hot * radial * (gas + flare) * (0.16 + pow(temp, 1.4) * 1.35) * beam;
-  return vec4f(glow, clamp(radial * (gas * 0.75 + flare), 0.0, 0.92));
+  return vec4f(glow, clamp(radial * (0.35 + gas * 0.95 + flare), 0.0, 0.97));
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -116,7 +133,7 @@ fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
   let pitch = 0.05 + params.tilt * 0.34 - m.y * 0.75;
   // A narrow screen steps back until the whole disk fits it.
   let dist = 15.5;
-  let lens = 2.4 * mix(0.52, 1.0, smoothstep(0.45, 1.25, aspect));
+  let lens = 2.4 * mix(0.46, 1.0, smoothstep(0.45, 1.25, aspect));
   let ro = vec3f(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist;
 
   let fwd = normalize(-ro);
@@ -131,6 +148,8 @@ fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
   var captured = false;
   // What the nearer layers of gas still let through.
   var clear = 1.0;
+  var crossed = 0.0;
+  let pixel = 1.0 / (lens * params.res.y);
 
   // Conserved specific angular momentum of the photon. The deflection term
   // -1.5 h² r̂ / r⁵ is the standard weak-field correction that produces the
@@ -149,6 +168,21 @@ fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
     rd = normalize(rd + accel * dt);
     pos += rd * dt;
 
+    // Thin hot gas stands above and below the sheet. It gives the disk a body
+    // when it is seen edge on, and a glow that spills over the hole's rim.
+    let plane = length(pos.xz);
+    if (plane > DISK_IN * 0.72 && plane < DISK_OUT * 1.1) {
+      let tall = 0.10 + 0.055 * plane;
+      let puff = exp(-pos.y * pos.y / (tall * tall));
+      if (puff > 0.02) {
+        let reach = smoothstep(DISK_IN * 0.72, DISK_IN * 1.15, plane) * smoothstep(DISK_OUT * 1.1, DISK_OUT * 0.45, plane);
+        let heat = pow(DISK_IN / plane, 1.6);
+        let side = 1.0 - 0.42 * dot(vec3f(-pos.z, 0.0, pos.x) / plane, rd);
+        let wisps = 0.35 + 1.3 * vnoise(vec3f(rot2(t * 3.4 / pow(plane, 1.5) * 0.12) * pos.xz * 1.3, pos.y * 3.0));
+        col += mix(vec3f(0.75, 0.16, 0.04), vec3f(1.0, 0.62, 0.30), clamp(heat, 0.0, 1.0)) * puff * reach * heat * side * side * wisps * dt * 0.16 * clear;
+      }
+    }
+
     // Equatorial plane crossing: interpolate to the exact crossing point so the
     // disk has a clean edge instead of a stair-stepped one.
     if (prevY * pos.y < 0.0) {
@@ -158,7 +192,9 @@ fn diskColor(pos: vec3f, t: f32, beam: f32) -> vec4f {
       let vel = normalize(vec3f(-hitP.z, 0.0, hitP.x));
       let speed = 0.40 / sqrt(max(length(hitP.xz) / DISK_IN, 1.0));
       let doppler = 1.0 / (1.0 + speed * dot(vel, rd));
-      let e = diskColor(hitP, t, pow(doppler, 2.0));
+      let foot = length(hitP - ro) * pixel / max(abs(rd.y), 0.06) * (1.0 + 7.0 * crossed);
+      crossed += 1.0;
+      let e = diskColor(hitP, t, pow(doppler, 2.0), foot);
       col += e.rgb * clear;
       clear *= 1.0 - e.a;
     }

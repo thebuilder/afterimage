@@ -65,16 +65,20 @@ fn normalAt(p: vec3f, t: f32, w: f32) -> vec3f {
 }
 
 /// One rectangular softbox hanging flat at height `y`, as a mirror sees it from
-/// `ro`: hard edges, a brighter middle, and a black frame round it.
+/// `ro`: a bright middle that falls off toward a crisp frame.
 fn softbox(ro: vec3f, rd: vec3f, y: f32, c: vec2f, half: vec2f) -> f32 {
   if (rd.y < 0.02) { return 0.0; }
   let hit = ro + rd * ((y - ro.y) / rd.y);
   let q = abs(hit.xz - c) - half;
-  let edge = 0.03 + 0.06 / rd.y * 0.2;
+  let edge = 0.05 + 0.02 / rd.y;
   let inside = (1.0 - smoothstep(-edge, edge, q.x)) * (1.0 - smoothstep(-edge, edge, q.y));
+  // Light spills past the frame a little, as it does through any real lens.
+  let out = max(q, vec2f(0.0));
+  let spill = 0.045 * exp(-length(out) * 1.6);
   // The baffle: thin black ribs across the diffuser.
   let rib = smoothstep(0.02, 0.05, abs(fract((hit.x - c.x) / half.x * 1.5) - 0.5));
-  return inside * (0.75 + 0.25 * rib) * (0.70 + 0.45 * exp(-length((hit.xz - c) / half)));
+  let mid = (hit.xz - c) / half;
+  return inside * (0.78 + 0.22 * rib) * (0.16 + 1.10 * exp(-dot(mid, mid) * 1.25)) + spill;
 }
 
 /// The studio: a deep blue room with a warm wall of light on one side.
@@ -85,14 +89,14 @@ fn room(ro: vec3f, rd: vec3f, boxes: f32) -> vec3f {
   let side = rd.x / max(length(rd.xz), 1e-3);
   let warm = mix(vec3f(0.42, 0.09, 0.34), vec3f(1.55, 0.46, 0.10), smoothstep(-0.75, 0.55, side));
   c += warm * exp(-abs(el - 0.02) * 6.0) * (0.35 + 0.65 * smoothstep(-0.9, 0.7, side)) * step(-0.2, rd.z);
-  if (boxes < 0.5) { return c; }
+  if (boxes < 0.01) { return c; }
   // Overhead boxes, a long one in the middle and two narrow ones beside it.
-  c += vec3f(5.2, 5.1, 5.0) * softbox(ro, rd, 4.6, vec2f(1.0, 0.2), vec2f(1.3, 1.9));
-  c += vec3f(1.5, 2.3, 4.2) * softbox(ro, rd, 4.2, vec2f(-3.6, -4.6), vec2f(0.6, 3.0));
-  c += vec3f(5.0, 2.2, 0.8) * softbox(ro, rd, 4.4, vec2f(4.2, -4.4), vec2f(0.5, 2.8));
+  c += boxes * vec3f(5.2, 5.1, 5.0) * softbox(ro, rd, 4.6, vec2f(1.0, 0.2), vec2f(1.3, 1.9));
+  c += boxes * vec3f(1.5, 2.3, 4.2) * softbox(ro, rd, 4.2, vec2f(-3.6, -4.6), vec2f(0.6, 3.0));
+  c += boxes * vec3f(5.0, 2.2, 0.8) * softbox(ro, rd, 4.4, vec2f(4.2, -4.4), vec2f(0.5, 2.8));
   // A cold strip behind the camera, which draws the thin line down each drop.
-  let back = smoothstep(0.90, 0.93, dot(normalize(rd.xz + 1e-4), normalize(vec2f(-0.45, -1.0))));
-  c += vec3f(0.9, 1.4, 2.4) * back * smoothstep(0.02, 0.06, el) * (1.0 - smoothstep(0.62, 0.66, el));
+  let back = smoothstep(0.88, 0.95, dot(normalize(rd.xz + 1e-4), normalize(vec2f(-0.45, -1.0))));
+  c += vec3f(0.9, 1.4, 2.4) * back * smoothstep(0.02, 0.12, el) * (1.0 - smoothstep(0.50, 0.66, el));
   return c;
 }
 
@@ -118,7 +122,8 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
   let m = (params.mouse - 0.5) * vec2f(1.0, -1.0);
 
   // Portrait frames stand further back so the group still fits.
-  let away = mix(1.55, 1.0, smoothstep(0.5, 1.4, aspect));
+  let away = mix(1.68, 1.0, smoothstep(0.5, 1.4, aspect));
+  let narrow = 1.0 - smoothstep(0.5, 1.2, aspect);
   let ro = vec3f(m.x * 0.5, 1.75 + m.y * 0.35, -5.6 * away);
   let ta = vec3f(-0.62 * smoothstep(0.7, 1.5, aspect), 0.80, 0.0);
   let fwd = normalize(ta - ro);
@@ -135,7 +140,7 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
     let rad = 0.35 + 0.30 * f * (0.62 + 0.10 * sin(t * 0.21 + f));
     let lift = sin(t * (0.30 + 0.035 * f) + f * 1.93);
     let size = 0.50 - 0.045 * f + 0.05 * sin(t * 0.6 + f * 2.0);
-    s.drops[i] = vec4f(cos(a) * rad, 0.72 + 1.02 * lift, sin(a) * rad * 0.8, size);
+    s.drops[i] = vec4f(cos(a) * rad * (1.0 - 0.30 * narrow), 0.72 + (1.02 + 0.35 * narrow) * lift + 0.25 * narrow, sin(a) * rad * 0.8, size);
   }
   s.melt = params.melt;
 
@@ -161,18 +166,21 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
     // the drops. Where the ray escapes it sees the room.
     let start = pos + n * 0.02;
     let d2 = march(start, r, t, 0.03, 30);
+    // Only the open pool shows the room this wide, so its overhead light fades
+    // toward the lens instead of being cut off by the edge of the frame.
+    let open = 1.0 - smoothstep(0.90, 0.99, n.y) * smoothstep(-1.6 * away, -3.0 * away, pos.z);
     var seen: vec3f;
     if (d2 > 0.0) {
       let p2 = start + r * d2;
       let n2 = normalAt(p2, t, 0.004);
       seen = room(p2, reflect(r, n2), 1.0) * 0.80;
     } else {
-      seen = room(pos, r, 1.0);
+      seen = room(pos, r, open);
     }
     col = seen * tint;
     // The far pool dissolves into the glow on the wall.
-    let haze = 1.0 - exp(-max(d - 6.0, 0.0) * 0.16);
-    col = mix(col, room(ro, normalize(vec3f(rd.x, 0.03, rd.z)), 0.0) * 0.55, haze);
+    let haze = max(1.0 - exp(-max(d - 6.4 * away, 0.0) * 0.16), smoothstep(-0.11, -0.004, rd.y) * step(7.0 * away, d));
+    col = mix(col, room(ro, rd, 0.0) * 0.55, haze);
   }
 
   col *= 0.55 + 0.45 * params.exposure;

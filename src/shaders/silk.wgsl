@@ -34,33 +34,45 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   var p = p0;
   // The hand gathers the cloth toward it, and pulls it along as it moves.
   let v = p - hand;
-  let near = exp(-dot(v, v) * 0.75) * params.hand.x;
+  let r2 = dot(v, v);
+  let near = exp(-r2 * 0.75) * params.hand.x;
+  let grip = params.hand.y * params.hand.x;
   let drag = vec2f(params.hand.z, -params.hand.w);
   p -= drag * near * 0.16;
-  p += v * near * (0.22 + 0.26 * params.hand.y);
+  p += v * near * (0.16 + 0.20 * params.hand.y);
 
   let q = rot2(-0.62) * p;
-  let bend = vnoise(q * vec2f(0.50, 0.42) + vec2f(t * 0.045, -t * 0.03)) - 0.5;
-  let sway = vnoise(q * vec2f(1.1, 0.65) + vec2f(4.0 - t * 0.06, t * 0.05)) - 0.5;
-  let x = q.x + bend * 2.1 + sway * 0.62;
+  let bend = vnoise(q * vec2f(0.62, 0.36) + vec2f(t * 0.045, -t * 0.03)) - 0.5;
+  let sway = vnoise(q * vec2f(1.3, 0.72) + vec2f(4.0 - t * 0.06, t * 0.05)) - 0.5;
+  let x = q.x + bend * 1.35 + sway * 0.42;
   let calm = vnoise(q * vec2f(0.55, 0.30) + vec2f(9.0, t * 0.03));
   // Broad folds, then narrower ones riding on their shoulders where it gathers.
-  var h = pleat(x * 3.4 + t * 0.10) * 0.60;
-  h += pleat(x * 6.9 + sway * 6.0 - t * 0.07) * 0.24 * smoothstep(0.20, 0.70, calm);
-  h += pleat(x * 15.0 + bend * 14.0 + sway * 9.0) * 0.085 * smoothstep(0.40, 0.80, calm + near * 0.25);
-  h += (vnoise(q * vec2f(1.5, 0.5) + 3.0) - 0.5) * 0.35;
-  // Fine creases radiate from the grip.
-  let a = atan2(v.y, v.x);
-  h += near * 0.045 * params.hand.y * sin(a * 7.0 + vnoise(v * 2.0) * 5.0) * smoothstep(0.05, 0.55, length(v));
+  var h = pleat(x * 4.2 + t * 0.10) * 0.50;
+  h += pleat(x * 9.0 + sway * 7.0 - t * 0.07) * 0.21 * smoothstep(0.10, 0.65, calm);
+  h += pleat(x * 19.0 + bend * 11.0 + sway * 9.0) * 0.070 * smoothstep(0.28, 0.72, 1.0 - calm);
+  h += (vnoise(q * vec2f(1.5, 0.5) + 3.0) - 0.5) * 0.30;
+  // Held, the sheet draws into creases that all run to the grip, deep beside
+  // it and gone an arm's length away, and the old folds flatten under them.
+  if (grip > 0.001) {
+    let r = sqrt(r2);
+    let a = atan2(v.y, v.x);
+    let twist = a + 0.55 * r + 0.10 * sin(a * 2.0 + 1.0);
+    let star = 0.5 * sin(twist * 7.0 + 0.8 * sin(a * 2.0)) + 0.28 * sin(twist * 12.0 + 2.0);
+    let reach = grip * exp(-r2 * 1.1) * smoothstep(0.0, 0.50, r);
+    h = mix(h, 0.42, 0.88 * (1.0 - exp(-reach * 2.2))) + star * reach * 0.30;
+    h += grip * exp(-r2 * 9.0) * 0.14;
+  }
   return h;
 }
 
-/// Thin-film interference. The path difference grows with the thickness and
-/// with the slant of the light, and each wavelength peaks at its own multiple.
-fn thinFilm(thickness: f32, cosTheta: f32) -> vec3f {
-  let inside = sqrt(1.0 - (1.0 - cosTheta * cosTheta) / 1.9);
-  let path = thickness * inside;
-  return 0.5 - 0.5 * cos(6.2831853 * path * vec3f(1.0, 1.22, 1.48));
+/// Shot silk seen at an angle, 0 square on and 1 edge on: peacock blue, violet,
+/// magenta, copper, and gold right where the cloth turns away.
+fn shot(k: f32) -> vec3f {
+  let x = clamp(k, 0.0, 1.0) * 4.0;
+  var c = mix(vec3f(0.010, 0.190, 0.300), vec3f(0.110, 0.060, 0.400), smoothstep(0.0, 1.0, x));
+  c = mix(c, vec3f(0.480, 0.030, 0.330), smoothstep(1.0, 2.0, x));
+  c = mix(c, vec3f(0.800, 0.130, 0.130), smoothstep(2.0, 3.0, x));
+  return mix(c, vec3f(1.000, 0.500, 0.140), smoothstep(3.0, 4.0, x));
 }
 
 /// Light off threads that all run one way: a band across the fold instead of a
@@ -99,52 +111,51 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
     let step = 0.055 * f32(i) * f32(i) * 0.42;
     let up = cloth(p + key.xy / length(key.xy) * step, t, hand);
     sun = min(sun, 1.0 - clamp((up - h - step * 0.80) * 6.5, 0.0, 1.0));
-    open -= max(up - h, 0.0) * 0.36 / f32(i);
+    open -= max(up - h, 0.0) * 0.62 / f32(i);
   }
-  open = clamp(open, 0.25, 1.0);
+  open = clamp(open, 0.12, 1.0);
 
-  // The weave: warp and weft a few pixels wide, gone before they can shimmer.
-  let q = rot2(-0.62) * p;
-  let cycles = 165.0;
-  let tooSmall = smoothstep(0.22, 0.42, cycles * zoom * 2.55 / params.res.y);
-  let warp = sin(q.x * cycles * 6.2831853) * (1.0 - tooSmall);
-  let weft = sin(q.y * cycles * 5.1) * (1.0 - tooSmall);
-  let slub = vnoise(q * vec2f(7.0, 190.0)) - 0.5;
-  n = normalize(n + vec3f(warp * 0.030, weft * 0.022, 0.0) + vec3f(0.0, slub * 0.010, 0.0));
+  // The weave: a fine twill that lies in the sheet, so it bunches up where the
+  // cloth climbs, and is gone before it can shimmer.
+  let q = rot2(-0.62) * p + vec2f(h * 0.85, h * 0.30);
+  let cycles = 118.0;
+  let steepness = 1.0 + length(g) * 0.9;
+  let tooSmall = smoothstep(0.16, 0.36, cycles * steepness * zoom * 2.55 / params.res.y);
+  let twill = sin((q.x + q.y * 0.55) * cycles * 6.2831853) * (1.0 - tooSmall);
+  let slub = (vnoise(q * vec2f(230.0, 9.0)) - 0.5) * (1.0 - 0.7 * tooSmall);
+  n = normalize(n + vec3f(twill * 0.020 + slub * 0.045, twill * 0.012, 0.0));
 
   // Thread direction follows the sheet over the folds.
   let dir = rot2(0.62) * vec2f(0.0, 1.0);
   let along = normalize(vec3f(dir, dot(g, dir)));
 
   let cosV = clamp(dot(n, view), 0.0, 1.0);
-  let slant = 1.0 - cosV;
-  // Shot silk: one dye in the warp, another in the weft, and the angle picks.
-  let warpDye = vec3f(0.23, 0.035, 0.30);
-  let weftDye = vec3f(0.02, 0.17, 0.33);
-  var dye = mix(warpDye, weftDye, smoothstep(-0.45, 0.45, dot(n.xy, vec2f(0.75, -0.66))));
-  dye = mix(dye, vec3f(0.42, 0.075, 0.13), smoothstep(0.10, 0.50, slant) * 0.55);
-
-  let film = thinFilm(1.05 * params.film + slant * 1.25 + h * 0.22, cosV);
-  let oil = max(mix(vec3f(dot(film, vec3f(0.33))), film, 1.20), vec3f(0.0));
+  // Which dye shows depends on which way the cloth leans, not only how far.
+  let lean = dot(n.xy, normalize(vec2f(0.75, -0.66)));
+  let turn = 0.27 + 0.66 * lean + (h - 0.45) * 0.30 + (params.film - 1.0) * 0.22;
+  let dye = shot(turn);
+  let sheenDye = shot(turn + 0.30);
 
   let kd = max(dot(n, key), 0.0) * sun;
   let rd = max(dot(n, rim), 0.0);
-  var col = dye * (0.10 * open + kd * 1.35);
-  col += dye.zxy * rd * 0.35 * open;
+  var col = dye * (0.06 * open + kd * kd * 1.15);
+  col += shot(turn - 0.25) * rd * 0.30 * open * open;
 
-  let band = satin(n, along, key, view, 48.0) * sun;
-  let tight = satin(n, along, key, view, 320.0) * sun;
-  let back = satin(n, along, rim, view, 60.0) * open;
-  col += mix(vec3f(0.95, 0.72, 0.88), oil * 1.35, 0.72) * band * 0.95;
-  col += vec3f(1.0, 0.94, 0.90) * tight * 1.1;
-  col += mix(vec3f(0.30, 0.65, 0.95), oil, 0.55) * back * 0.75;
-  // Colour gathers where the cloth turns away.
-  col += oil * vec3f(0.80, 0.62, 1.15) * pow(slant, 1.5) * 0.45 * open;
-  col *= (1.0 + (warp * 0.10 + weft * 0.07 + slub * 0.05)) * params.sheen;
+  // Satin light: a broad coloured bloom over each crest, a hot line within it.
+  let band = satin(n, along, key, view, 26.0) * sun;
+  let tight = satin(n, along, key, view, 220.0) * sun;
+  let back = satin(n, along, rim, view, 44.0) * open;
+  col += (sheenDye * 1.5 + vec3f(0.10, 0.07, 0.11)) * band * 0.85;
+  col += mix(sheenDye * 2.0, vec3f(1.0, 0.86, 0.80), 0.45) * tight * 0.80;
+  col += (shot(turn - 0.30) * 1.6 + vec3f(0.02, 0.06, 0.09)) * back * 0.75;
+  // Light that has come through the cloth fills the valleys with its own colour.
+  col += dye * dye * 1.6 * (1.0 - open) * 0.18;
+  col += shot(0.85) * pow(1.0 - cosV, 3.0) * 0.30 * open;
+  col *= (1.0 + twill * 0.14 + slub * 0.16) * params.sheen;
 
   // Quieter in the corner where the title sits.
   col *= 1.0 - 0.42 * smoothstep(0.95, 0.25, length((uv - vec2f(0.0, 1.0)) / vec2f(0.75, 0.75)));
-  col = filmic(col * 1.10);
+  col = filmic(col * 1.45);
   col = pow(col, vec3f(1.0 / 1.25));
   col *= 1.0 - 0.38 * smoothstep(0.42, 1.05, length((uv - 0.5) * vec2f(1.1, 1.0)));
   return vec4f(col + dither(uv, params.res), 1.0);

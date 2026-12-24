@@ -13,9 +13,9 @@ struct Params {
 }
 @group(0) @binding(0) var<uniform> params: Params;
 
-const LAYERS: i32 = 40;
-/// Screen height of the waterline, and how far the lens looks up.
-const SHORE: f32 = -0.235;
+const LAYERS: i32 = 44;
+/// Screen height of the waterline.
+const SHORE: f32 = -0.215;
 
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
@@ -26,117 +26,175 @@ fn vnoise(p: vec2f) -> f32 {
 }
 
 /// Seen from above, an aurora is a few long folded lines. This is how close a
-/// point is to one, with the rays that stand along it.
-fn curtain(p: vec2f, t: f32, storm: f32) -> f32 {
-  let fold = vec2f(vnoise(p * 0.75 + vec2f(t * 0.05, 3.0)), vnoise(p * 0.75 + vec2f(8.0, -t * 0.04))) - 0.5;
-  let kink = vnoise(p * 2.6 + fold * 3.0 + vec2f(-t * 0.14, t * 0.05)) - 0.5;
-  let q = p + fold * 1.9 + kink * (0.20 + 0.45 * storm);
-  // Two lines running roughly east to west at different distances.
-  let a = abs(q.y - 1.75);
-  let b = abs(q.y - 3.35 + 0.35 * sin(q.x * 0.6));
-  let sheet = exp(-a * 9.0) + 0.75 * exp(-b * 6.0) + 0.10 * exp(-a * 1.6);
-  // Rays: brighter and dimmer posts along the curtain, sliding sideways.
-  let ray = vnoise(vec2f(q.x * 7.0 + t * 0.35, q.y * 1.4)) * 0.6 + vnoise(vec2f(q.x * 19.0 - t * 0.6, q.y * 2.0)) * 0.4;
-  let patchy = smoothstep(0.22, 0.72, vnoise(vec2f(p.x * 0.42 - t * 0.05, p.y * 0.3 + 4.0)) + storm * 0.5);
-  return sheet * (0.08 + 1.75 * pow(ray, 2.4)) * (0.12 + 0.88 * patchy) * (1.0 + 1.6 * storm);
+/// point is to one, with the rays that stand along it. `wide` is the length one
+/// step of the march covers, so no line is ever thinner than the march can see.
+fn curtain(p: vec2f, t: f32, storm: f32, wide: f32) -> f32 {
+  let fold = vec2f(vnoise(p * 0.62 + vec2f(t * 0.05, 3.0)), vnoise(p * 0.62 + vec2f(8.0, -t * 0.04))) - 0.5;
+  let kink = vnoise(p * 2.3 + fold * 3.0 + vec2f(-t * 0.14, t * 0.05)) - 0.5;
+  let q = p + fold * 2.1 + kink * (0.24 + 0.26 * storm);
+  // Lines running roughly east to west, one behind the other.
+  let thin = max(0.050, wide * 0.9);
+  let a = abs(q.y - 1.15) / thin;
+  let b = abs(q.y - 1.95) / (thin * 1.2);
+  let c = abs(q.y - 3.30 + 0.35 * sin(q.x * 0.6)) / (thin * 2.0);
+  let sheet = (0.85 * exp(-a) + exp(-b) + 0.95 * exp(-c)) * 0.050 / thin + 0.050 * exp(-b * thin * 1.3);
+  // Rays: bright and dim posts along the curtain, sliding sideways.
+  let fine = 1.0 - smoothstep(0.010, 0.050, wide);
+  let ray = vnoise(vec2f(q.x * 5.0 + t * 0.30, 1.7)) * 0.42 + vnoise(vec2f(q.x * 14.0 - t * 0.45, 5.0)) * 0.33 +
+    mix(0.5, vnoise(vec2f(q.x * 37.0 + t * 0.7, 9.0)), fine) * 0.25;
+  let patchy = smoothstep(0.20, 0.66, vnoise(vec2f(p.x * 0.42 - t * 0.05, p.y * 0.55 + 4.0)) + storm * 0.45);
+  return sheet * (0.10 + 3.3 * pow(ray, 3.0)) * (0.14 + 0.86 * patchy) * (1.0 + 1.5 * storm);
+}
+
+/// Where the hand points, in the map of the high air.
+fn aim() -> vec2f {
+  let mp = centered(params.mouse, params.res);
+  let md = normalize(vec3f(mp.x, max(mp.y - SHORE, 0.03), 0.92));
+  return md.xz * (1.18 / (md.y + 0.16));
 }
 
 /// Light gathered along one ray through the shining layer.
 fn aurora(rd: vec3f, jitter: f32, t: f32) -> vec3f {
   var acc = vec3f(0.0);
   if (rd.y < 0.02) { return acc; }
-  // Where the hand points, in the same map of the high air.
-  let mp = centered(params.mouse, params.res);
-  let md = normalize(vec3f(mp.x, max(mp.y - SHORE, 0.03), 0.92));
-  let at = md.xz * (1.28 / (md.y + 0.16));
+  let at = aim();
   let low = mix(0.10, 0.34, params.fringe);
+  let reach = length(rd.xz) / (rd.y + 0.16);
   for (var i = 0; i < LAYERS; i++) {
     let k = (f32(i) + jitter) / f32(LAYERS);
-    let h = 1.0 + k * k * 0.92;
+    let h = 1.0 + k * k * 0.78;
     let p = rd.xz * (h / (rd.y + 0.16));
     let d = p - at;
-    let storm = params.hand.x * exp(-dot(d, d) * 1.7) * (0.75 + 0.75 * params.hand.y);
-    let e = curtain(p, t, storm);
+    let storm = params.hand.x * exp(-dot(d, d) * 1.3) * (0.70 + 0.80 * params.hand.y);
+    let wide = reach * 1.56 * k / f32(LAYERS) + 0.004;
+    let e = curtain(p, t, storm, wide);
     // Emission by altitude: a hard lower hem, oxygen green, then a long red and
     // violet top that thins out. A storm drives the light lower and pinker.
     let hem = smoothstep(0.0, 0.05, k);
-    let green = vec3f(0.10, 1.00, 0.42) * exp(-pow((k - 0.10) / 0.20, 2.0));
-    let teal = vec3f(0.06, 0.55, 0.70) * exp(-pow((k - 0.36) / 0.20, 2.0)) * 0.55;
-    let violet = vec3f(0.62, 0.13, 0.78) * exp(-pow((k - 0.60) / 0.30, 2.0)) * low * 1.9;
-    let pink = vec3f(1.0, 0.18, 0.42) * exp(-pow((k - 0.03) / 0.035, 2.0)) * (0.35 + 2.2 * storm);
+    let green = vec3f(0.10, 1.00, 0.40) * exp(-pow((k - 0.10) / 0.22, 2.0));
+    let teal = vec3f(0.05, 0.52, 0.72) * exp(-pow((k - 0.38) / 0.20, 2.0)) * 0.60;
+    let violet = vec3f(0.62, 0.12, 0.80) * exp(-pow((k - 0.62) / 0.30, 2.0)) * low * 2.5;
+    let pink = vec3f(1.0, 0.16, 0.42) * exp(-pow((k - 0.03) / 0.035, 2.0)) * (0.40 + 2.4 * storm);
     acc += (green + teal + violet + pink) * e * hem;
   }
   let edge = smoothstep(0.02, 0.12, rd.y);
-  // Overhead you look along the rays, not across them, and they thin out.
-  let over = mix(1.0, 0.42, smoothstep(0.32, 0.62, rd.y));
-  return acc * edge * over * 6.8 / f32(LAYERS) * params.brightness;
+  return acc * edge * 8.6 / f32(LAYERS) * params.brightness;
 }
 
 fn stars(rd: vec3f, t: f32) -> vec3f {
-  let q = rd.xy / (rd.z + 0.35) * 62.0;
+  let q = rd.xy / (rd.z + 0.35) * 105.0;
   let cell = floor(q);
   let h = hash21(cell);
-  if (h < 0.90) { return vec3f(0.0); }
+  if (h < 0.86) { return vec3f(0.0); }
   let at = 0.3 + 0.4 * vec2f(hash21(cell + 5.1), hash21(cell + 9.3));
-  let mag = pow(fract(h * 91.7), 6.0);
+  let mag = pow(fract(h * 91.7), 9.0);
   let twinkle = 0.8 + 0.2 * sin(t * (1.5 + h * 3.0) + h * 90.0);
-  let core = smoothstep(0.07 + 0.16 * mag, 0.0, length(fract(q) - at));
-  return core * core * (0.16 + 1.7 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
+  let core = smoothstep(0.10 + 0.14 * mag, 0.0, length(fract(q) - at));
+  return core * core * (0.14 + 1.5 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
 }
 
-/// Ridge line at `x`: big peaks, broken by smaller ones, with a sharp crest.
-fn ridge(x: f32, seed: f32) -> f32 {
+/// Height of the far range over the lake: ridges that branch and sharpen
+/// toward the tops, held down to a valley floor on the left. `octaves` drops
+/// with distance and in the reflection.
+fn alps(p: vec2f, octaves: i32) -> f32 {
+  let narrow = 1.0 - smoothstep(0.6, 1.3, params.res.x / params.res.y);
+  let q = p + vec2f(narrow * 3.9, 0.0);
+  let massif = 0.30 + 1.05 * exp(-pow((q.x - 3.9) * 0.34, 2.0)) + 0.55 * exp(-pow((q.x + 6.6) * 0.40, 2.0));
+  let rise = smoothstep(6.2, 10.4, p.y);
   var h = 0.0;
-  var a = 0.5;
-  var f = 1.0;
-  for (var i = 0; i < 7; i++) {
-    h += a * (1.0 - abs(vnoise(vec2f(x * f + seed * 7.3, seed)) * 2.0 - 1.0));
-    a *= 0.47;
-    f *= 2.13;
+  var a = 0.62;
+  var w = 1.0;
+  var f = q * 0.36 + vec2f(3.7, 1.9);
+  f += (vec2f(vnoise(f * 1.3), vnoise(f * 1.3 + 17.0)) - 0.5) * 0.55;
+  for (var i = 0; i < octaves; i++) {
+    let n = vnoise(f);
+    var r = 1.0 - abs(n * 2.0 - 1.0);
+    r = r * r;
+    h += a * r * w;
+    w = clamp(r * 1.35, 0.0, 1.0);
+    a *= 0.50;
+    f = mat2x2f(0.80, 0.60, -0.60, 0.80) * f * 2.07 + 3.1;
   }
-  return h;
+  return h * massif * rise * 2.25;
 }
 
-/// Outline of the far range: a tall group to the right, falling away to the left.
-fn crest(x: f32) -> f32 {
-  let r = clamp((ridge(x * 1.5 + 9.1, 1.0) - 0.36) / 0.36, 0.0, 1.15);
-  let mass = 0.40 + 0.60 * smoothstep(-0.9, 0.55, x) * (1.0 - 0.45 * smoothstep(0.55, 1.1, x));
-  return 0.020 + 0.255 * pow(r, 1.35) * mass + 0.012 * r;
+struct Land { col: vec3f, cover: f32 }
+
+/// March the range. Rays that clear it return no cover.
+fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
+  if (rd.y > 0.34 * rd.z || rd.y < -0.001) { return Land(vec3f(0.0), 0.0); }
+  let dir = rd / rd.z;
+  let steps = select(90, 40, wet);
+  var z = 6.2;
+  var last = z;
+  var hit = false;
+  for (var i = 0; i < steps; i++) {
+    let y = dir.y * z;
+    let d = y - alps(vec2f(dir.x * z, z), 4);
+    if (d < 0.0) { hit = true; break; }
+    last = z;
+    z += max(d * 0.36, z * select(0.0045, 0.016, wet));
+    if (z > 16.0) { break; }
+  }
+  if (!hit) { return Land(vec3f(0.0), 0.0); }
+  var lo = last;
+  var hi = z;
+  for (var i = 0; i < 6; i++) {
+    let m = 0.5 * (lo + hi);
+    if (dir.y * m < alps(vec2f(dir.x * m, m), 4)) { hi = m; } else { lo = m; }
+  }
+  z = hi;
+  let p = vec2f(dir.x * z, z);
+  let oct = select(8, 5, wet);
+  let e = z * 1.4 / params.res.y;
+  let h = alps(p, oct);
+  let n = normalize(vec3f(alps(p - vec2f(e, 0.0), oct) - alps(p + vec2f(e, 0.0), oct), 2.0 * e, alps(p - vec2f(0.0, e), oct) - alps(p + vec2f(0.0, e), oct)));
+  // Broad shape, for light that is too soft to see the small stones.
+  let e2 = 0.16;
+  let nb = normalize(vec3f(alps(p - vec2f(e2, 0.0), 3) - alps(p + vec2f(e2, 0.0), 3), 2.0 * e2, alps(p - vec2f(0.0, e2), 3) - alps(p + vec2f(0.0, e2), 3)));
+
+  // Snow holds where it is not too steep; wind strips the ribs.
+  let grit = vnoise(p * 9.0) * 0.5 + vnoise(p * 27.0) * 0.5;
+  let snow = smoothstep(0.30, 0.52, n.y + (grit - 0.5) * 0.30 + h * 0.05);
+  let rock = vec3f(0.075, 0.082, 0.100) * (0.5 + 1.0 * grit);
+  let skin = mix(rock, vec3f(0.60, 0.68, 0.80), snow);
+  // A thin moon from the left, and the whole sky burning above.
+  let moon = max(dot(n, normalize(vec3f(-0.72, 0.42, -0.55))), 0.0) * smoothstep(-0.05, 0.35, dot(nb, normalize(vec3f(-0.72, 0.42, -0.55))));
+  let sky = 0.35 + 0.65 * smoothstep(-0.1, 0.9, 0.55 * n.y + 0.45 * nb.y - 0.25 * nb.x);
+  let under = exp(-pow((dir.x - (centered(params.mouse, params.res).x) / 0.92) * 1.7, 2.0)) * params.hand.x;
+  let wash = 0.65 + 0.6 * vnoise(vec2f(dir.x * 1.6 - t * 0.08, 2.0));
+  var col = skin * (vec3f(0.17, 0.23, 0.36) * moon + glow * sky * wash * (1.0 + 1.5 * under * (1.0 + params.hand.y)) * 0.34);
+  // Cold air pools over the lake and between the ridges.
+  let haze = 1.0 - exp(-max(z - 6.0, 0.0) * 0.075);
+  col = mix(col, vec3f(0.006, 0.018, 0.030) + glow * 0.055, haze * 0.7);
+  col = mix(col, vec3f(0.010, 0.026, 0.038) + glow * 0.085, 0.80 * exp(-dir.y * z * 3.6));
+  return Land(col, 1.0);
 }
 
-/// The far shore. Returns the colour and how much of the sky it covers.
-fn land(x: f32, y: f32, glow: vec3f, px: f32) -> vec4f {
-  var col = vec3f(0.0);
+/// One row of spruce along the shore: how much of the view it covers at a point.
+fn spruce(x: f32, y: f32, dense: f32, size: f32, seed: f32, px: f32) -> f32 {
   var cover = 0.0;
-  // Far range, snow on it, lit from the sky.
-  let far = crest(x);
-  if (y < far + px) {
-    // The mountain's body: ribs run down from every peak, drawn as the same
-    // ridge noise dragged sideways, so light and shade fall in long facets.
-    let depth = (far - y) / 0.17;
-    let drag = x * 3.1 + (far - y) * 2.6;
-    let slope = ridge(drag + 0.01, 5.0) - ridge(drag - 0.01, 5.0);
-    let rock = vnoise(vec2f(x * 60.0 + (far - y) * 40.0, y * 46.0)) * 0.6 + vnoise(vec2f(x * 130.0, y * 120.0)) * 0.4;
-    let snow = smoothstep(0.25, 0.70, rock + 0.42 - depth * 0.42);
-    let face = 0.22 + 0.78 * smoothstep(-0.06, 0.10, slope);
-    col = mix(vec3f(0.006, 0.010, 0.018), vec3f(0.095, 0.135, 0.190) * face, snow);
-    col += glow * mix(0.03, 0.30, snow) * face;
-    col = mix(col, vec3f(0.018, 0.034, 0.052) + glow * 0.06, smoothstep(0.09, 0.0, y) * 0.75);
-    cover = smoothstep(far + px, far - px, y);
+  let u = x * dense;
+  let c0 = floor(u);
+  // Woods come in stands, with gaps where the shore is bare.
+  for (var j = -2; j <= 2; j++) {
+    let c = c0 + f32(j);
+    let r = hash21(vec2f(c, seed));
+    let r2 = hash21(vec2f(c, seed + 31.0));
+    let stand = smoothstep(0.26, 0.60, vnoise(vec2f(c / dense * 5.5, seed + 2.0)));
+    let tall = size * (0.30 + 0.70 * r * r) * (0.22 + 0.95 * stand);
+    let at = (c + 0.5 + (r2 - 0.5) * 0.9) / dense;
+    let k = y / tall;
+    if (k > 1.0) { continue; }
+    let dx = x - at - (r2 - 0.5) * 0.06 * tall * k;
+    // Boughs hang in tiers that droop at the tip, wider toward the ground.
+    let tiers = 8.0 + 5.0 * r2;
+    let side = select(-1.0, 1.0, dx > 0.0);
+    let step = fract((1.0 - k) * tiers + 0.35 * side * r + abs(dx) / tall * 3.5);
+    let half = tall * (0.012 + 0.185 * pow(1.0 - k, 0.85) * (0.50 + 0.50 * step) * (0.85 + 0.3 * hash21(vec2f(floor((1.0 - k) * tiers), c + side))));
+    cover = max(cover, smoothstep(half + px, half - px, abs(dx)));
   }
-  // Near shore: a low black line of spruce.
-  let i = floor(x * 95.0);
-  var top = 0.0;
-  for (var j = -1; j <= 1; j++) {
-    let c = i + f32(j);
-    let hh = (0.012 + 0.030 * hash21(vec2f(c, 4.0))) * (0.35 + 0.95 * vnoise(vec2f(c * 0.05, 9.0)));
-    let dx = abs(x * 95.0 - c - 0.5 - 0.5 * (hash21(vec2f(c, 1.0)) - 0.5));
-    // Boughs: the outline steps out as it goes down.
-    top = max(top, hh * (1.0 - dx * (0.80 + 0.25 * fract(y * 420.0 + hash21(vec2f(c, 2.0))))));
-  }
-  top += 0.006 + 0.010 * vnoise(vec2f(x * 3.0, 2.0));
-  let near = smoothstep(top + px, top - px, y);
-  return vec4f(mix(col, vec3f(0.0025, 0.005, 0.008) + glow * 0.006, near), max(cover, near));
+  return cover;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -152,37 +210,52 @@ fn land(x: f32, y: f32, glow: vec3f, px: f32) -> vec4f {
   var y = p.y - SHORE;
   var x = p.x;
   var fade = 1.0;
+  var soft = px;
   if (wet) {
-    // The lake: fold the view over the waterline, stretched and stirred by
-    // ripples that grow toward the viewer.
+    // The lake: fold the view over the waterline. Ripples draw every light out
+    // into a tall streak, and the near water looks higher into the sky.
     let depth = -y;
     let z = 0.055 / (depth + 0.012);
-    let rip = vnoise(vec2f(x * z * 5.0, z * 26.0 + params.time * 0.55)) + 0.5 * vnoise(vec2f(x * z * 13.0 + 7.0, z * 60.0 - params.time * 0.8)) - 0.75;
-    y = depth * 1.05 + rip * (0.010 + depth * 0.13);
-    x += rip * depth * 0.05;
-    y = abs(y);
-    fade = 0.88 - 0.30 * smoothstep(0.0, 0.40, depth);
+    let rip = vnoise(vec2f(x * z * 4.0, z * 24.0 + params.time * 0.45)) + 0.5 * vnoise(vec2f(x * z * 11.0 + 7.0, z * 58.0 - params.time * 0.7)) - 0.75;
+    // Cat's paws: patches where a breath of wind roughens the mirror.
+    let paw = smoothstep(0.45, 0.80, vnoise(vec2f(x * z * 0.9 - params.time * 0.03, z * 2.4)));
+    y = abs(depth + 2.1 * depth * depth + rip * (0.004 + depth * 0.10) * (0.5 + 1.2 * paw) + (jitter - 0.5) * (0.002 + 0.014 * depth));
+    x += rip * depth * 0.030;
+    fade = (0.74 - 0.22 * smoothstep(0.0, 0.40, depth)) * (1.0 - 0.18 * paw);
+    soft = px * 4.0;
   }
 
   let rd = normalize(vec3f(x + pan, y, 0.92));
-  // The sky's own glow, brightest just over the hills.
-  var col = mix(vec3f(0.010, 0.034, 0.052), vec3f(0.003, 0.006, 0.020), smoothstep(0.0, 0.6, y));
-  col += stars(rd, params.time) * smoothstep(0.03, 0.25, y) * select(1.0, 0.0, wet);
-  let light = aurora(rd, jitter, t);
-  // Bright curtains drown the stars behind them.
-  col = col * (1.0 - clamp(dot(light, vec3f(0.35)), 0.0, 0.8)) + light;
+  let glow = (vec3f(0.05, 0.42, 0.22) + vec3f(0.16, 0.10, 0.18) * params.hand.x * (0.4 + 0.6 * params.hand.y)) * params.brightness;
+  let far = range(rd, glow, t, wet);
+  var col = far.col;
+  if (far.cover < 1.0) {
+    // The sky's own glow, brightest just over the hills.
+    col = mix(vec3f(0.010, 0.036, 0.056), vec3f(0.003, 0.007, 0.022), smoothstep(0.0, 0.6, y));
+    let light = aurora(rd, jitter, t);
+    // Bright curtains drown the stars behind them.
+    if (!wet) { col += stars(rd, params.time) * smoothstep(0.03, 0.25, y) * exp(-dot(light, vec3f(6.0))); }
+    col = col * (1.0 - clamp(dot(light, vec3f(0.35)), 0.0, 0.8)) + light;
+  }
 
-  // What the sky throws on the snow: a broad green, stronger under the hand.
-  let glow = (vec3f(0.05, 0.42, 0.22) + vec3f(0.20, 0.10, 0.20) * params.hand.x) * params.brightness;
-  let shore = land(x + pan * 0.35, y, glow, px * select(1.0, 5.0, wet));
-  col = mix(col, shore.rgb, shore.a);
+  // The near shore: two rows of spruce, the back one lost in the cold air, on
+  // a low snowy bank.
+  let sx = x + pan * 0.35;
+  let back = spruce(sx, y - 0.004, 118.0, 0.040, 7.0, soft);
+  col = mix(col, vec3f(0.006, 0.014, 0.020) + glow * 0.030, back);
+  let front = spruce(sx + pan * 0.2, y, 62.0, 0.075, 3.0, soft);
+  col = mix(col, vec3f(0.0022, 0.0045, 0.0070) + glow * 0.004, front);
+  let bank = 0.0045 + 0.0060 * vnoise(vec2f(sx * 5.0, 2.0)) + 0.0015 * vnoise(vec2f(sx * 40.0, 4.0));
+  let ground = smoothstep(bank + soft, bank - soft, y);
+  col = mix(col, vec3f(0.020, 0.030, 0.042) + glow * 0.10 * (0.6 + 0.8 * vnoise(vec2f(sx * 60.0, y * 500.0))), ground);
 
   if (wet) {
-    col = col * fade * vec3f(0.80, 0.95, 1.0) + vec3f(0.001, 0.004, 0.007);
+    col = col * fade * vec3f(0.78, 0.95, 1.0) + vec3f(0.001, 0.004, 0.007);
   }
-  col += (vec3f(0.010, 0.030, 0.034) + glow * 0.030) * exp(-abs(p.y - SHORE) * 42.0);
+  // Mist along the water.
+  col += (vec3f(0.008, 0.022, 0.028) + glow * 0.045) * exp(-abs(p.y - SHORE) * 30.0) * (0.5 + 0.8 * vnoise(vec2f(p.x * 3.0 - params.time * 0.04, 1.0)));
 
-  col = filmic(col * 1.15);
+  col = filmic(col * 1.25);
   col = pow(col, vec3f(1.0 / 1.12));
   col *= 1.0 - 0.40 * smoothstep(0.45, 1.05, length((uv - 0.5) * vec2f(1.1, 1.0)));
   return vec4f(col + dither(uv, params.res), 1.0);

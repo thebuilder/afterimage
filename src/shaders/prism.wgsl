@@ -35,9 +35,23 @@ struct Shard {
   arm: vec2f,
 }
 
+/// The hand and the last press in shard units, so the pieces can be shoved.
+struct Shove { hand: vec2f, near: f32, tap: vec2f, age: f32 }
+var<private> shove: Shove;
+
+/// How hard a piece at `c` is being pushed, and which way.
+fn push(c: vec2f) -> vec2f {
+  let a = c - shove.hand;
+  let b = c - shove.tap;
+  let rb = length(b);
+  let wave = exp(-pow((rb - shove.age * 3.0) * 0.9, 2.0)) * exp(-shove.age * 0.9) + 0.75 * exp(-rb * rb * 0.5) * exp(-shove.age * 0.55) * smoothstep(0.0, 0.18, shove.age);
+  return a * exp(-dot(a, a) * 0.55) * shove.near * 0.30 + b / max(rb, 0.05) * wave * 0.42;
+}
+
 fn seat(cell: vec2f, t: f32) -> vec2f {
   let h = hash22(cell);
-  return cell + 0.5 + 0.36 * sin(t * (0.10 + 0.08 * h.yx) + 6.2831853 * h);
+  let c = cell + 0.5 + 0.33 * sin(t * (0.10 + 0.08 * h.yx) + 6.2831853 * h);
+  return c + push(c);
 }
 
 /// Which shard a point is in and how far it is from the true border, which is
@@ -78,8 +92,16 @@ fn slice(k: f32) -> vec3f {
 
 /// Colour a dichroic film lets through at a given angle. The rest it reflects.
 fn dichroic(k: f32) -> vec3f {
-  let c = 0.5 + 0.5 * cos(6.2831853 * (vec3f(k) + vec3f(0.02, 0.36, 0.68)));
-  return mix(vec3f(1.0), c, 0.80);
+  let x = fract(k) * 4.0;
+  let violet = vec3f(0.42, 0.22, 0.95);
+  let cyan = vec3f(0.06, 0.70, 0.93);
+  let amber = vec3f(1.00, 0.58, 0.12);
+  let rose = vec3f(0.97, 0.20, 0.46);
+  var c = mix(violet, cyan, smoothstep(0.15, 0.85, x));
+  c = mix(c, amber, smoothstep(1.35, 1.85, x));
+  c = mix(c, rose, smoothstep(2.15, 2.85, x));
+  c = mix(c, violet, smoothstep(3.15, 3.85, x));
+  return c;
 }
 
 /// What the glass looks at: a bright table with soft window bars across it and
@@ -98,113 +120,256 @@ fn ground(p: vec2f, t: f32) -> vec3f {
   return c;
 }
 
+const SLOTS: i32 = 14;
+/// The piece being looked at, as a set of planes round its own middle: walls
+/// (direction, distance), one bevel above each wall, and three top facets.
+var<private> walls: array<vec3f, 14>;
+var<private> count: i32;
+var<private> crown: array<vec3f, 3>;
+/// The underside: four shallow facets that throw light back up.
+var<private> keel: array<vec3f, 4>;
+var<private> tall: f32;
+var<private> wallTop: f32;
+var<private> steep: f32;
+
+fn build(near: vec2f, t: f32, gap: f32) {
+  let mid = seat(near, t);
+  count = 0;
+  for (var j = -2; j <= 2; j++) {
+    for (var i = -2; i <= 2; i++) {
+      if ((i == 0 && j == 0) || count >= SLOTS) { continue; }
+      let a = seat(near + vec2f(f32(i), f32(j)), t) - mid;
+      let l = length(a);
+      if (l > 1.9) { continue; }
+      walls[count] = vec3f(a / l, 0.5 * l - gap);
+      count += 1;
+    }
+  }
+}
+
+struct Top { z: f32, n: vec3f }
+
+/// Height and facing of the glass above a point of the table.
+fn top(x: vec2f) -> Top {
+  var z = 1e9;
+  var n = vec3f(0.0, 0.0, 1.0);
+  for (var k = 0; k < 3; k++) {
+    let h = tall - dot(crown[k].xy, x) + crown[k].z;
+    if (h < z) { z = h; n = vec3f(crown[k].xy, 1.0); }
+  }
+  for (var i = 0; i < count; i++) {
+    let h = wallTop + (walls[i].z - dot(walls[i].xy, x)) * steep;
+    if (h < z) { z = h; n = vec3f(walls[i].xy * steep, 1.0); }
+  }
+  return Top(z, normalize(n));
+}
+
+/// One long lamp and a tall window with its bars, seen in a polished face.
+fn studio(r: vec3f, soft: f32) -> f32 {
+  let lamp = smoothstep(0.03 + soft, -soft, abs(r.x * 0.80 + r.y * 0.60 - 0.46) - 0.075);
+  let pane = smoothstep(0.02 + soft, -soft, abs(r.x + 0.50) - 0.19) * smoothstep(0.02 + soft, -soft, abs(r.y - 0.34) - 0.30);
+  let bars = smoothstep(0.010, 0.034, abs(r.x + 0.50)) * smoothstep(0.010, 0.034, abs(r.y - 0.30));
+  return lamp * 0.9 + pane * bars;
+}
+
+/// The room as light leaving the glass upward finds it: a soft ceiling, dark
+/// corners, and the lamp and the window much brighter than both.
+fn above(d: vec3f) -> vec3f {
+  let wall = mix(vec3f(0.12, 0.14, 0.20), vec3f(0.78, 0.82, 0.90), smoothstep(-0.55, 0.65, dot(d.xy, vec2f(-0.60, 0.80)) + 0.35 * d.z));
+  return wall + vec3f(1.0, 0.96, 0.88) * studio(d, 0.05) * 1.5;
+}
+
+struct Exit { col: vec3f, path: f32, hops: f32 }
+
+/// Follow one colour through the piece until it leaves, off as many inside
+/// faces as it takes, and return the light it finds out there. `home` puts a
+/// point of the piece back on the table.
+fn follow(start: vec3f, dir: vec3f, ior: f32, home: vec2f, scale: f32, t: f32) -> Exit {
+  var o = start;
+  var d = dir;
+  var path = 0.0;
+  var hops = 0.0;
+  for (var b = 0; b < 5; b++) {
+    var best = 1e9;
+    var n = vec3f(0.0, 0.0, -1.0);
+    for (var k = 0; k < 4; k++) {
+      let c = vec3f(keel[k].xy, -1.0);
+      let dc = dot(d, c);
+      if (dc > 1e-4) {
+        let h = (keel[k].z - dot(o, c)) / dc;
+        if (h > 1e-4 && h < best) { best = h; n = normalize(c); }
+      }
+    }
+    for (var i = 0; i < count; i++) {
+      let dw = dot(d.xy, walls[i].xy);
+      if (dw > 1e-4) {
+        let h = (walls[i].z - dot(o.xy, walls[i].xy)) / dw;
+        if (h > 1e-4 && h < best) { best = h; n = vec3f(walls[i].xy, 0.0); }
+      }
+      let c = vec3f(walls[i].xy * steep, 1.0);
+      let dc = dot(d, c);
+      if (dc > 1e-4) {
+        let h = (wallTop + walls[i].z * steep - dot(o, c)) / dc;
+        if (h > 1e-4 && h < best) { best = h; n = normalize(c); }
+      }
+    }
+    for (var k = 0; k < 3; k++) {
+      let c = vec3f(crown[k].xy, 1.0);
+      let dc = dot(d, c);
+      if (dc > 1e-4) {
+        let h = (tall + crown[k].z - dot(o, c)) / dc;
+        if (h > 1e-4 && h < best) { best = h; n = normalize(c); }
+      }
+    }
+    if (best > 1e8) { break; }
+    o += d * best;
+    path += best;
+    let out = refract(d, -n, ior);
+    if (dot(out, out) > 0.5) {
+      let q = vec2f(rot2(-0.22) * out.xy);
+      if (out.z > -0.03) { return Exit(above(vec3f(q, out.z)), path, hops); }
+      let land = o.xy + out.xy * min((o.z + 0.02) / max(-out.z, 0.12), 1.6);
+      // Table seen from under a piece, dimmer where the neighbours stand.
+      return Exit(ground(rot2(-0.22) * (home + land) / scale, t) * mix(0.52, 0.94, smoothstep(0.55, 0.05, length(land - start.xy))), path, hops);
+    }
+    d = reflect(d, n);
+    hops += 1.0;
+  }
+  return Exit(above(vec3f(rot2(-0.22) * d.xy, abs(d.z))) * 0.6, path, hops);
+}
+
+/// Where the pieces thin out, so the title has bare table to sit on.
+fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
+  let wide = smoothstep(0.7, 1.4, aspect);
+  let c = mix(vec2f(-0.16, -0.40), vec2f(-0.80, -0.50), wide);
+  let quiet = smoothstep(0.95, 0.55, length((at - c) / mix(vec2f(0.46, 0.28), vec2f(1.10, 0.66), wide)));
+  return step(0.02 + 1.05 * quiet, dice + 0.02);
+}
+
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = centered(uv, params.res);
   let t = params.time;
-  let mp = centered(params.mouse, params.res);
-  let scale = params.shards * 0.50 * mix(1.45, 1.0, smoothstep(0.5, 1.4, params.res.x / params.res.y));
+  let aspect = params.res.x / params.res.y;
+  let scale = params.shards * 0.50 * mix(1.62, 1.0, smoothstep(0.5, 1.4, aspect));
   let turn = 0.22;
-  let q = rot2(turn) * p * scale + vec2f(t * 0.022, t * 0.014);
-  let s = shard(q, t);
+  let drift = vec2f(t * 0.022, t * 0.014);
+  let q = rot2(turn) * p * scale + drift;
   let px = scale / params.res.y;
+  let mp = centered(params.mouse, params.res);
+  let tapAt = centered(params.tap.xy, params.res);
+  shove = Shove(rot2(turn) * mp * scale + drift, params.hand.x * (1.0 - 0.6 * params.hand.y),
+    rot2(turn) * tapAt * scale + drift, params.tap.z);
 
+  let s = shard(q, t);
   let h = hash22(s.id + 3.3);
   let h2 = hash22(s.id + 41.0);
-  let mid = rot2(-turn) * (q - s.arm - vec2f(t * 0.022, t * 0.014)) / scale;
-  let out = rot2(-turn) * s.out;
-  let arm = rot2(-turn) * s.arm;
+  let h3 = hash22(s.id + 77.0);
+  let mid = rot2(-turn) * (q - s.arm - drift) / scale;
+  let there = kept(mid, h2.x, aspect);
 
-  // Fewer pieces lie in the lower left, where the title sits.
-  let quiet = smoothstep(0.92, 0.50, length((mid - vec2f(-0.80, -0.50)) / vec2f(1.15, 0.72)));
-  let there = step(0.05 + 0.95 * quiet, h2.x + 0.06);
+  // The hand lifts and tips the pieces round it; a press rocks them all.
+  let to = shove.hand - (q - s.arm);
+  let near = params.hand.x * exp(-dot(to, to) * 0.55);
+  let kick = push(q - s.arm);
+  let gap = 0.026 + 0.05 * length(kick);
 
-  // The hand tilts every shard toward it, near ones most, and a press rocks
-  // them outward in a ring.
-  let to = mp - mid;
-  let near = params.hand.x * exp(-dot(to, to) * 3.4);
-  let tapAt = centered(params.tap.xy, params.res);
-  let td = length(mid - tapAt);
-  let ring = exp(-pow((td - params.tap.z * 0.95) * 5.0, 2.0)) * exp(-params.tap.z * 1.1);
-  let rock = sin(t * (0.30 + 0.30 * h.x) + h.y * 6.28);
-  var tilt = (rot2(h.x * 6.2831853) * vec2f(1.0, 0.0)) * (0.16 + 0.22 * h.y + 0.05 * rock);
-  tilt += to * near * 1.15 + normalize(mid - tapAt + 1e-4) * ring * 0.75;
-
-  // Gap between shards, then a polished bevel round the top face.
-  let gap = 0.028;
-  let bevel = 0.085 + 0.045 * h2.y;
-  let e = s.edge - gap;
-  let inside = smoothstep(-px * 0.75, px * 0.75, e) * there;
-  let onBevel = 1.0 - smoothstep(bevel - px * 0.8, bevel + px * 0.8, e);
-  // A shard is a wedge: some have a second cut running across them.
-  let cut = dot(arm, rot2(h2.x * 6.28) * vec2f(1.0, 0.0)) - 0.10;
-  let hasCut = step(0.45, h.y);
-  let crease = hasCut * smoothstep(-px, px, cut);
-  let face = tilt + (rot2(h2.x * 6.28) * vec2f(0.34, 0.0)) * (crease - 0.5) * hasCut;
-  let slope = mix(face, out * 0.95 + tilt * 0.4, onBevel);
-  let n = normalize(vec3f(slope, 1.0));
-  let thick = 0.50 + 0.65 * h.x;
-
-  // The table: its own light, the shadows, and the colours the glass throws.
-  let grain = (vnoise(p * 340.0) - 0.5) * 0.012;
+  // The table, its light, and what the glass throws on it: a coloured shade
+  // that softens with distance from the piece, and the light the bevels gather
+  // into a bright line inside it.
+  let grain = (vnoise(p * 340.0) - 0.5) * 0.014 + (vnoise(rot2(0.4) * p * vec2f(30.0, 210.0)) - 0.5) * 0.012;
   var col = ground(p, t) + grain;
-  let sun = vec2f(0.075, -0.095);
-  let sh = shard(rot2(turn) * (p - sun * 0.55) * scale + vec2f(t * 0.022, t * 0.014), t);
-  let shMid = rot2(-turn) * (rot2(turn) * (p - sun * 0.55) * scale - sh.arm) / scale;
-  let shQuiet = smoothstep(0.92, 0.50, length((shMid - vec2f(-0.80, -0.50)) / vec2f(1.15, 0.72)));
-  let shThere = step(0.05 + 0.95 * shQuiet, hash22(sh.id + 41.0).x + 0.06);
-  let shade = smoothstep(gap - 0.05, gap + 0.16, sh.edge) * shThere;
-  // Glass shadows are coloured: what the film passes lands on the table, and
-  // the light the bevels bend away gathers in a bright rim.
+  let sun = vec2f(0.075, -0.095) * (1.0 + 0.7 * near);
+  let sq = q - rot2(turn) * sun * 0.62 * scale;
+  let sh = shard(sq, t);
+  let shMid = rot2(-turn) * (sq - sh.arm - drift) / scale;
+  let shThere = kept(shMid, hash22(sh.id + 41.0).x, aspect);
   let shHash = hash22(sh.id + 3.3);
-  let thrown = dichroic(shHash.x * 0.9 + 0.1 + shHash.y * 0.3);
-  col *= mix(vec3f(1.0), thrown * 0.80 + 0.06, shade * 0.72);
-  let focus = smoothstep(gap + 0.09, gap + 0.03, sh.edge) * smoothstep(gap - 0.09, gap - 0.01, sh.edge) * shThere;
-  col += mix(vec3f(1.0), thrown, 0.55) * focus * 0.34;
+  let shClear = smoothstep(0.42, 0.50, hash22(sh.id + 77.0).x);
+  let thrown = mix(vec3f(0.80, 0.86, 0.90), dichroic(shHash.x * 0.9 + 0.1 + shHash.y * 0.3), shClear);
+  let shade = smoothstep(-0.02, 0.22, sh.edge) * shThere;
+  col *= mix(vec3f(1.0), thrown * 0.84 + 0.02, shade * 0.80);
+  let focus = exp(-pow((sh.edge - 0.13) * 16.0, 2.0)) * shThere;
+  col += mix(vec3f(1.0), thrown, 0.70) * focus * 0.30;
+  // Contact: the table darkens right beside each piece.
+  let e = s.edge - gap;
+  col *= 1.0 - 0.30 * exp(-max(-e, 0.0) * 26.0) * there;
 
+  let inside = smoothstep(-px * 0.75, px * 0.75, e) * there;
   if (inside > 0.0) {
-    // Split the light into six slices and bend each by its own amount.
-    let bend = -n.xy / max(n.z, 0.25) * thick * params.refraction * 0.62;
+    build(s.id, t, gap);
+    let rock = sin(t * (0.30 + 0.30 * h.x) + h.y * 6.28);
+    let tip = to * near * 0.55 + kick * 0.9 + 0.035 * rock * vec2f(h.y - 0.5, h.x - 0.5);
+    let spin = h2.x * 6.2831853;
+    tall = 0.70 + 0.20 * h3.y + 0.10 * near;
+    wallTop = 0.40 + 0.12 * h2.y;
+    steep = 0.85 + 1.1 * h2.y;
+    // Three polished facets meet somewhere off the middle, like a cut stone.
+    let peak = 0.20 * vec2f(cos(spin * 1.7), sin(spin * 1.7));
+    for (var k = 0; k < 3; k++) {
+      let a = spin + f32(k) * 2.0944 + (h3.x - 0.5) * 1.1;
+      let f = vec2f(cos(a), sin(a)) * (0.13 + 0.24 * fract(h.y * 7.0 + f32(k) * 0.37)) - tip;
+      crown[k] = vec3f(f, dot(f, peak));
+    }
+
+    let low = 0.16 * vec2f(cos(spin * 2.3 + 1.0), sin(spin * 2.3 + 1.0));
+    for (var k = 0; k < 4; k++) {
+      let a = spin * 1.3 + f32(k) * 1.5708 + (h3.y - 0.5) * 0.9;
+      let f = vec2f(cos(a), sin(a)) * (0.34 + 0.42 * fract(h.x * 5.0 + f32(k) * 0.41));
+      keel[k] = vec3f(f, dot(f, low));
+    }
+
+    let x = s.arm;
+    let face = top(x);
+    let n = face.n;
+    let view = normalize(vec3f(rot2(turn) * p * 0.22, -1.0));
+    let start = vec3f(x, face.z);
+
+    // Clear pieces for the most part of the light, films on the rest.
+    let film = smoothstep(0.42, 0.50, h3.x);
+    let hue = h.x * 0.9 + 0.1 + h.y * 0.3 + (1.0 - n.z) * 1.1 + near * 0.22;
+    let tint = mix(vec3f(0.965, 0.985, 0.985), dichroic(hue), film);
+    // Five colours, each with its own glass.
     var seen = vec3f(0.0);
-    let spread = params.chroma * (0.10 + 0.34 * onBevel);
+    var path = 0.0;
+    var turns = 0.0;
     for (var i = 0; i < 6; i++) {
       let k = (f32(i) + 0.5) / 6.0;
-      seen += ground(p + bend * (1.0 + (k - 0.5) * spread), t) * slice(k);
+      let ior = 1.0 + params.refraction * 1.35 * (1.0 + (k - 0.5) * 0.36 * params.chroma);
+      let hit = follow(start, refract(view, n, 1.0 / ior), ior, q - s.arm - drift, scale, t);
+      seen += hit.col * slice(k);
+      path += hit.path / 6.0;
+      turns += hit.hops / 6.0;
     }
-    seen *= 1.02;
-    // Film: the colour slides as the shard leans.
-    let cosA = n.z;
-    let tint = dichroic(h.x * 0.9 + 0.1 + h.y * 0.3 + (1.0 - cosA) * 1.5 + dot(arm, tilt) * 0.35 + near * 0.25);
-    var glass = seen * mix(tint, vec3f(1.0), 0.10 + 0.25 * onBevel);
-    // Looking down into it: the bottom edge of the shard, and the walls of its
-    // neighbours, show through the top face bent out of place.
-    let deep = shard(rot2(turn) * (p + bend * 0.75 - tilt * 0.05) * scale + vec2f(t * 0.022, t * 0.014), t);
-    let deepTint = dichroic(hash22(deep.id + 3.3).x * 0.9 + 0.25);
-    let lip = smoothstep(px * 3.0, 0.0, abs(deep.edge - gap - 0.02));
-    let wall = smoothstep(bevel * 1.7, gap, deep.edge);
-    let lean = 0.5 + 0.5 * dot(rot2(-turn) * deep.out, normalize(vec2f(-0.62, 0.78)));
-    glass *= mix(vec3f(1.0), mix(vec3f(0.62), vec3f(1.12), lean) * mix(vec3f(1.0), deepTint, 0.45), wall * (1.0 - 0.6 * onBevel));
-    glass += vec3f(1.0) * lip * 0.26 * lean * (1.0 - onBevel);
-    // Depth: thick glass goes a little green and dark toward its walls.
-    glass *= mix(vec3f(0.86, 0.93, 0.92), vec3f(1.0), smoothstep(0.0, 0.28, e));
+    // Colour deepens with the length of glass the light has crossed.
+    let body = pow(tint, vec3f(0.30 + 0.75 * path));
+    var glass = seen * body * 1.04;
+    // The table under the piece lies in its own shade.
+    glass *= mix(1.0, 0.92, min(turns, 1.0));
+    glass *= mix(vec3f(0.88, 0.955, 0.95), vec3f(1.0), exp(-path * 0.35));
 
-    // Reflections of the room: one long lamp and the window.
-    let r = reflect(vec3f(0.0, 0.0, -1.0), n);
-    let lamp = smoothstep(0.030, 0.0, abs(r.x * 0.80 + r.y * 0.60 - 0.42) - 0.075);
-    let pane = smoothstep(0.02, 0.0, abs(r.x + 0.52) - 0.17) * smoothstep(0.02, 0.0, abs(r.y - 0.30) - 0.26) *
-      smoothstep(0.012, 0.030, abs(r.x + 0.52)) * smoothstep(0.012, 0.030, abs(r.y - 0.30));
-    let fres = 0.05 + 0.95 * pow(1.0 - n.z, 4.0);
-    // The film sends back what it does not let through.
-    glass += (1.0 - tint) * (0.10 + 0.55 * lamp + 0.65 * pane);
-    glass += vec3f(1.0) * (lamp + pane) * (0.10 + fres * 0.8);
-    glass += vec3f(0.90, 0.95, 1.0) * fres * 0.25;
+    // Reflections off the top. A film sends back what it does not let through.
+    let r = reflect(view, n);
+    let facing = clamp(dot(-view, n), 0.0, 1.0);
+    let fres = 0.045 + 0.955 * pow(1.0 - facing, 5.0);
+    // Polishing leaves each facet very slightly domed, so the lamp and the
+    // window lie in it as shapes and do not flood it.
+    let light = studio(vec3f(rot2(-turn) * (r.xy + x * 0.62), r.z), px * 2.0);
+    glass = glass * (1.0 - fres) + vec3f(0.86, 0.91, 1.0) * fres * 0.8;
+    glass += light * (vec3f(0.42 + fres) + (1.0 - tint) * 0.50 * film);
+    glass += (1.0 - tint) * film * 0.07;
 
-    // Edges: a hard glint where two polished faces meet.
-    let arris = smoothstep(px * 1.6, px * 0.2, abs(e - bevel));
-    let lit = 0.25 + 0.75 * smoothstep(-0.3, 0.9, dot(out, normalize(vec2f(-0.62, 0.78))));
-    glass += vec3f(1.0, 0.98, 0.95) * arris * lit * 0.55;
-    glass += vec3f(1.0) * smoothstep(px * 1.6, px * 0.3, abs(cut)) * hasCut * (1.0 - onBevel) * 0.30;
-    glass *= 1.0 - 0.55 * smoothstep(px * 2.2, 0.0, e);
-    glass += vec3f(1.0) * onBevel * smoothstep(0.55, 1.0, dot(out, normalize(vec2f(-0.62, 0.78)))) * 0.26;
+    // Where two polished faces meet there is a hair of light, finer than the
+    // bevel itself and brightest toward the window.
+    let step2 = px * 1.4;
+    let na = top(x + vec2f(step2, step2)).n;
+    let nb = top(x + vec2f(-step2, step2)).n;
+    let nc = top(x + vec2f(step2, -step2)).n;
+    let nd = top(x - vec2f(step2, step2)).n;
+    let bend = length(na - nd) + length(nb - nc);
+    let lean = 0.35 + 0.65 * smoothstep(-0.2, 0.6, dot(normalize(na + nb + nc + nd).xy, rot2(turn) * normalize(vec2f(-0.62, 0.78))));
+    glass += vec3f(1.0, 0.985, 0.95) * min(bend * 0.55, 0.42) * lean;
+    // The wall's foot, a soft line of its own colour and no black outline.
+    glass = mix(glass, glass * mix(vec3f(0.72), tint, 0.5), smoothstep(px * 3.0, 0.0, e) * 0.5);
     col = mix(col, glass, inside);
   }
 

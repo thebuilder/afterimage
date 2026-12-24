@@ -587,8 +587,9 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       source: "src/shaders/prism.wgsl",
     },
     accent: "#c4b5ff",
+    smooth: true,
     controls: [
-      ctl("shards", "Shards", 2, 18, 0.1, 7),
+      ctl("shards", "Shards", 2, 18, 0.1, 8.5),
       ctl("refraction", "Refraction", 0, 1, 0.01, 0.35),
       ctl("chroma", "Dispersion", 0, 3, 0.01, 1),
     ],
@@ -596,6 +597,8 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
   {
     id: "aurora",
     wgsl: auroraWgsl,
+    renderScale: 0.9,
+    smooth: true,
     name: "Aurora Veil",
     category: "Light",
     tagline: "Curtains of light burn over snow peaks and a still lake.",
