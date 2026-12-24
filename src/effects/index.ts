@@ -3158,6 +3158,51 @@ const ENTRIES: readonly Entry[] = [
     ],
     create: threeEffect(() => import("./honey/scene").then((m) => m.default), threeBlit, [0.3, 0.15, 0.13]),
   },
+  {
+    id: "musicbox",
+    touch: "drag",
+    sound: true,
+    name: "Silent Night",
+    published: "2026-12-24",
+    category: "Music box",
+    tagline: "A brass music box that plays the carol from its own pins.",
+    summary:
+      "The inside of an old music box. Every pin on the brass cylinder is a note of Silent Night. Turn the crank, roll the cylinder or strum the steel comb, and it plays at your speed, backwards too.",
+    explanation: [
+      { title: "The pins", body: "The tune is written on the cylinder. A pin lifts a steel tooth, lets it slip, and the tooth sounds. The pins between the teeth belong to other tunes and pass through without touching." },
+      { title: "Your hand", body: "Take the ivory handle and turn it, or press on the brass and roll it. Quick hands make a quick tune, and turning back plays it in reverse. Move along the steel teeth to strum them like a harp. Let go and the spring takes over again." },
+      { title: "The sound", body: "It stays silent until you press. Each tooth rings with the overtones of a steel bar held at one end, inside a small wooden box. The button above mutes it." },
+    ],
+    rationale: {
+      idea: "A music box that plays Silent Night from the real pins on its cylinder, and you turn it.",
+      firstSeconds: "A golden cylinder set with pins rolls against a steel comb in blue velvet. Teeth lift, slip and flash, and tree lights glow far behind.",
+      interaction: "The pins are the notes, so your hand plays the tune: slow, fast, backwards, or straight on the comb. You see why each note sounds.",
+      headline: "The shaded velvet in the lower left, plain cloth in front of the brass plate.",
+      nearest: "Rondo is a drawn sequencer, Side A plays a record and Carriage Return has keys. Here the score is a solid thing that you turn by hand.",
+      risks: "Brass that looks like a toy, so it mirrors the machine around it; a tinny tone, so each tooth has the overtones of a real steel bar; and sound that starts by itself, so it waits for a press.",
+    },
+    technical: {
+      insight: "There is no player behind the music. The angle of the cylinder is the only clock, and a note sounds when its pin passes its tooth, so speed, rests and playing backwards need no code of their own.",
+      pipeline: [
+        "start · the carol as 172 pins on one turn of the cylinder, more pins for tunes that are not playing, a comb of 46 teeth, a gear train with a crank and a fan, and folded velvet",
+        "each frame · the hand or the spring turns the cylinder; pins bend teeth, teeth slip and ring, and sweeping the comb plucks what you pass",
+        "three.js · every metal traces its reflection against the cylinder, the comb, the bedplate and the velvet before it asks the room, over turned, lapped and swirled finishes",
+        "sound · Web Audio tones built from the partials of a clamped steel bar, with the resonance of the box and a small room",
+        "post · depth of field, edge smoothing, bloom, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "traced reflections", "instancing", "bending in the vertex shader", "sound synthesis", "depth of field"],
+      notes:
+        "Scratches spread a reflection but do not tear its outline, so the trace uses the plain surface and only the blur uses the scratched one.",
+      source: "src/effects/musicbox",
+    },
+    accent: "#d9a441",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("pace", "Pace", 0.4, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./musicbox/scene").then((m) => m.default), threeBlit, [0.05, 0.06, 0.14]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
