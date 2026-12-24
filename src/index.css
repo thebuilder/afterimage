@@ -114,8 +114,8 @@
 }
 
 /*
- * Archive card to screen and back. The picture is cropped, not squashed, while
- * the card's 1200x630 frame grows into the screen's.
+ * Archive tile to screen and back. The picture is cropped, not squashed, while
+ * the tile's frame grows into the screen's.
  */
 ::view-transition-group(archive-card) {
   animation-duration: 0.7s;
@@ -125,6 +125,8 @@
 ::view-transition-new(archive-card) {
   height: 100%;
   object-fit: cover;
+  /* Unlike an <img>, a snapshot paints what object-fit crops unless told not to. */
+  overflow: clip;
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {

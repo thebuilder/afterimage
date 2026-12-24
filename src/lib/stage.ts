@@ -26,7 +26,7 @@ export interface StageHandle {
   setActive(active: boolean): void
   /** Frames per second, averaged over the last second. */
   readonly fps: number
-  /** True once the effect has drawn a frame to its canvas. */
+  /** True once the effect has drawn a frame of its own, not a stand-in, to its canvas. */
   readonly drawn: boolean
   dispose(): void
 }
@@ -376,7 +376,7 @@ export async function mountStage(
       return entry.fps
     },
     get drawn() {
-      return entry.hasDrawn
+      return entry.hasDrawn && entry.instance.settled !== false
     },
     dispose() {
       teardown()
