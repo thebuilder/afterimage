@@ -1,48 +1,64 @@
-// Shade the dye field. Colour comes from concentration, relief from its gradient.
-import { filmic, dither, palette } from "../../shaders/common.wgsl";
+// Ink in a lit tank: the water glows white, and each ink takes its own colours
+// out of that light. Where two overlap they multiply, the way real ink does.
+import { hash21 } from "../../shaders/common.wgsl";
 
 struct Present {
   texel: vec2f,
+  aspect: f32,
   time: f32,
-  glow: f32,
+  depth: f32,
+  _pad: f32,
+  res: vec2f,
 }
-@group(0) @binding(0) var state: texture_2d<f32>;
+@group(0) @binding(0) var dye: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> present: Present;
 
-fn dyeAt(uv: vec2f) -> f32 {
-  return textureSampleLevel(state, samp, uv, 0.0).b;
-}
+fn at(uv: vec2f) -> vec3f { return textureSampleLevel(dye, samp, uv, 0.0).rgb; }
+fn mass(uv: vec2f) -> f32 { return dot(at(uv), vec3f(1.0)); }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let t = present.texel;
-  let s = textureSampleLevel(state, samp, uv, 0.0);
-  let dye = s.b;
-  let speed = length(s.rg);
+  let c = at(uv) * present.depth;
+  let sum = dot(c, vec3f(1.0));
 
-  let dx = dyeAt(uv + vec2f(t.x, 0.0)) - dyeAt(uv - vec2f(t.x, 0.0));
-  let dy = dyeAt(uv + vec2f(0.0, t.y)) - dyeAt(uv - vec2f(0.0, t.y));
-  let n = normalize(vec3f(-dx * 24.0, -dy * 24.0, 1.0));
-  let light = normalize(vec3f(0.42, 0.58, 0.70));
+  // The lamp stands behind the tank, high and to the right.
+  let p = (uv - vec2f(0.62, 0.30)) * vec2f(present.aspect, 1.0);
+  let lamp = exp(-dot(p, p) * 0.85);
+  var water = mix(vec3f(0.745, 0.80, 0.845), vec3f(0.985, 0.98, 0.955), lamp);
 
-  // Hue tracks concentration, so the thin leading edge and the dense core read
-  // as different pigments the way real ink in water does.
-  let tint = palette(0.56 + dye * 0.28 + speed * 0.06,
-    vec3f(0.48, 0.40, 0.52),
-    vec3f(0.45, 0.38, 0.42),
-    vec3f(1.0, 1.0, 1.0),
-    vec3f(0.02, 0.20, 0.52));
+  // Slope of the ink cloud, at two sizes, gives it a lit side and a dark side.
+  let near = vec2f(mass(uv + vec2f(t.x, 0.0)) - mass(uv - vec2f(t.x, 0.0)), mass(uv + vec2f(0.0, t.y)) - mass(uv - vec2f(0.0, t.y)));
+  let w = t * 4.0;
+  let far = vec2f(mass(uv + vec2f(w.x, 0.0)) - mass(uv - vec2f(w.x, 0.0)), mass(uv + vec2f(0.0, w.y)) - mass(uv - vec2f(0.0, w.y)));
+  // Deep inside the ink the slope is only noise, so it fades with thickness.
+  let slope = (near * 0.35 + far * 0.50) / (1.0 + sum * 0.55);
+  let n = normalize(vec3f(-slope * 1.5, 1.0));
+  let key = normalize(vec3f(0.45, -0.70, 0.55));
+  let shade = dot(n, key) / key.z;
 
-  var col = vec3f(0.006, 0.010, 0.020);
-  let mass = smoothstep(0.010, 0.90, dye);
-  col += tint * mass * 1.15;
-  col += tint * max(dot(n, light), 0.0) * mass * 0.55;
-  // Fast-moving dye picks up a hot edge.
-  col += vec3f(1.0, 0.52, 0.68) * smoothstep(0.35, 1.4, speed) * mass * 0.55;
-  // The filament edge, where concentration changes fastest.
-  col += vec3f(0.70, 0.95, 1.0) * length(vec2f(dx, dy)) * 5.5 * present.glow;
+  // The cloud also throws a faint shadow on the back of the tank.
+  let back = vec2f(-0.022 / present.aspect, 0.034);
+  var cloud = 0.0;
+  for (var i = 0; i < 14; i++) {
+    let a = f32(i) * 2.399963;
+    cloud += min(mass(uv - back + vec2f(cos(a) / present.aspect, sin(a)) * 0.0085 * sqrt(f32(i) + 0.5)), 1.5);
+  }
+  water *= 1.0 - 0.15 * (1.0 - exp(-cloud / 14.0 * present.depth * 1.6));
 
-  col = filmic(col * 1.25);
-  col *= 0.62 + 0.38 * smoothstep(1.30, 0.10, length((uv - 0.5) * vec2f(1.1, 1.0)));
-  return vec4f(col + dither(uv, 1.0 / present.texel), 1.0);
+  // Beer's law, one row per bottle: indigo, rose, saffron.
+  let take = vec3f(3.1, 2.15, 0.62) * c.x + vec3f(0.16, 2.7, 0.95) * c.y + vec3f(0.04, 0.88, 3.3) * c.z;
+  let clear = exp(-take);
+  // Dense ink still scatters a little light back, in its own colour.
+  let own = (vec3f(0.050, 0.075, 0.36) * c.x + vec3f(0.60, 0.040, 0.20) * c.y + vec3f(1.0, 0.50, 0.05) * c.z) / max(sum, 1e-3);
+  let body = 1.0 - exp(-sum * 1.6);
+  var col = water * clear + own * body * (0.20 + 0.42 * clamp(shade, 0.0, 1.8)) * (1.0 - 0.55 * dot(clear, vec3f(0.333)));
+  col *= mix(1.0, clamp(0.62 + 0.38 * shade, 0.55, 1.22), body * 0.7);
+  // Rim: light bends round the thin edge of a plume.
+  let edge = length(far);
+  col += vec3f(1.0, 0.98, 0.95) * smoothstep(0.02, 0.35, edge) * exp(-sum * 2.2) * 0.05;
+
+  col *= 1.0 - 0.20 * smoothstep(0.40, 1.0, length((uv - 0.5) * vec2f(1.1, 1.0)));
+  let noise = (hash21(uv * present.res) - 0.5) / 128.0;
+  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)) + noise, 1.0);
 }

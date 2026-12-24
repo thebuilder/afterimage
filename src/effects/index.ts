@@ -26,7 +26,11 @@ import reactionStep from "./reaction/step.wgsl"
 import reactionPresent from "./reaction/present.wgsl"
 
 import { createInk } from "./ink/pipeline"
-import inkStep from "./ink/step.wgsl"
+import inkFlow from "./ink/flow.wgsl"
+import inkDivergence from "./ink/divergence.wgsl"
+import inkPressure from "./ink/pressure.wgsl"
+import inkProject from "./ink/project.wgsl"
+import inkDye from "./ink/dye.wgsl"
 import inkPresent from "./ink/present.wgsl"
 
 import { createBoids } from "./boids/pipeline"
@@ -35,8 +39,10 @@ import boidsDraw from "./boids/draw.wgsl"
 import boidsPresent from "./boids/present.wgsl"
 
 import { createLattice } from "./lattice/pipeline"
+import latticeCore from "./lattice/core.wgsl"
 import latticeMesh from "./lattice/mesh.wgsl"
 import latticePresent from "./lattice/present.wgsl"
+import latticeShadow from "./lattice/shadow.wgsl"
 
 import { createMisted } from "./misted/pipeline"
 import mistedStep from "./misted/step.wgsl"
@@ -400,7 +406,14 @@ const ENTRIES: readonly Entry[] = [
       ctl("dissipation", "Dissipation", 0.05, 2, 0.01, 0.5),
       ctl("dye", "Dye", 0, 2.5, 0.01, 1),
     ],
-    create: (setup) => createInk(setup, { step: inkStep, present: inkPresent }),
+    create: (setup) => createInk(setup, {
+        flow: inkFlow,
+        divergence: inkDivergence,
+        pressure: inkPressure,
+        project: inkProject,
+        dye: inkDye,
+        present: inkPresent,
+      }),
   },
   {
     id: "lattice",
@@ -444,7 +457,7 @@ const ENTRIES: readonly Entry[] = [
       ctl("facets", "Facets", 2, 20, 0.5, 7),
       ctl("spin", "Spin", 0, 4, 0.01, 1),
     ],
-    create: (setup) => createLattice(setup, { mesh: latticeMesh, present: latticePresent }),
+    create: (setup) => createLattice(setup, { mesh: latticeMesh, core: latticeCore, shadow: latticeShadow, present: latticePresent }),
   },
   {
     id: "boids",
