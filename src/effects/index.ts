@@ -157,6 +157,8 @@ type SinglePass = Omit<HeroEffect, "create"> & {
   readonly wgsl: Wgsl
   /** Draw at this fraction of the surface, on top of whatever `quality` asks for. */
   readonly renderScale?: number
+  /** Filter hard edges in a second pass. For marched shapes with crisp outlines. */
+  readonly smooth?: boolean
 }
 type Entry = HeroEffect | SinglePass
 
@@ -222,7 +224,7 @@ const ENTRIES: readonly Entry[] = [
     wgsl: blackholeWgsl,
     // 180 geodesic steps per pixel is the heaviest pass here. The disk and the
     // lensing are soft-edged, so a 0.7 render upscaled loses nothing visible.
-    renderScale: 0.7,
+    renderScale: 0.75,
     name: "Event Horizon",
     category: "Space",
     tagline: "Light bends around a black hole and its burning disk.",
@@ -493,6 +495,8 @@ const ENTRIES: readonly Entry[] = [
   {
     id: "chrome",
     wgsl: chromeWgsl,
+    renderScale: 0.85,
+    smooth: true,
     name: "Liquid Chrome",
     category: "Material",
     tagline: "Molten forms merge beneath hard studio light.",
@@ -665,6 +669,8 @@ const ENTRIES: readonly Entry[] = [
   {
     id: "arcs",
     wgsl: arcsWgsl,
+    renderScale: 0.85,
+    smooth: true,
     name: "Tesla Arc",
     category: "Electricity",
     tagline: "Electric filaments strike, fade and fire again.",
@@ -708,6 +714,7 @@ const ENTRIES: readonly Entry[] = [
   {
     id: "truchet",
     wgsl: truchetWgsl,
+    smooth: true,
     name: "Truchet",
     category: "Circuit",
     tagline: "A glowing circuit redraws itself across a tiled maze.",
@@ -3206,7 +3213,7 @@ const ENTRIES: readonly Entry[] = [
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
-  "wgsl" in e ? { ...e, create: fullscreen(e.wgsl, e.controls, e.renderScale) } : e
+  "wgsl" in e ? { ...e, create: fullscreen(e.wgsl, e.controls, e.renderScale, e.smooth) } : e
 )
 
 export type { HeroEffect } from "./types"

@@ -1,132 +1,182 @@
-// Liquid Chrome: raymarched metaballs with a procedural studio environment.
-import { centered, filmic, dither, smin, rot2 } from "./common.wgsl";
+// Liquid Chrome: droplets that rise out of a pool of liquid metal and fall back
+// in, under studio softboxes that really hang in the room.
+import { centered, filmic, dither, smin } from "./common.wgsl";
 
 struct Params {
   res: vec2f,
   mouse: vec2f,
   time: f32,
+  hand: vec4f,
+  tap: vec4f,
   exposure: f32,
   melt: f32,
   spin: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 
-const STEPS: i32 = 88;
-const MAX_DIST: f32 = 14.0;
-const EPS: f32 = 0.0012;
+const DROPS: i32 = 7;
+const FAR: f32 = 26.0;
 
-fn map(pos: vec3f, t: f32, melt: f32, spin: f32) -> f32 {
-  var p = pos;
-  // The whole blob rotates slowly so highlights sweep across it.
-  let xz = rot2(t * 0.16 * spin) * p.xz;
-  p = vec3f(xz.x, p.y, xz.y);
+struct Scene {
+  drops: array<vec4f, 7>,
+  /// Where the hand meets the pool, and how hard it pulls.
+  pull: vec3f,
+  tap: vec3f,
+  melt: f32,
+}
+var<private> s: Scene;
 
-  // Six orbiting spheres melted together. Different periods keep the motion
-  // from ever repeating on a short loop.
-  var d = 1e9;
-  for (var i = 0; i < 6; i++) {
-    let fi = f32(i);
-    let a = t * (0.34 + fi * 0.055) + fi * 2.399;
-    let b = t * (0.23 - fi * 0.021) + fi * 1.117;
-    let r = 0.78 + 0.34 * sin(t * 0.4 + fi);
-    let c = vec3f(cos(a) * r, sin(b) * r * 0.85, sin(a * 0.9 + fi) * r);
-    d = smin(d, length(p - c) - (0.44 + 0.12 * sin(t * 0.7 + fi * 2.0)), 0.16 + melt * 0.55);
+/// Height of the pool: long swells, the rings every droplet sends out, and the
+/// ring from the last press.
+fn pool(p: vec2f, t: f32) -> f32 {
+  var h = 0.030 * sin(p.x * 1.3 + t * 0.7) + 0.026 * sin(p.y * 1.7 - t * 0.55 + p.x * 0.6);
+  h += 0.012 * sin(p.x * 3.1 - p.y * 2.3 + t * 1.1);
+  for (var i = 0; i < 4; i++) {
+    let d = s.drops[i];
+    let r = length(p - d.xz);
+    let near = exp(-abs(d.y) * 1.6);
+    h += 0.045 * near * sin(r * 7.5 - t * 4.2) * exp(-r * 0.75);
   }
-  // A slow surface ripple gives the chrome something to catch light on.
-  d += 0.022 * sin(p.x * 9.0 + t) * sin(p.y * 9.0 - t * 1.3) * sin(p.z * 9.0);
+  let r = length(p - s.tap.xy);
+  let front = s.tap.z * 2.6;
+  h += 0.16 * exp(-s.tap.z * 1.1) * sin((r - front) * 6.0) * exp(-pow((r - front) * 1.5, 2.0));
+  return h;
+}
+
+fn map(p: vec3f, t: f32) -> f32 {
+  var d = p.y - pool(p.xz, t);
+  // The hand draws a peak out of the surface, the way a magnet would.
+  let q = p.xz - s.pull.xy;
+  d -= s.pull.z * exp(-dot(q, q) * 2.6);
+  let k = 0.14 + s.melt * 0.62;
+  for (var i = 0; i < DROPS; i++) {
+    let c = s.drops[i];
+    d = smin(d, length(p - c.xyz) - c.w, k);
+  }
   return d;
 }
 
-fn normalAt(p: vec3f, t: f32, melt: f32, spin: f32) -> vec3f {
-  let e = vec2f(1.0, -1.0) * 0.0018;
+fn normalAt(p: vec3f, t: f32, w: f32) -> vec3f {
+  let e = vec2f(1.0, -1.0) * w;
   return normalize(
-    e.xyy * map(p + e.xyy, t, melt, spin) +
-    e.yyx * map(p + e.yyx, t, melt, spin) +
-    e.yxy * map(p + e.yxy, t, melt, spin) +
-    e.xxx * map(p + e.xxx, t, melt, spin)
+    e.xyy * map(p + e.xyy, t) + e.yyx * map(p + e.yyx, t) +
+    e.yxy * map(p + e.yxy, t) + e.xxx * map(p + e.xxx, t)
   );
 }
 
-/// Procedural studio: a warm key light, a cool fill, a hard horizon line.
-/// Those are the three things a chrome surface needs to look like metal.
-fn env(dir: vec3f) -> vec3f {
-  let el = dir.y;
-  let az = atan2(dir.z, dir.x);
+/// One rectangular softbox hanging flat at height `y`, as a mirror sees it from
+/// `ro`: hard edges, a brighter middle, and a black frame round it.
+fn softbox(ro: vec3f, rd: vec3f, y: f32, c: vec2f, half: vec2f) -> f32 {
+  if (rd.y < 0.02) { return 0.0; }
+  let hit = ro + rd * ((y - ro.y) / rd.y);
+  let q = abs(hit.xz - c) - half;
+  let edge = 0.03 + 0.06 / rd.y * 0.2;
+  let inside = (1.0 - smoothstep(-edge, edge, q.x)) * (1.0 - smoothstep(-edge, edge, q.y));
+  // The baffle: thin black ribs across the diffuser.
+  let rib = smoothstep(0.02, 0.05, abs(fract((hit.x - c.x) / half.x * 1.5) - 0.5));
+  return inside * (0.75 + 0.25 * rib) * (0.70 + 0.45 * exp(-length((hit.xz - c) / half)));
+}
 
-  // Dome gradient: near-black floor, cool grey ceiling.
-  var c = mix(vec3f(0.010, 0.012, 0.020), vec3f(0.14, 0.17, 0.24), smoothstep(-0.35, 0.85, el));
-
-  // Three overhead strip lights with hard edges. Chrome only reads as chrome
-  // when it has something crisp to reflect. A smooth gradient environment
-  // renders the same geometry as plastic.
-  let band = smoothstep(0.28, 0.34, el) * (1.0 - smoothstep(0.84, 0.90, el));
-  let strips = smoothstep(0.45, 0.72, sin(az * 3.0 + 0.6));
-  c += vec3f(3.4, 3.3, 3.1) * band * strips;
-
-  // Warm key softbox, upper right.
-  c += vec3f(2.6, 2.1, 1.5) * pow(max(dot(dir, normalize(vec3f(0.6, 0.6, -0.5))), 0.0), 14.0);
-  // Cool kicker from behind-left.
-  c += vec3f(0.16, 0.48, 1.05) * pow(max(dot(dir, normalize(vec3f(-0.8, 0.05, 0.5))), 0.0), 5.0) * 1.1;
-
-  // Floor falls off hard, and a bright grazing line marks the horizon: that band
-  // wrapping the body is what tells the eye the surface is a mirror.
-  c *= 1.0 - 0.72 * smoothstep(0.0, -0.32, el);
-  c += vec3f(0.75, 0.76, 0.84) * pow(smoothstep(0.10, 0.0, abs(el)), 3.0);
+/// The studio: a deep blue room with a warm wall of light on one side.
+fn room(ro: vec3f, rd: vec3f, boxes: f32) -> vec3f {
+  let el = rd.y;
+  var c = mix(vec3f(0.018, 0.022, 0.050), vec3f(0.050, 0.065, 0.130), smoothstep(-0.1, 0.9, el));
+  // Horizon glow on the cyclorama, warm on the right and magenta to the left.
+  let side = rd.x / max(length(rd.xz), 1e-3);
+  let warm = mix(vec3f(0.42, 0.09, 0.34), vec3f(1.55, 0.46, 0.10), smoothstep(-0.75, 0.55, side));
+  c += warm * exp(-abs(el - 0.02) * 6.0) * (0.35 + 0.65 * smoothstep(-0.9, 0.7, side)) * step(-0.2, rd.z);
+  if (boxes < 0.5) { return c; }
+  // Overhead boxes, a long one in the middle and two narrow ones beside it.
+  c += vec3f(5.2, 5.1, 5.0) * softbox(ro, rd, 4.6, vec2f(1.0, 0.2), vec2f(1.3, 1.9));
+  c += vec3f(1.5, 2.3, 4.2) * softbox(ro, rd, 4.2, vec2f(-3.6, -4.6), vec2f(0.6, 3.0));
+  c += vec3f(5.0, 2.2, 0.8) * softbox(ro, rd, 4.4, vec2f(4.2, -4.4), vec2f(0.5, 2.8));
+  // A cold strip behind the camera, which draws the thin line down each drop.
+  let back = smoothstep(0.90, 0.93, dot(normalize(rd.xz + 1e-4), normalize(vec2f(-0.45, -1.0))));
+  c += vec3f(0.9, 1.4, 2.4) * back * smoothstep(0.02, 0.06, el) * (1.0 - smoothstep(0.62, 0.66, el));
   return c;
+}
+
+fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
+  var d = near;
+  for (var i = 0; i < steps; i++) {
+    let p = ro + rd * d;
+    let h = map(p, t);
+    if (h < 0.0006 * (1.0 + d)) { return d + h; }
+    d += h * 0.80;
+    if (d > FAR || (p.y > 4.0 && rd.y > 0.0)) { break; }
+  }
+  // Skimming rays run out of steps before they reach the far pool.
+  let flat = -ro.y / min(rd.y, -1e-4);
+  if (rd.y < -0.002 && flat > 5.0 && near > 1.0) { return min(flat, FAR); }
+  return -1.0;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = centered(uv, params.res);
   let t = params.time;
+  let aspect = params.res.x / params.res.y;
   let m = (params.mouse - 0.5) * vec2f(1.0, -1.0);
 
-  let ro = vec3f(m.x * 1.2, 0.25 + m.y * 0.9, 3.7);
-  let ta = vec3f(0.0, 0.0, 0.0);
+  // Portrait frames stand further back so the group still fits.
+  let away = mix(1.55, 1.0, smoothstep(0.5, 1.4, aspect));
+  let ro = vec3f(m.x * 0.5, 1.75 + m.y * 0.35, -5.6 * away);
+  let ta = vec3f(-0.62 * smoothstep(0.7, 1.5, aspect), 0.80, 0.0);
   let fwd = normalize(ta - ro);
   let right = normalize(cross(vec3f(0.0, 1.0, 0.0), fwd));
-  let upv = cross(fwd, right);
-  let rd = normalize(fwd * 1.55 + right * p.x * 2.0 + upv * p.y * 2.0);
+  let up = cross(fwd, right);
+  let ray = mat3x3f(right, up, fwd);
+  let rd = normalize(ray * vec3f(p.x, p.y, 1.28));
 
-  var dist = 0.0;
-  var hit = false;
-  for (var i = 0; i < STEPS; i++) {
-    let pos = ro + rd * dist;
-    let d = map(pos, t, params.melt, params.spin);
-    if (d < EPS) { hit = true; break; }
-    dist += d * 0.85;
-    if (dist > MAX_DIST) { break; }
+  // Droplets: each rises out of the pool, hangs, and drops back on its own
+  // clock, drifting round the middle as it goes.
+  for (var i = 0; i < DROPS; i++) {
+    let f = f32(i);
+    let a = f * 2.399 + t * 0.12 * params.spin * (1.0 + 0.13 * f);
+    let rad = 0.35 + 0.30 * f * (0.62 + 0.10 * sin(t * 0.21 + f));
+    let lift = sin(t * (0.30 + 0.035 * f) + f * 1.93);
+    let size = 0.50 - 0.045 * f + 0.05 * sin(t * 0.6 + f * 2.0);
+    s.drops[i] = vec4f(cos(a) * rad, 0.72 + 1.02 * lift, sin(a) * rad * 0.8, size);
   }
+  s.melt = params.melt;
 
-  // Background is drawn separately from the reflection environment. Reusing
-  // `env` here puts the strip lights on screen as blown-out rectangles: a
-  // softbox belongs in the mirror, not in the shot.
-  var col = mix(vec3f(0.010, 0.012, 0.018), vec3f(0.055, 0.065, 0.092), smoothstep(-0.45, 0.9, rd.y));
-  col += vec3f(0.075, 0.075, 0.085) * pow(smoothstep(0.34, 0.0, abs(rd.y)), 2.2);
+  // The pointer's ray meets the pool here.
+  let mp = centered(params.mouse, params.res);
+  let mr = normalize(ray * vec3f(mp.x, min(mp.y, 0.02), 1.28));
+  let hitM = ro + mr * min(ro.y / max(-mr.y, 0.05), 9.0);
+  s.pull = vec3f(hitM.xz, params.hand.x * (0.42 + 0.85 * params.hand.y));
+  let tp = centered(params.tap.xy, params.res);
+  let tr = normalize(ray * vec3f(tp.x, min(tp.y, 0.02), 1.28));
+  s.tap = vec3f((ro + tr * min(ro.y / max(-tr.y, 0.05), 9.0)).xz, params.tap.z);
 
-  if (hit) {
-    let pos = ro + rd * dist;
-    let n = normalAt(pos, t, params.melt, params.spin);
-    let refl = reflect(rd, n);
-
-    // Schlick fresnel: chrome at grazing angles is a mirror, face-on it keeps its tint.
+  var col = room(ro, rd, 0.0) * 0.55;
+  let d = march(ro, rd, t, 1.2, 78);
+  if (d > 0.0) {
+    let pos = ro + rd * d;
+    let n = normalAt(pos, t, 0.0015 + 0.0011 * d);
+    let r = reflect(rd, n);
     let f = pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
-    let fres = 0.06 + 0.94 * f;
+    let tint = mix(vec3f(0.80, 0.84, 0.90), vec3f(1.0), f);
 
-    // Thin-film-ish tint so the metal is not neutral grey. Reads as oil-slick chrome.
-    let iri = 0.5 + 0.5 * cos(vec3f(0.0, 2.1, 4.2) + dot(n, -rd) * 7.5 + t * 0.4);
-    let tint = mix(vec3f(0.78, 0.82, 0.90), iri, 0.22);
-
-    let reflected = env(refl) * tint;
-    let diffuse = max(dot(n, normalize(vec3f(0.55, 0.72, -0.42))), 0.0);
-
-    col = reflected * mix(0.85, 2.1, fres);
-    col += vec3f(0.24, 0.30, 0.40) * diffuse * 0.30;
-    // Sharp specular pop on top of the environment reflection.
-    col += vec3f(1.0, 0.95, 0.88) * pow(max(dot(refl, normalize(vec3f(0.55, 0.72, -0.42))), 0.0), 90.0) * 2.2;
-    col *= 1.0 - 0.20 * smoothstep(0.0, MAX_DIST, dist);
+    // One bounce into the scene itself: drops mirror the pool, the pool mirrors
+    // the drops. Where the ray escapes it sees the room.
+    let start = pos + n * 0.02;
+    let d2 = march(start, r, t, 0.03, 30);
+    var seen: vec3f;
+    if (d2 > 0.0) {
+      let p2 = start + r * d2;
+      let n2 = normalAt(p2, t, 0.004);
+      seen = room(p2, reflect(r, n2), 1.0) * 0.80;
+    } else {
+      seen = room(pos, r, 1.0);
+    }
+    col = seen * tint;
+    // The far pool dissolves into the glow on the wall.
+    let haze = 1.0 - exp(-max(d - 6.0, 0.0) * 0.16);
+    col = mix(col, room(ro, normalize(vec3f(rd.x, 0.03, rd.z)), 0.0) * 0.55, haze);
   }
 
-  col = filmic(col * (0.85 + 0.45 * params.exposure));
-  col *= 0.60 + 0.40 * smoothstep(1.25, 0.10, length((uv - 0.5) * vec2f(1.1, 1.0)));
+  col *= 0.55 + 0.45 * params.exposure;
+  col *= 1.0 - 0.45 * smoothstep(0.35, 1.15, length((uv - vec2f(0.56, 0.46)) * vec2f(1.25, 1.1)));
+  col = pow(filmic(col), vec3f(1.0 / 1.35));
   return vec4f(col + dither(uv, params.res), 1.0);
 }
