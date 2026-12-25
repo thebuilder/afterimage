@@ -102,7 +102,13 @@ fn farField(p: vec2f, H: f32) -> vec3f {
     let sc = 88.0 - fk * 27.0;
     let speed = 0.007 + fk * 0.006;
     let lean = 0.10 * alt + 0.012 * sin(alt * 9.0 + params.time * 0.12 + fk * 2.0);
-    let q = vec2f((p.x - lean) * sc + fk * 13.1, alt * sc - params.time * speed * sc);
+    // Every column climbs at its own pace and from its own start, or the
+    // cells would show as rows.
+    // They drift on the air as they climb, each layer on its own slant.
+    let slant = 0.16 + 0.11 * fk;
+    let qx = (p.x - lean - slant * alt) * sc + fk * 13.1;
+    let lane = hash21(vec2f(floor(qx), fk * 9.0 + 2.0));
+    let q = vec2f(qx, alt * sc - params.time * speed * sc * (0.75 + 0.5 * lane) + lane * 17.0);
     let cell = floor(q);
     let f = fract(q) - 0.5;
     let h = hash21(cell + fk * 7.3);
@@ -110,12 +116,15 @@ fn farField(p: vec2f, H: f32) -> vec3f {
     let keep = step(1.0 - params.count * 0.40 * crowd * smoothstep(0.62, 0.0, alt), h);
     if (keep > 0.0) {
       let jit = vec2f(hash21(cell + 3.1), hash21(cell + 5.7)) - 0.5;
-      let z = (f - jit * 0.55) / sc;
-      let size = (0.0011 + 0.0013 * fk) * (0.65 + 0.7 * hash21(cell + 9.0));
+      let z = (f - jit * 0.52) / sc;
+      let size = (0.0011 + 0.0013 * fk) * (0.62 + 0.85 * pow(hash21(cell + 9.0), 2.0));
       let tw = 0.8 + 0.2 * sin(params.time * (1.5 + 2.0 * h) + h * 40.0);
-      let body = smoothstep(size + PX, size - PX, length(z * vec2f(1.25, 0.86)));
+      // Shaped like the near ones: a wide shoulder, a narrower open mouth.
+      let up = z.y / size;
+      let wide = size * mix(0.62, 1.02, smoothstep(-1.1, 0.5, up)) * sqrt(max(1.0 - pow(max(up - 0.35, 0.0) / 0.95, 2.0), 0.0));
+      let body = smoothstep(PX, -PX, max(abs(z.x) - wide, abs(z.y) - size * 1.22));
       let fire = smoothstep(-size, size, -z.y);
-      let inCell = smoothstep(0.5, 0.25, length(f));
+      let inCell = smoothstep(0.24, 0.0, length(z) * sc);
       let fade = smoothstep(0.0, 0.05, alt) * smoothstep(0.66, 0.30, alt) * (0.55 + 0.45 * fk * 0.5);
       c += (mix(vec3f(0.95, 0.24, 0.05), vec3f(1.0, 0.66, 0.28), fire) * body * 1.5 + WARM * exp(-length(z) / (size * 2.2)) * 0.22 * inCell) * tw * fade;
     }
@@ -215,7 +224,7 @@ fn nearLanterns(p: vec2f, mirror: bool, rip: vec2f, soft: f32) -> vec4f {
     let w1 = vnoise(wp * vec2f(5.5, 3.4) + vec2f(t * 0.16, t * 0.62)) - 0.5;
     let w2 = vnoise(wp * vec2f(13.0, 8.0) + vec2f(-t * 0.3, t * 0.95) + 7.0) - 0.5;
     let calm = smoothstep(0.30, 0.65, vnoise(vec2f(p.x * 1.3 + 2.0, z * 0.42 - t * 0.02)));
-    let slope = (w1 * 0.7 + w2 * 0.45) * mix(0.45, 1.15, calm);
+    let slope = (w1 * 0.75 + w2 * 0.30) * mix(0.45, 1.15, calm);
     let up = slope * (0.035 + 0.17 * depth);
     let side = (w2 * 0.6 - w1 * 0.4) * (0.002 + 0.016 * depth);
     let m = vec2f(p.x + side, H + (H - p.y) * 1.25 + up);
@@ -224,6 +233,7 @@ fn nearLanterns(p: vec2f, mirror: bool, rip: vec2f, soft: f32) -> vec4f {
     // Looking down into it near our feet, we see the dark water itself.
     col *= mix(0.80, 0.30, smoothstep(0.0, 0.95, depth));
     col += vec3f(0.004, 0.010, 0.020) * depth;
+    // Far down the lake the glitter is finer than the eye can hold apart.
     let refl = nearLanterns(p, true, vec2f(side * 1.6, up * 0.85), 0.0025 + 0.004 * depth);
     let keep = mix(0.86, 0.52, depth);
     col = col * (1.0 - refl.a * 0.7) + refl.rgb * keep;

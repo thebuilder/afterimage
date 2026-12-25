@@ -128,8 +128,8 @@ export function createLanterns(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
         const dy = L.y - hand[1]
         const reach = live ? Math.exp(-(dx * dx + dy * dy) / (0.022 + L.s * 0.6)) : 0
         // The air pushes along the hand's path, and lifts what is under it.
-        const ax = v[0] * reach * 2.2 + (live ? (dx / (Math.hypot(dx, dy) + 0.02)) * reach * 0.25 : 0)
-        const ay = v[1] * reach * 2.2 + reach * 0.15
+        const ax = v[0] * reach * 1.3 + (live ? (dx / (Math.hypot(dx, dy) + 0.02)) * reach * 0.25 : 0)
+        const ay = v[1] * reach * 1.3 + reach * 0.15
         L.vx += (ax + (sway - L.vx) * 1.2) * dt
         L.vy += (ay + (rise - L.vy) * 1.2) * dt
         L.x += L.vx * dt

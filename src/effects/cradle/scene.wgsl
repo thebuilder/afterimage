@@ -137,7 +137,9 @@ fn eyelet(i: i32) -> vec3f {
   return b.xyz + up * (RB + RE * 0.35);
 }
 
-fn trace(ro: vec3f, rd: vec3f, tmax: f32) -> Hit {
+/// `rod` is the radius the frame is given: a reflected ray sees it a little
+/// stouter, so a rod far off in a ball stays a line instead of a row of dots.
+fn trace(ro: vec3f, rd: vec3f, tmax: f32, rod: f32) -> Hit {
   var h = Hit(tmax, vec3f(0.0), MISS);
   for (var i = 0; i < 5; i++) {
     let c = view.ball[i].xyz;
@@ -149,7 +151,7 @@ fn trace(ro: vec3f, rd: vec3f, tmax: f32) -> Hit {
   }
   for (var i = 0; i < 6; i++) {
     let s = framePart(i);
-    let t = iCapsule(ro, rd, s[0], s[1], RF);
+    let t = iCapsule(ro, rd, s[0], s[1], rod);
     if (t > 1e-3 && t < h.t) { h = Hit(t, capNormal(ro + rd * t, s[0], s[1]), M_FRAME); }
   }
   let bx = iBox(ro, rd, vec3f(0.0, BY, 0.0), BX);
@@ -316,9 +318,14 @@ fn walnut(p: vec3f, n: vec3f) -> vec3f {
   let ring = fract(u + warp);
   let fig = smoothstep(0.0, 0.25, ring) * smoothstep(1.0, 0.55, ring);
   let pore = vnoise(vec2f(p.x * 90.0, u * 7.0));
-  let dark = vec3f(0.050, 0.028, 0.017);
-  let light = vec3f(0.15, 0.085, 0.048);
-  var c = mix(dark, light, fig * 0.7 + 0.3 * vnoise(vec2f(v * 0.7, u * 0.05)));
+  let dark = vec3f(0.062, 0.034, 0.020);
+  let light = vec3f(0.158, 0.090, 0.052);
+  // Broad bands of heartwood first, the year rings only drawn faintly in them,
+  // each with its own strength.
+  let band = vnoise(vec2f(v * 0.7, u * 0.09 + warp * 0.22));
+  let each = 0.12 + 0.34 * hash21(vec2f(floor(u + warp), 3.0));
+  let hair = vnoise(vec2f(p.x * 14.0, (u + warp) * 9.0));
+  var c = mix(dark, light, clamp(0.12 + band * 0.72 + (fig - 0.6) * each + (hair - 0.5) * 0.22, 0.0, 1.0));
   c *= 0.82 + 0.18 * smoothstep(0.25, 0.75, pore);
   return c;
 }
@@ -389,13 +396,31 @@ fn lines(ro: vec3f, rd: vec3f, tmax: f32, col: vec3f, pxa: f32) -> vec3f {
   return c;
 }
 
+/// A chrome rod. It is so thin that the whole room is squeezed into a few
+/// pixels across it, which no ray can sample cleanly, so it gets the room in
+/// broad strokes: desk below, green wall and dim room round about, the window
+/// and the sky light as long clean streaks.
+fn chrome(p: vec3f, r: vec3f, n: vec3f, c: f32) -> vec3f {
+  let below = vec3f(0.44, 0.38, 0.29) * (0.55 + 0.45 * smoothstep(0.9, -0.4, r.x));
+  let round = mix(vec3f(0.095, 0.115, 0.105), vec3f(0.030, 0.085, 0.070), smoothstep(0.2, -0.3, r.z));
+  var e = mix(below, round, smoothstep(-0.30, 0.02, r.y));
+  e = mix(e, vec3f(0.30, 0.31, 0.29), smoothstep(0.25, 0.8, r.y));
+  let q = normalize(r.xz + 1e-5);
+  let w = dot(q, normalize(SUN.xz));
+  e += vec3f(4.2, 3.9, 3.3) * smoothstep(0.90, 0.955, w) * smoothstep(0.75, 0.45, abs(r.y - 0.25));
+  e += vec3f(0.55, 0.60, 0.58) * smoothstep(0.80, 0.90, dot(q, vec2f(0.96, -0.28)));
+  e += KEY_COL * 3.0 * smoothstep(0.62, 0.86, r.y);
+  let foot = mix(0.35, 1.0, smoothstep(0.0, 0.06, p.y));
+  return e * foot * (0.72 + 0.28 * pow(1.0 - c, 3.0)) * view.shift.z;
+}
+
 fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
   var ro = ro0;
   var rd = rd0;
   var thr = vec3f(1.0);
   var col = vec3f(0.0);
   for (var b = 0; b < 5; b++) {
-    let h = trace(ro, rd, 40.0);
+    let h = trace(ro, rd, 40.0, select(RF, RF * 1.45, b > 0));
     if (h.m == MISS || (h.m == M_DESK && ro.z + rd.z * h.t < WALL)) {
       // The lights only show in the steel, never straight on.
       col += thr * select(backdrop(ro, rd), env(ro, rd), b > 0);
@@ -403,15 +428,17 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
     }
     let p = ro + rd * h.t;
     var n = h.n;
-    if (h.m == M_BALL || h.m == M_FRAME) {
+    if (h.m == M_FRAME) {
+      col += thr * chrome(p, reflect(rd, n), n, max(-dot(rd, n), 0.0));
+      break;
+    }
+    if (h.m == M_BALL) {
       // Polished steel and chrome: almost all mirror, a trace of diffuse.
-      let f0 = select(vec3f(0.80, 0.79, 0.77), vec3f(0.72, 0.72, 0.73), h.m == M_FRAME);
+      let f0 = vec3f(0.80, 0.79, 0.77);
       let c = -dot(rd, n);
       let f = fresnel(f0, c);
       col += thr * vec3f(0.006) * (1.0 - f);
-      // A rod's rim turns thinner than a pixel; fade it rather than let it
-      // sparkle.
-      thr *= f * select(1.0, smoothstep(0.02, 0.25, c), h.m == M_FRAME);
+      thr *= f;
       ro = p + n * 3e-3;
       rd = reflect(rd, n);
       continue;
@@ -420,7 +447,8 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
       n = bevel(p, n);
       let alb = walnut(p, h.n);
       let ao = ambientOcclusion(p, n);
-      let c = max(-dot(rd, n), 0.0);
+      // The bevel may lean away from the eye; it must not turn into a mirror.
+      let c = max(max(-dot(rd, n), -dot(rd, h.n)), 0.10);
       let f = fresnel(vec3f(0.04), c);
       let lit = keyLight(p, n) + sunLight(p, n) + vec3f(0.17, 0.18, 0.165) * (0.4 + 0.6 * max(n.y, 0.0)) * ao;
       col += thr * alb * lit * (1.0 - f);
@@ -463,7 +491,7 @@ fn aces(x: vec3f) -> vec3f {
     let q = uv + o;
     let s = vec2f((q.x - 0.5) * view.aspect, 0.5 - q.y) + view.shift.xy;
     let rd = normalize(s.x * uu + s.y * vv + f * ww);
-    let h = trace(ro, rd, 40.0);
+    let h = trace(ro, rd, 40.0, RF);
     var c = radiance(ro, rd, pxa);
     c = lines(ro, rd, select(h.t, 40.0, h.m == MISS), c, pxa);
     // Tone mapped one by one, or a window in the steel leaves jagged rims.

@@ -83,6 +83,12 @@ fn glass(p: vec2f, blur: f32) -> vec4f {
   let R = w * 0.68;
   let rr = length(mc) / R;
   let odd = fract((mk + abs(k)) * 0.5) > 0.25;
+  // No two medallions alike: petals, their number and their colours change.
+  let kind = i32(hash21(vec2f(mk * 3.7 + 2.0, k * 5.3 + 9.0)) * 3.0) + select(0, 3, odd);
+  var petals = array<f32, 6>(8.0, 5.0, 12.0, 6.0, 8.0, 4.0);
+  var fullness = array<f32, 6>(1.0, 1.55, 0.78, 1.25, 1.05, 1.75);
+  var petalC = array<vec3f, 6>(RUBY, GOLD * 0.9, RUBY, AZURE, PEARL * 0.85, AZURE);
+  var fieldC = array<vec3f, 6>(BLUE, BLUE, GREEN, RUBY, RUBY, BLUE);
 
   if (inside < edge) {
     // The border: beads of pearl between long blue and ruby pieces.
@@ -97,7 +103,7 @@ fn glass(p: vec2f, blur: f32) -> vec4f {
     paint = select(smoothstep(0.10, 0.28, abs(m)), smoothstep(0.32, 0.5, length(vec2f((f - 0.12) / 0.12, m) * 0.9 - 0.0)) * 0.0 + 1.0, bead);
   } else if (rr < 1.0) {
     let a = atan2(mc.y, mc.x);
-    let n = select(8.0, 6.0, odd);
+    let n = petals[kind];
     let s = (a / (2.0 * PI) + 0.5) * n + 0.5 * select(0.0, 1.0, odd);
     let f = abs(fract(s) - 0.5);           // 0 on a petal's spine
     let petal = floor(s);
@@ -111,7 +117,7 @@ fn glass(p: vec2f, blur: f32) -> vec4f {
       lead = min(lead, min(b, 1.0 - b) * R * 2.0 * PI / (n * 3.0));
     } else {
       let arcw = f * rr * 2.0 * PI / n;    // sideways from the spine
-      let half = 0.30 * sin(clamp((rr - 0.20) / 0.62, 0.0, 1.0) * PI) * select(1.0, 1.25, odd) + 0.02;
+      let half = 0.30 * sin(clamp((rr - 0.20) / 0.62, 0.0, 1.0) * PI) * fullness[kind] * 7.0 / (n + 0.5) + 0.02;
       lead = min(lead, abs(rr - 0.86) * R);
       if (rr < 0.24) {
         col = select(GOLD, PEARL, odd);
@@ -123,11 +129,11 @@ fn glass(p: vec2f, blur: f32) -> vec4f {
         lead = min(lead, abs(rr - 0.24) * R);
         id = 200.0 + petal + mk * 11.0;
         if (arcw < half) {
-          col = select(RUBY, AZURE, odd);
+          col = petalC[kind];
           // Veins drawn on the petal.
           paint = smoothstep(0.006, 0.022, arcw) * mix(1.0, 0.55, smoothstep(0.55, 0.75, fract(rr * 9.0 + arcw * 7.0)));
         } else {
-          col = select(BLUE, RUBY, odd);
+          col = fieldC[kind];
           id += 50.0;
           lead = min(lead, (0.5 - f) * rr * 2.0 * PI / n * R + smoothstep(0.7, 0.5, rr));
         }
@@ -227,7 +233,11 @@ fn stone(p: vec2f, course: vec2f, foot: f32) -> vec4f {
   let n = vnoise(p * 9.0) * 0.55 + vnoise(p * 31.0 + 7.0) * 0.30 + vnoise(p * 90.0) * 0.15 * fade;
   let g = vec2f(vnoise(p * 26.0 + vec2f(0.4, 0.0)) - vnoise(p * 26.0 - vec2f(0.4, 0.0)), vnoise(p * 26.0 + vec2f(0.0, 0.4)) - vnoise(p * 26.0 - vec2f(0.0, 0.4)));
   let arris = select(vec2f(0.0, sign(f.y - course.y * 0.5)), vec2f(sign(f.x - course.x * 0.5), 0.0), e.x < e.y) * smoothstep(0.022, 0.006, m);
-  let tone = (0.80 + 0.30 * hash21(cell)) * (0.70 + 0.55 * n) * mix(0.42, 1.0, joint);
+  // Blocks come from different beds of the quarry, and the damp has crept.
+  let bed = hash21(cell);
+  let damp = 0.80 + 0.40 * vnoise(p * vec2f(0.8, 0.5) + 5.0);
+  let close = 1.0 + 0.30 * (vnoise(p * 230.0) - 0.5) * (1.0 - smoothstep(0.0012, 0.0035, foot));
+  let tone = (0.64 + 0.56 * bed * bed + 0.10 * hash21(cell + 7.0)) * damp * close * (0.70 + 0.55 * n) * mix(0.42, 1.0, joint);
   return vec4f(tone, -g * 0.30 * fade + arris * 0.55, joint);
 }
 
@@ -258,6 +268,16 @@ fn windowSeen(q: vec3f, rd: vec3f, blur: f32) -> vec3f {
   return mix(g.rgb * back, vec3f(0.006, 0.006, 0.007), g.a);
 }
 
+/// How far round an opening a point lies, so the stones of its frame are cut
+/// square to the arch: up the jamb, then along the curve to the crown.
+fn round_(p: vec2f) -> f32 {
+  let k = which(p.x);
+  let s = shape(k);
+  let q = vec2f(abs(p.x - k * STEP), p.y);
+  if (q.y < s.y) { return q.y; }
+  return s.y + atan2(q.y - s.y, q.x + s.x) * 2.0 * s.x;
+}
+
 /// The end wall with its openings, for a ray that meets it.
 fn wall(ro: vec3f, rd: vec3f, foot: f32, blur: f32) -> vec3f {
   let p = ro + rd * ((0.0 - ro.z) / rd.z);
@@ -272,7 +292,7 @@ fn wall(ro: vec3f, rd: vec3f, foot: f32, blur: f32) -> vec3f {
     let e = 0.01;
     let grad = normalize(vec2f(openingSd(g.xy + vec2f(e, 0.0), 0.0) - in2, openingSd(g.xy + vec2f(0.0, e), 0.0) - in2) + 1e-5);
     let n = normalize(vec3f(grad * 0.95, 0.32));
-    let st = stone(vec2f(at.y * step(abs(grad.y), 0.5) + at.x * step(0.5, abs(grad.y)), at.z + k), vec2f(0.52, 3.0), foot);
+    let st = stone(vec2f(0.9 + 0.2 * k, round_(at.xy)), vec2f(2.4, 0.46), foot);
     let sun = glow((at + view.sun.xyz * ((ZG - at.z) / view.sun.z)).xy + grad * 0.12) * SUNC * view.sun.w * max(dot(n, view.sun.xyz), 0.0) * smoothstep(0.0, 0.25, k);
     let lick = glow(g.xy + grad * (0.16 + 0.1 * k)) * (SKY * 0.5 + SUNC * view.sun.w * 0.42) * (1.0 - 0.55 * k);
     return STONE * st.x * (room(vec3f(at.xy, 0.0), n) * 0.55 + sun * 1.1 + lick);
@@ -283,6 +303,7 @@ fn wall(ro: vec3f, rd: vec3f, foot: f32, blur: f32) -> vec3f {
   var n = vec3f(0.0, 0.0, 1.0);
   var ao = 1.0;
   var course = vec2f(0.86, 0.44);
+  var face = p.xy + vec2f(0.0, 0.02);
   let d = -open;
   let e = 0.01;
   let out2 = -normalize(vec2f(openingSd(p.xy + vec2f(e, 0.0), SPLAY) - open, openingSd(p.xy + vec2f(0.0, e), SPLAY) - open) + 1e-5);
@@ -297,7 +318,8 @@ fn wall(ro: vec3f, rd: vec3f, foot: f32, blur: f32) -> vec3f {
       n = vec3f(out2 * x, sqrt(max(1.0 - x * x, 0.02)));
       ao = mix(1.0, 0.45, smoothstep(0.7, 1.0, abs(x)));
     }
-    course = vec2f(0.62, 0.62);
+    course = vec2f(2.4, 0.46);
+    face = vec2f(1.2 + d, round_(p.xy));
   }
   let shaft = min(abs(abs(p.x) - 0.955), abs(abs(p.x) - 2.62));
   let big = abs(p.x) > 2.0;
@@ -331,6 +353,7 @@ fn wall(ro: vec3f, rd: vec3f, foot: f32, blur: f32) -> vec3f {
     }
     if (ring > 0.5) { n = normalize(n + vec3f(0.0, (up + 0.02) * 24.0, 0.0)); }
     course = vec2f(3.0, 1.3);
+    face = p.xy + vec2f(0.0, 0.02);
   } else {
     // The shade a shaft leaves on the wall behind it.
     if (top) { ao *= 1.0 - 0.55 * smoothstep(rad + sr * 1.3, rad, shaft); }
@@ -344,7 +367,7 @@ fn wall(ro: vec3f, rd: vec3f, foot: f32, blur: f32) -> vec3f {
     // Plinth against the floor.
     ao *= mix(0.55, 1.0, smoothstep(0.0, 0.35, p.y));
   }
-  let st = stone(p.xy + vec2f(0.0, 0.02), course, foot);
+  let st = stone(face, course, foot);
   n = normalize(n + vec3f(st.yz, 0.0));
   return STONE * st.x * ao * room(vec3f(p.xy, 0.0), n);
 }
@@ -454,10 +477,13 @@ fn aces(x: vec3f) -> vec3f {
   }
 
   // Dust in the air lights up wherever the coloured sun crosses it.
-  let N = 20;
-  let haze = view.shift.z;
+  let N = 26;
+  // Against the bright panes themselves the dust hardly shows.
+  let gp = (ro + rd * ((ZG - ro.z) / rd.z)).xy;
+  let veil = select(1.0, mix(1.0, 0.45, smoothstep(-0.02, 0.06, openingSd(gp, 0.0))), tHit == tw);
+  let haze = view.shift.z * veil;
   let fc = uv * view.res;
-  let jit = fract(52.9829189 * fract(dot(fc, vec2f(0.06711056, 0.00583715))));
+  let jit = hash21(fc + 0.5);
   let tEnd = min(tHit, 24.0);
   let L = view.sun.xyz;
   var scat = vec3f(0.0);
