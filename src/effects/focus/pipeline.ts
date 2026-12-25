@@ -105,6 +105,11 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
   }
   let size = dims(target.size[0], target.size[1])
   const still = offscreen(gpu, { size, format: "rgba16float" })
+  // While the lens racks the street is redrawn every frame, so it is drawn
+  // smaller then; the blur hides it, and the sharp one lands with the focus.
+  const small = (of: [number, number]): [number, number] => [Math.max(8, Math.round(of[0] * 0.62)), Math.max(8, Math.round(of[1] * 0.62))]
+  const rough = offscreen(gpu, { size: small(size), format: "rgba16float" })
+  let shown = still
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" })
   const stillFx = effect(gpu, src.still)
   const fx = effect(gpu, src.lens, { set: { samp: linear } })
@@ -150,13 +155,14 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
       const key = `${focus.toFixed(5)} ${aperture} ${size[0]}x${size[1]}`
       if (key !== drawn) {
         drawn = key
-        stillFx.set({ params: { res: size, aspect: size[0] / size[1], time: t, focus, aperture, breath, _p0: 0 } })
-        frame.pass(still, stillFx)
+        shown = vel === 0 && focus === want ? still : rough
+        stillFx.set({ params: { res: shown.size, aspect: size[0] / size[1], time: t, focus, aperture, breath, _p0: 0 } })
+        frame.pass(shown, stillFx)
       }
 
       const { ends, str } = strings(aspect)
       fx.set({
-        still: still.color,
+        still: shown.color,
         params: {
           res: tgt.size,
           aspect,
@@ -176,9 +182,11 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
       if (next[0] === size[0] && next[1] === size[1]) return
       size = next
       still.resize(size)
+      rough.resize(small(size))
+      drawn = ""
     },
     dispose() {
-      release(still)
+      release(still, rough)
     },
   }
 }
