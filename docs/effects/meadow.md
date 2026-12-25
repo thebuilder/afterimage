@@ -1,0 +1,18 @@
+# Meadow
+
+- **The idea.** A field of tall grass at golden hour that you can run your hand through.
+- **In the first three seconds.** Warm and quiet: a low sun on the hills, light through every blade and ear of barley, a few poppies burning red, and gusts rolling across the field with seeds drifting in them.
+- **What the pointer does.** The pointer is a hand trailing through the grass. Blades it passes are dragged along and parted around it, then spring back and sway past upright, so a sweep leaves a wave travelling through the field behind you.
+- **Where a headline would sit.** The clear evening sky over the left half. Down in the lower left the foreground grass is near-black shadow, so pale type reads cleanly over it too.
+- **Its nearest neighbour.** Windwall, the other field of things that bend in the wind. Windwall is a rigid metal facade of hinged fins; here every blade is a soft curve that springs back on its own, lit from behind by a setting sun.
+- **What could ruin it.** Testing every blade at every pixel would be slow, so each pixel checks only the nearest few in each of five rows. Per-blade physics would be heavy, so the hand's effect lives in a tiny 384 by 5 strip of springs. Flat silhouettes can look like clip art, so leaves taper and glow, ears are built husk by husk in three kinds, and no two poppies hold themselves the same way.
+
+## Implementation
+
+Grass only needs physics where a hand has been, and a strip of springs per row, sampled at each blade's root, gives every blade a memory of the hand for the cost of a texture lookup.
+
+Rows are defined once in a shared WGSL module: ground height, blade height, spacing and width all grow from back to front. For each row a pixel walks back down the bend to the slot its blade would be rooted in and tests the slots around it; each stem's root jitter, height, droop and whether it carries an ear or a poppy come from hashes of its slot and row. No blade may lean further than the slots its neighbours search, or it would be cut off in mid air. The bend is the wind at the root, a steady lean plus two travelling swells and a gust front that sweeps the field every few seconds, plus the spring value at the root read from the strip texture and smoothed along the row. The blade's centreline leans by bend times height times the square of the distance up the blade, and the pixel's horizontal distance to it is divided by the slope's length so bent blades keep their width. Coverage is antialiased over a pixel. The strips are stepped twice a frame as damped springs with low damping; the hand applies a force proportional to its horizontal velocity plus a push away from its own x, weighted by a Gaussian in x and by whether its height falls between that row's roots and tips. Shading is light coming through: each leaf runs from green at the foot to straw at the tip and brightens toward the sun, with one half a step lighter than the other. An ear is built from husks in ranks, each bright at its thin rim: barley packed with long bristles, wheat short and fat, brome hung out loose on threads.
+
+- cpu · pointer position and smoothed velocity in screen heights; sun placed low and right of centre
+- fragment × 2 · spring strips, 384 by 5 rgba16float ping-pong: bend and velocity per column and row, driven by the hand's velocity and a parting push where the hand is among that row's blades
+- fragment · golden-hour sky, lit cloud and four hazy wooded ridges; five rows back to front, each testing its nearest hashed stems with wind plus spring bend and quadratic lean: tapered leaves, ears of barley, wheat and brome, poppies; light through them, haze, drifting seeds; filmic tonemap

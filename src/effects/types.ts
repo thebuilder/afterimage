@@ -70,50 +70,6 @@ export interface Control {
   readonly value: number
 }
 
-/** One stage of the plain-language explanation. Three per effect. */
-export interface Stage {
-  readonly title: string
-  readonly body: string
-}
-
-/**
- * The case for an effect, worked out before it is built. Every daily drop
- * answers all six, and `check:registry` holds new entries to it. Keep each
- * answer to a sentence or two.
- */
-export interface Rationale {
-  /** The idea in one sentence. If it cannot be said simply, it is not clear yet. */
-  readonly idea: string
-  /** What it feels like in the first three seconds, before any interaction. Most visitors never move the mouse. */
-  readonly firstSeconds: string
-  /** What the pointer reveals or changes. Following the cursor is not enough. */
-  readonly interaction: string
-  /** The calm area that keeps a headline readable. */
-  readonly headline: string
-  /** The closest effect already in the archive, and how this one differs. */
-  readonly nearest: string
-  /** What could ruin it: too slow on a laptop, too busy, or a gimmick that wears off. */
-  readonly risks: string
-}
-
-/**
- * The technical layer.
- *
- * All of it is true and none of it belongs in front of someone who came to look
- * at the pictures, so it lives behind a disclosure and the page never shows it
- * by default.
- */
-export interface Technical {
-  /** One fact worth remembering, in a sentence a non-specialist can read. */
-  readonly insight: string
-  readonly pipeline: readonly string[]
-  readonly techniques: readonly string[]
-  /** The implementation notes: why it is built this way and what it avoids. */
-  readonly notes: string
-  /** Repo-relative path to the shader or pipeline. */
-  readonly source: string
-}
-
 export interface HeroEffect {
   readonly id: string
   readonly name: string
@@ -121,12 +77,12 @@ export interface HeroEffect {
   readonly category: string
   /** One sentence about the image, shown in the hero and on the card. */
   readonly tagline: string
-  /** Two sentences on what makes the image, and what the controls do to it. */
+  /** Two short sentences, all the page says about it: what it is, and what your hand does. */
   readonly summary: string
-  readonly explanation: readonly Stage[]
-  /** The case for the effect, all six answers. Required on every entry. */
-  readonly rationale: Rationale
-  readonly technical: Technical
+  /** How it is built, in a few words each. The Archive search matches on them. */
+  readonly techniques: readonly string[]
+  /** Repo-relative path to the shader or pipeline, linked from Info. */
+  readonly source: string
   readonly accent: string
   /**
    * The day this effect went live, `YYYY-MM-DD`. Shown next to its number.

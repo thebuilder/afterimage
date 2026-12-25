@@ -36,31 +36,16 @@ const formatDate = (iso: string) =>
   })
 
 /**
- * The route: which screen of the feed, and whether its explanation is open.
- *
- * `/` is the top of the feed, the newest effect. `/ink` is Ink, and
- * `/ink/how-it-works` is Ink with its explanation open. The newest effect also
- * answers at its own `/<id>`, which is the link to share: `/` moves on
- * tomorrow, `/<id>` does not.
+ * The route is one screen of the feed. `/` is the top, the newest effect, and
+ * `/ink` is Ink. The newest effect also answers at its own `/<id>`, which is
+ * the link to share: `/` moves on tomorrow, `/<id>` does not.
  */
-interface Route {
-  readonly index: number
-  readonly how: boolean
+function indexFromLocation(): number {
+  const [id] = window.location.pathname.split("/").filter(Boolean)
+  return Math.max(0, FEED.findIndex((e) => e.id === id))
 }
 
-function routeFromLocation(): Route {
-  const [first, second] = window.location.pathname.split("/").filter(Boolean)
-  if (first === undefined) return { index: 0, how: false }
-  if (first === "how-it-works" && second === undefined) return { index: 0, how: true }
-  const index = FEED.findIndex((e) => e.id === first)
-  if (index < 0) return { index: 0, how: false }
-  return { index, how: second === "how-it-works" }
-}
-
-const pathFor = (r: Route) => {
-  const base = r.index === 0 ? "" : `/${FEED[r.index].id}`
-  return r.how ? `${base}/how-it-works` : base || "/"
-}
+const pathFor = (index: number) => (index === 0 ? "/" : `/${FEED[index].id}`)
 
 /** A click the browser should keep: new tab, new window, anything but a plain primary press. */
 const isModifiedClick = (ev: React.MouseEvent) =>
@@ -109,16 +94,17 @@ const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: r
 
 export default function App() {
   const [status, setStatus] = useState<GpuStatus>({ state: "idle" })
-  const [initial] = useState(routeFromLocation)
-  const [active, setActive] = useState(initial.index)
-  const [how, setHow] = useState(initial.how)
+  const [initial] = useState(indexFromLocation)
+  const [active, setActive] = useState(initial)
   // Control values are kept per effect, so scrolling away and back does not
   // reset the knobs, and every effect starts from its own declared defaults.
   const [tweaks, setTweaks] = useState<Record<string, Record<string, number>>>({})
   const [muted, setMuted] = useState(false)
   const [running, setRunning] = useState(true)
   const [chrome, setChrome] = useState(true)
-  const [tuneOpen, setTuneOpen] = useState(false)
+  // The one small card over the picture. They share a corner, so one at a time.
+  const [panel, setPanel] = useState<"tune" | "info" | null>(null)
+  const togglePanel = useCallback((p: "tune" | "info") => setPanel((v) => (v === p ? null : p)), [])
   const [archiveOpen, setArchiveOpen] = useState(false)
   // Each visit to the Archive is a fresh sheet: empty search, at the current effect.
   const [archiveVisit, setArchiveVisit] = useState(0)
@@ -139,7 +125,7 @@ export default function App() {
   const copies = useRef<HTMLDivElement>(null)
   const chromeRef = useRef<HTMLDivElement>(null)
   const [aboutOpen, setAboutOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(initial.index !== 0)
+  const [scrolled, setScrolled] = useState(initial !== 0)
 
   const feedRef = useRef<HTMLElement>(null)
   const sections = useRef<Array<HTMLElement | null>>([])
@@ -170,8 +156,8 @@ export default function App() {
 
   // Land on the screen the URL names, without animating there.
   useEffect(() => {
-    sections.current[initial.index]?.scrollIntoView({ behavior: "instant" })
-  }, [initial.index])
+    sections.current[initial]?.scrollIntoView({ behavior: "instant" })
+  }, [initial])
 
   // Whichever screen is mostly in view is the active one.
   useEffect(() => {
@@ -195,10 +181,10 @@ export default function App() {
   // The address bar follows the feed. Scrolling replaces rather than pushes:
   // twenty screens of scrolling should not be twenty presses of Back.
   useEffect(() => {
-    const path = pathFor({ index: active, how })
+    const path = pathFor(active)
     if (window.location.pathname !== path) window.history.replaceState(null, "", path)
-    document.title = active === 0 && !how ? BASE_TITLE : `${effect.name} | Afterimage`
-  }, [active, how, effect.name])
+    document.title = active === 0 ? BASE_TITLE : `${effect.name} | Afterimage`
+  }, [active, effect.name])
 
   const goTo = useCallback((index: number, smooth = true) => {
     const i = Math.max(0, Math.min(FEED.length - 1, index))
@@ -331,7 +317,7 @@ export default function App() {
     []
   )
 
-  const modalOpen = how || archiveOpen || aboutOpen
+  const modalOpen = archiveOpen || aboutOpen
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -352,7 +338,8 @@ export default function App() {
         ev.preventDefault()
         setRunning((r) => !r)
       } else if (key === "h") setChrome((v) => !v)
-      else if (key === "t") setTuneOpen((v) => !v)
+      else if (key === "t") togglePanel("tune")
+      else if (key === "i") togglePanel("info")
       else if (key === "m") setMuted((v) => !v)
       else if (key === "a" || ev.key === "/") {
         ev.preventDefault()
@@ -360,13 +347,13 @@ export default function App() {
       }
       else if (ev.key === "?") setAboutOpen(true)
       else if (ev.key === "Escape") {
-        setTuneOpen(false)
+        setPanel(null)
         setChrome(true)
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [active, goTo, modalOpen, openArchive])
+  }, [active, goTo, modalOpen, openArchive, togglePanel])
 
   if (status.state === "unsupported") return <Unsupported reason={status.reason} />
 
@@ -397,6 +384,7 @@ export default function App() {
             // The Archive covers the whole screen, so the feed rests under it.
             running={running && !archiveOpen}
             showCopy={chrome}
+            yieldCopy={panel !== null}
           />
         ))}
       </main>
@@ -438,7 +426,8 @@ export default function App() {
         <Rail active={active} onGo={goTo} />
 
         <div className="absolute right-4 bottom-4 flex flex-col items-end gap-2 sm:right-6 sm:bottom-6">
-          {tuneOpen ? (
+          {panel === "info" ? <InfoPanel effect={effect} /> : null}
+          {panel === "tune" ? (
             <TunePanel
               controls={controls}
               effect={effect}
@@ -448,13 +437,19 @@ export default function App() {
           ) : null}
           <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
             <PillButton
-              aria-expanded={tuneOpen}
-              onClick={() => setTuneOpen((v) => !v)}
-              pressed={tuneOpen}
+              aria-expanded={panel === "tune"}
+              onClick={() => togglePanel("tune")}
+              pressed={panel === "tune"}
             >
               Tune
             </PillButton>
-            <PillButton onClick={() => setHow(true)}>How it works</PillButton>
+            <PillButton
+              aria-expanded={panel === "info"}
+              onClick={() => togglePanel("info")}
+              pressed={panel === "info"}
+            >
+              Info
+            </PillButton>
             {effect.sound ? (
               <PillButton
                 aria-label={muted ? "Sound off" : "Sound on"}
@@ -490,7 +485,6 @@ export default function App() {
         </button>
       ) : null}
 
-      <HowItWorks effect={effect} onClose={() => setHow(false)} open={how} />
       <ArchiveSheet
         active={active}
         copies={copies}
@@ -527,6 +521,7 @@ function Screen({
   controls,
   covered,
   showCopy,
+  yieldCopy,
   ref,
 }: {
   effect: HeroEffect
@@ -538,6 +533,8 @@ function Screen({
   running: boolean
   controls: Readonly<Record<string, number>> | undefined
   showCopy: boolean
+  /** A card is open. On a narrow screen it would cut through the title, so the title steps aside. */
+  yieldCopy: boolean
   /** Reports whether this screen's canvas holds a drawn frame. */
   onDrawn: (index: number, drawn: boolean) => void
   ref: React.Ref<HTMLElement>
@@ -603,12 +600,13 @@ function Screen({
       ) : null}
 
       {/* Only the name sits on the picture. The number, date, category and
-          tagline live in the Archive and in How it works, so no gradient has to
+          tagline live in the Archive and behind Info, so no gradient has to
           darken the frame to carry small type over it. */}
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 p-4 pb-20 transition-[opacity,translate] duration-700 ease-out-quint sm:p-6 sm:pb-24 lg:pb-6",
-          showCopy && active ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
+          showCopy && active ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0",
+          yieldCopy && "max-lg:opacity-0"
         )}
         data-title
       >
@@ -678,6 +676,28 @@ function ScrollHint({ visible, onClick }: { visible: boolean; onClick: () => voi
         <path d="M6 1v10M2 7l4 4 4-4" stroke="currentColor" />
       </svg>
     </button>
+  )
+}
+
+/* ── Info ─────────────────────────────────────────────────────────────── */
+
+/** What this is and what your hand does to it, beside the picture so you can try it as you read. */
+function InfoPanel({ effect }: { effect: HeroEffect }) {
+  return (
+    <section
+      aria-label={`About ${effect.name}`}
+      className="pointer-events-auto grid w-[min(20rem,calc(100vw-2rem))] gap-3 rounded-2xl border border-line bg-glass p-4 backdrop-blur-md"
+    >
+      <h2 className="-mb-1 font-medium text-2xl leading-none tracking-tight lg:hidden">{effect.name}</h2>
+      <p className="text-base text-fg leading-snug">{effect.summary}</p>
+      <p className="meta flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-dim">
+        <span>
+          <span className="tabular-nums">No. {numberOf(effect)}</span>
+          {effect.published ? `, ${formatDate(effect.published)}` : ""}
+        </span>
+        <InlineLink href={`${REPO}/tree/main/${effect.source}`}>Source</InlineLink>
+      </p>
+    </section>
   )
 }
 
@@ -840,7 +860,7 @@ const haystack = (e: HeroEffect) =>
     e.category,
     e.tagline,
     e.published ?? "",
-    ...e.technical.techniques,
+    ...e.techniques,
   ]
     .join(" ")
     .toLowerCase()
@@ -852,7 +872,7 @@ const WALL_ITEMS = FEED.map((e) => ({ id: e.id, name: e.name, number: numberOf(e
 const everything: readonly GridItem[] = FEED.map((e, i) => ({
   effect: e,
   index: i,
-  href: pathFor({ index: i, how: false }),
+  href: pathFor(i),
 }))
 
 /** Fingers have no hover, and a focused search box would bring up the keyboard over the wall. */
@@ -1012,119 +1032,6 @@ function ArchiveSheet({
   )
 }
 
-/** A section of the How it works page: a quiet heading in the margin, prose beside it. */
-function Passage({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-x-10 gap-y-3 border-line border-t pt-6 md:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
-      <h3 className="font-medium text-fg text-base">{title}</h3>
-      <div className="max-w-[62ch]">{children}</div>
-    </section>
-  )
-}
-
-/** The six answers of the rationale, phrased as the questions they answer. */
-const RATIONALE: ReadonlyArray<readonly [keyof HeroEffect["rationale"], string]> = [
-  ["idea", "The idea"],
-  ["firstSeconds", "In the first three seconds"],
-  ["interaction", "What the pointer does"],
-  ["headline", "Where a headline would sit"],
-  ["nearest", "Its nearest neighbour"],
-  ["risks", "What could ruin it"],
-]
-
-/**
- * What you are looking at, how it is made, and the implementation notes under
- * that. Set as a short article rather than a dashboard: prose with run-in
- * labels, headings in the margin, and one large pull quote.
- */
-function HowItWorks({
-  effect,
-  open,
-  onClose,
-}: {
-  effect: HeroEffect
-  open: boolean
-  onClose: () => void
-}) {
-  const t = effect.technical
-  const r = effect.rationale
-  return (
-    <Sheet label={`How ${effect.name} works`} onClose={onClose} open={open}>
-      <article className="min-h-0 flex-1 overflow-y-auto px-4 pt-8 pb-24 sm:px-6 sm:pt-10">
-        <p className="text-dim text-sm">
-          <span className="tabular-nums" style={{ color: effect.accent }}>
-            No. {numberOf(effect)}
-          </span>
-          {effect.published ? `, ${formatDate(effect.published)}` : ""}
-          <span className="text-faint"> / </span>
-          {effect.category}
-        </p>
-        <h2 className="mt-3 font-medium text-6xl leading-[0.9] tracking-tighter sm:text-8xl">
-          {effect.name}
-        </h2>
-        <p className="mt-6 max-w-[38ch] text-fg/85 text-lg leading-snug tracking-tight sm:mt-8 sm:text-2xl">
-          {effect.summary}
-        </p>
-
-        <div className="mt-12 grid gap-14 sm:mt-16">
-          <Passage title="How it is made">
-            <p className="text-dim leading-relaxed">
-              {effect.explanation.map((stage) => (
-                <span key={stage.title}>
-                  <span className="font-medium text-fg">{stage.title}.</span> {stage.body}{" "}
-                </span>
-              ))}
-            </p>
-          </Passage>
-
-          <figure className="md:pl-[calc(13rem+2.5rem)]">
-            <blockquote className="max-w-[28ch] text-3xl leading-tight tracking-tight sm:text-4xl">
-              <span aria-hidden className="-ml-[0.45em]" style={{ color: effect.accent }}>
-                “
-              </span>
-              {t.insight}
-              <span aria-hidden style={{ color: effect.accent }}>
-                ”
-              </span>
-            </blockquote>
-          </figure>
-
-          <Passage title="Why this one">
-            <div className="grid gap-4 text-dim leading-relaxed">
-              {RATIONALE.map(([key, label]) => (
-                <p key={key}>
-                  <span className="font-medium text-fg">{label}.</span> {r[key]}
-                </p>
-              ))}
-            </div>
-          </Passage>
-
-          <Passage title="Under the hood">
-            <details className="group">
-              <summary className="cursor-pointer list-none text-dim underline decoration-line underline-offset-4 transition-colors hover:text-fg hover:decoration-fg">
-                <span className="group-open:hidden">Show the implementation notes</span>
-                <span className="hidden group-open:inline">Hide the implementation notes</span>
-              </summary>
-              <div className="mt-5 grid gap-5 text-dim leading-relaxed">
-                <p>{t.notes}</p>
-                <ul className="grid gap-1.5 border-line border-l pl-4 font-mono text-sm">
-                  {t.pipeline.map((stage) => (
-                    <li key={stage}>{stage}</li>
-                  ))}
-                </ul>
-                <p className="text-sm">
-                  Built with {t.techniques.join(", ")}.{" "}
-                  <InlineLink href={`${REPO}/blob/main/${t.source}`}>Read the source</InlineLink>.
-                </p>
-              </div>
-            </details>
-          </Passage>
-        </div>
-      </article>
-    </Sheet>
-  )
-}
-
 function InlineLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <a
@@ -1140,6 +1047,7 @@ function InlineLink({ href, children }: { href: string; children: React.ReactNod
 
 const KEYS: ReadonlyArray<readonly [string, string]> = [
   ["Next / previous", "↓ ↑  or  J K"],
+  ["Info", "I"],
   ["Tune", "T"],
   ["Sound on / off", "M"],
   ["Archive and search", "A  or  /"],
@@ -1163,8 +1071,8 @@ function About({ open, onClose }: { open: boolean; onClose: () => void }) {
         </p>
         <p className="mt-4 max-w-2xl text-dim leading-relaxed">
           Made by <InlineLink href="https://thebuilder.dk">thebuilder</InlineLink> with{" "}
-          <InlineLink href="https://vgpu.sh">vgpu</InlineLink>. The source and the full technical
-          notes are <InlineLink href={REPO}>on GitHub</InlineLink>.
+          <InlineLink href="https://vgpu.sh">vgpu</InlineLink>. The source and notes on
+          every effect are <InlineLink href={REPO}>on GitHub</InlineLink>.
         </p>
 
         <h3 className="mt-14 font-medium text-base">Keyboard</h3>

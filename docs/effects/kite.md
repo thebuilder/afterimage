@@ -1,0 +1,19 @@
+# Sea Breeze
+
+- **The idea.** Standing on a windy beach flying a stunt kite, and actually holding the lines.
+- **In the first three seconds.** A bright kite loops round a figure of eight over a glittering sea, three long ribbon tails drawing curves across a deep blue sky, with surf, dunes and marram grass below.
+- **What the pointer does.** The hand gets the lines, not a cursor: drag sideways and the kite turns that way, loops if you keep pulling, dives when you aim it down, and climbs to a hover when you let go, so there is real skill to it and a reason to come back.
+- **Where a headline would sit.** The sea and the flat wet sand along the bottom left stay calm under the title; the dunes and grass are on the right.
+- **Its nearest neighbour.** Lantern Night lets you release sky lanterns over a lake at night; Sea Breeze is a bright daytime beach where you fly one kite yourself, with its own flight model and tails that write its path.
+- **What could ruin it.** Too heavy, so the sea is one analytic shader with no reflections pass, the shadow map is drawn once, and the scene is drawn at about 2 megapixels. Losing the kite, so the camera follows it and keeps it inside the frame wherever it flies.
+
+## Implementation
+
+A dual-line kite is just a point on a sphere round your hands with a heading: speed comes from where it is in the wind window, and steering only turns the heading.
+
+The camera picks its own pitch and yaw from the kite, then is pushed just enough to keep the kite inside the middle of the frame, so loops near the edge of the window never leave the picture.
+
+- start · a sail of ripstop panels painted on a canvas, carbon spars, a rippled beach heightfield, 7000 marram blades in clumps, a groyne, cumulus ray marched into a panorama, one static shadow map from the sun
+- cpu · flight in the wind window (speed by window position, gravity on climbs and dives, turning by the line difference, edges and ground avoidance); a figure-of-eight autopilot when idle; verlet ribbon tails dragged into the air; bowed lines
+- three.js · a sky with sun and the cloud panorama, an analytic sea with swell, sky reflection, sun glitter and surf, sand with ripples, wet band and wrack line, grass that bends in the wind, a sail that glows with the sun behind it
+- post · bloom on the sun and glitter, ACES tone mapping, sRGB and dither

@@ -39,9 +39,8 @@ function siteUrl(): string {
  *
  * The site is a single page app, but crawlers do not run it, so every effect
  * gets its own HTML file with its own title, description, canonical URL and
- * card: `/<id>` is `<id>.html` and `/<id>/how-it-works` is
- * `<id>/how-it-works.html`, which Vercel serves extensionless (`cleanUrls`).
- * `/` and `/how-it-works` describe the site and carry the newest card. Cards
+ * card: `/<id>` is `<id>.html`, which Vercel serves extensionless
+ * (`cleanUrls`). `/` describes the site and carries the newest card. Cards
  * live at `public/og/<id>.jpg` (`npm run og`), and their URL carries a content
  * hash so a re-rendered card is a new URL that link previews fetch afresh.
  */
@@ -91,17 +90,12 @@ function pages(): { file: string; meta: PageMeta }[] {
       imageAlt: `${e.name}, a live experiment on Afterimage.`,
     }
     out.push({ file: `${e.id}.html`, meta })
-    out.push({
-      file: `${e.id}/how-it-works.html`,
-      meta: { ...meta, title: `How ${e.name} works | Afterimage` },
-    })
   })
   const newest = effects.at(-1)
   if (newest) {
     const card = out.find((p) => p.file === `${newest.id}.html`)!.meta
     const home = { ...card, title: SITE_TITLE, description: SITE_DESCRIPTION, path: "/" }
     out.push({ file: "index.html", meta: home })
-    out.push({ file: "how-it-works.html", meta: home })
   }
   return out
 }

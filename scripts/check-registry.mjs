@@ -15,11 +15,19 @@ const REQUIRED_PARAMS = ["res", "mouse", "time"]
 // The original thirteen effects predate the one-a-day run and carry no date.
 // Everything after them is a daily drop and must say which day it went live.
 const UNDATED = 13
-// The summary is the lead paragraph of How it works, set large. Past this it
-// fills a phone screen before any of the article shows. The detail belongs in
-// the explanation and the rationale, which sit below it.
-const MAX_SUMMARY = 240
-const RATIONALE_KEYS = ["idea", "firstSeconds", "interaction", "headline", "nearest", "risks"]
+// The summary is everything the page says about an effect, on a small card over
+// the picture: one sentence on what it is, one on what your hand does. Anything
+// more belongs in docs/effects/<id>.md, which visitors never see.
+const MAX_SUMMARY = 150
+// The six answers worked out before building, in docs/effects/<id>.md.
+const RATIONALE = [
+  "The idea",
+  "In the first three seconds",
+  "What the pointer does",
+  "Where a headline would sit",
+  "Its nearest neighbour",
+  "What could ruin it",
+]
 
 const arg = process.argv[2]
 const sourcePath = arg ? path.resolve(arg) : undefined
@@ -61,13 +69,16 @@ for (const [index, e] of effects.entries()) {
     }
   }
 
-  // 3b. Every effect carries its case, all six answers.
-  {
-    const missing = RATIONALE_KEYS.filter((k) => !e.rationale?.includes(k))
-    if (missing.length) problems.push(`${at}: rationale is missing ${missing.join(", ")}`)
+  // 3b. Every effect has its case written down, all six answers.
+  if (!arg) {
+    const notes = `docs/effects/${e.id}.md`
+    const file = path.join(root, notes)
+    const text = existsSync(file) ? readFileSync(file, "utf8") : ""
+    const missing = RATIONALE.filter((q) => !text.includes(`- **${q}.** `))
+    if (missing.length) problems.push(`${at}: ${notes} is missing ${missing.join(", ")}`)
   }
 
-  // 3c. A lead, not an essay.
+  // 3c. Two short sentences, not an essay.
   if (!e.summary) problems.push(`${at}: empty or missing summary`)
   else if (e.summary.length > MAX_SUMMARY) {
     problems.push(`${at}: summary is ${e.summary.length} characters, keep it to ${MAX_SUMMARY}`)
@@ -86,11 +97,11 @@ for (const [index, e] of effects.entries()) {
     }
   }
 
-  // 4. `technical.source` is published as a live GitHub link.
+  // 4. `source` is published as a live GitHub link.
   if (!e.source) {
-    problems.push(`${at}: missing technical.source`)
+    problems.push(`${at}: missing source`)
   } else if (!existsSync(path.join(root, e.source))) {
-    problems.push(`${at}: technical.source "${e.source}" does not exist on disk`)
+    problems.push(`${at}: source "${e.source}" does not exist on disk`)
   }
 
   // 5. Single-pass control keys have to name a Params member, or the knob is dead.

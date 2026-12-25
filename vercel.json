@@ -1,6 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
+  "redirects": [
+    {
+      "source": "/how-it-works",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/:id/how-it-works",
+      "destination": "/:id",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/(.*)",
