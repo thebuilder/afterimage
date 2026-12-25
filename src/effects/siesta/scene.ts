@@ -161,7 +161,9 @@ void main() {
   float ph = 0.25 + 2.5 * pow(max(c, 0.0), 6.0);
   vBright = v * ph * (0.4 + 0.6 * fract(aSeed * 13.7));
   float size = (0.0026 + 0.003 * fract(aSeed * 7.3)) * uPx / -mv.z;
-  gl_PointSize = v > 0.01 ? clamp(size, 1.0, 9.0) : 0.0;
+  // A mote smaller than a few pixels is drawn soft and fainter, not as one white dot.
+  vBright *= min(size * size / 9.0, 1.0);
+  gl_PointSize = v > 0.01 ? clamp(size, 3.0, 9.0) : 0.0;
   gl_Position = projectionMatrix * mv;
 }
 `
@@ -229,7 +231,7 @@ function withBlind<T extends THREE.MeshStandardMaterial>(mat: T, u: BlindUniform
         "#include <lights_fragment_begin>",
         THREE.ShaderChunk.lights_fragment_begin.replace(
           "getDirectionalLightInfo( directionalLight, directLight );",
-          "getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= blindVis( vSiestaWorld );"
+          `getDirectionalLightInfo( directionalLight, directLight );\n\t\tsb_foot = min(fwidth(vSiestaWorld.y - uSun.y * (${BLIND_Z.toFixed(4)} - vSiestaWorld.z) / min(-uSun.z, -0.02)), 0.05);\n\t\tdirectLight.color *= blindVis( vSiestaWorld );`
         )
       )
   }
@@ -539,7 +541,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const skyMat = new THREE.ShaderMaterial({
     vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: SKY_FRAG,
-    uniforms: { uTime: { value: 0 }, uSky: { value: new THREE.Vector3(6, 5.6, 5) }, uLeaf: { value: new THREE.Vector3(0.9, 1.1, 0.55) } },
+    uniforms: { uTime: { value: 0 }, uSky: { value: new THREE.Vector3(2, 1.9, 1.8) }, uLeaf: { value: new THREE.Vector3(0.58, 0.76, 0.33) } },
   })
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(9, 6), skyMat)
   sky.position.set(-0.2, 1.6, -3.2)
@@ -1228,7 +1230,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     sun.position.copy(sun.target.position).addScaledVector(sunDir, -6)
     sun.target.updateMatrixWorld()
     sun.updateMatrixWorld()
-    skyMat.uniforms.uSky.value.set(3.1, THREE.MathUtils.lerp(3.0, 2.5, k), THREE.MathUtils.lerp(2.9, 1.9, k))
+    skyMat.uniforms.uSky.value.set(1.95, THREE.MathUtils.lerp(1.9, 1.6, k), THREE.MathUtils.lerp(1.85, 1.25, k))
     renderer.shadowMap.needsUpdate = true
   }
 

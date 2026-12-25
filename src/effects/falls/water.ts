@@ -46,7 +46,7 @@ float supply(float x, float ft) {
 // The curtain, the pool and the clouds between all use these, so the line where they meet is lost in it.
 float sprayH(float x) { return 0.30 + 1.25 * vn(vec2(x * 0.62 + uTime * 0.11, uTime * 0.21)) * (0.45 + 0.9 * vn(vec2(x * 1.7 - uTime * 0.2, uTime * 0.5 + 8.0))); }
 vec3 sprayCol(float n) { return WLIGHT * mix(vec3(0.50, 0.57, 0.59), vec3(0.88, 0.90, 0.90), n); }
-float sprayOpen(float x) { return 1.0 - 0.8 * texture2D(tSim, simUV(vec2(x, 0.05))).r; }
+float sprayOpen(float x) { return 1.0 - 0.5 * smoothstep(0.1, 0.9, texture2D(tSim, simUV(vec2(x, 0.05))).r); }
 // The mouth as a light: what comes from direction d through point P, softened to a mip.
 vec3 mouthCol(vec2 P, vec3 d, float lod) {
   vec3 c = textureLod(tBg, bgUV(d), lod).rgb;
@@ -172,14 +172,16 @@ void main() {
   float pile = smoothstep(0.12, 0.5, abs(S.b)) * (1.0 - smoothstep(0.35, 0.7, S.r));
   vec2 dv = vec2(0.0, 0.012);
   float shear = abs(texture2D(tSim, simUV(P) + dv).g - texture2D(tSim, simUV(P) - dv).g);
-  float whole = 1.0 - smoothstep(0.05, 0.16, shear);
+  float whole = 1.0 - smoothstep(0.02, 0.09, shear);
   vec2 a = sheet(P.x - S.g, tau, 0.0, px, S.r, S.a, pile);
-  a *= mix(0.25, 1.0, whole);
+  // Where it would have to bend hard it breaks up into spray that falls straight on.
+  vec2 burst = sheet(P.x, tau, 5.1, px, S.r, 0.0, 0.0) * vec2(0.8, 0.9);
+  a = mix(burst, a, whole);
   // A second, thinner sheet a little farther out.
   vec2 P2 = P + d.xy * (0.55 / -d.z);
   vec4 S2 = simSmooth(simUV(P2));
   vec2 b = sheet(P2.x - S2.g, tauOf(P2.y), 13.7, px, S2.r, S2.a * 0.5, 0.0);
-  b.x *= 0.7 * mix(0.25, 1.0, whole);
+  b.x *= 0.7 * mix(0.35, 1.0, whole);
   // Water bends the valley sideways, more where the strand is steep.
   float gt = uTime - tau;
   float g = (vn(vec2((P.x - S.g) * 13.0, gt * 4.0)) - 0.5) * 0.045 + (vn(vec2((P.x - S.g) * 37.0, gt * 8.0)) - 0.5) * 0.02;
@@ -305,7 +307,7 @@ void main() {
   float shallow = exp(-dep * 5.0);
   c += vec3(0.05, 0.05, 0.028) * shallow * (0.25 + s);
   c *= mix(0.35, 1.0, smoothstep(0.0, 0.16, dep));
-  c += vec3(6.0, 5.2, 3.8) * s * pow(max(dot(r, uSun), 0.0), 90.0);
+  c += vec3(4.4, 3.8, 2.8) * s * pow(max(dot(r, uSun), 0.0), 130.0) * smoothstep(0.35, 0.8, vn(p * vec2(26.0, 38.0) + g * 5.0));
   float fn = vn(p * vec2(2.4, 4.0) + vec2(0.0, -uTime * 1.3)) * 0.6 + vn(p * 9.0 + vec2(uTime * 0.6, -uTime * 1.6)) * 0.3 + vn(p * 27.0 - uTime * 1.5) * 0.2;
   float reachF = 0.5 + 1.9 * vn(vec2(p.x * 0.9, uTime * 0.25));
   float foam = smoothstep(0.0, 0.42, fn - 0.20 - 0.42 * p.y / reachF) + 0.8 * exp(-p.y * 2.2) * (0.5 + fn);

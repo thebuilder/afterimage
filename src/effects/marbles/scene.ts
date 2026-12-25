@@ -263,7 +263,7 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
 // Distance to the nearest petal; how far out along it, and which one.
 float vaneAt(vec3 q, out float t, out float ang) {
   float y = clamp(q.y, -0.84, 0.84);
-  float rm = 0.68 * sqrt(max(1.0 - (y / 0.86) * (y / 0.86), 0.0)) * (0.72 + 0.28 * cos(y * 1.87));
+  float rm = 0.58 * sqrt(max(1.0 - (y / 0.86) * (y / 0.86), 0.0)) * (0.72 + 0.28 * cos(y * 1.87));
   float rho = length(q.xz);
   t = rho / max(rm, 0.02);
   ang = atan(q.z, q.x) - q.y * 1.6 - t * t * 0.35;
@@ -283,27 +283,30 @@ const BALL_FRAG = /* glsl */ `
   // The petals, met by walking along the ray.
   float seen = 0.0; vec3 petals = vec3(0.0); float upTo = chord;
   if (vVane.w > 0.5) {
-    float s = 0.02, near = 1.0, t, ang;
-    for (int i = 0; i < 34; i++) {
+    float s = 0.02, near = 1.0, sN = 0.02, t, ang;
+    for (int i = 0; i < 40; i++) {
       float d = vaneAt(nB + d1 * s, t, ang);
-      near = min(near, d);
-      if (d < 0.006) { upTo = s; break; }
-      s += max(d * 0.62, 0.012);
+      if (d < near) { near = d; sN = s; }
+      if (d < 0.004) break;
+      s += max(d * 0.6, 0.006);
       if (s > chord) break;
     }
-    seen = 1.0 - smoothstep(0.006, 0.03, near);
+    // A ray that only just misses a petal takes its colour at the nearest point, or edges fray.
+    float soft = 0.012 + 1.2 * fwidth(vBall.x) + 1.2 * fwidth(vBall.y);
+    seen = 1.0 - smoothstep(0.004, 0.004 + soft, near);
+    upTo = sN;
     if (seen > 0.0) {
-      vec3 q = nB + d1 * min(s, chord);
-      float t1, a1; vec2 e = vec2(0.012, 0.0);
+      vec3 q = nB + d1 * min(sN, chord);
+      float t1, a1; vec2 e = vec2(0.03, 0.0);
       float d0 = vaneAt(q, t, ang);
       vec3 g = normalize(vec3(vaneAt(q + e.xyy, t1, a1), vaneAt(q + e.yxy, t1, a1), vaneAt(q + e.yyx, t1, a1)) - d0 + 1e-5);
       // One colour, or that and white by turns, or that and its lighter self.
-      float turn_ = step(0.0, sin(ang + 0.785) * sin(ang - 0.785));
+      float turn_ = smoothstep(-0.09, 0.09, sin(ang + 0.785) * sin(ang - 0.785));
       vec3 other = vVane.w < 1.5 ? vVane.rgb : vVane.w < 2.5 ? vec3(0.86, 0.84, 0.78) : mix(vVane.rgb, vec3(0.95, 0.78, 0.30), 0.6);
       vec3 base = mix(vVane.rgb, other, turn_);
       base *= 0.82 + 0.3 * sin(q.y * 23.0 + t * 9.0 + ang) * 0.5;
       float face = abs(dot(g, vSunB));
-      petals = base * (uSunCol * vLit * (0.45 + 1.15 * face) + vec3(0.16, 0.15, 0.15));
+      petals = base * (uSunCol * vLit * (0.62 + 0.8 * face) + vec3(0.16, 0.15, 0.15));
     }
   }
 
@@ -535,7 +538,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-  vec4 wd = wood(vTW.xz + vec2(300.0), 15.0, 260.0, 1.1, vec3(0.135, 0.066, 0.034), vec3(0.062, 0.028, 0.014));
+  vec4 wd = wood(vTW.xz * 1.5 + vec2(300.0), 15.0, 260.0, 1.1, vec3(0.135, 0.066, 0.034), vec3(0.062, 0.028, 0.014));
   diffuseColor.rgb *= wd.rgb;`
       )
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = wd.a + 0.12;")

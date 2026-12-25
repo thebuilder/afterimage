@@ -139,6 +139,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   card(3.2, 1.6, [8, 5.9, 3.7], [-4, 5, 2.4])
   // A long tube of light over the desk draws the line of every edge.
   card(9, 0.7, [3.4, 3.5, 3.7], [0.5, 6, -1.2])
+  // A tall window behind the desk, panes and bars, lies in the enamel of the top deck.
+  for (const x of [-1.25, 0, 1.25]) for (const y of [4.3, 5.7, 7.1]) card(1.1, 1.25, [2.3, 2.7, 3.3], [x + 1.4, y, -6.4])
   card(5, 3, [0.32, 0.22, 0.15], [-2, 1.4, 8])
   card(2.2, 5, [1.6, 1.9, 2.3], [7, 3, -2])
   card(2.2, 5, [1.4, 1.7, 2.1], [7, 3, 1.5])
@@ -152,18 +154,12 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   for (const g of envGeo) g.dispose()
 
   // ---- Light: a warm desk lamp from the left, cool window light from the right.
-  const lamp = new THREE.DirectionalLight(new THREE.Color(1.0, 0.8, 0.58), 4.2)
+  // A spot with a wide soft edge, so the desk falls away into the evening round it.
+  const lamp = new THREE.SpotLight(new THREE.Color(1.0, 0.8, 0.58), 4.9, 0, 0.62, 0.95, 0)
   lamp.castShadow = true
   lamp.shadow.mapSize.set(2048, 2048)
-  {
-    const sc = lamp.shadow.camera
-    sc.left = -45
-    sc.right = 45
-    sc.top = 45
-    sc.bottom = -45
-    sc.near = 10
-    sc.far = 200
-  }
+  lamp.shadow.camera.near = 20
+  lamp.shadow.camera.far = 200
   lamp.shadow.bias = -0.0004
   lamp.shadow.normalBias = 0.03
   lamp.shadow.radius = 1.9
@@ -173,10 +169,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const win = new THREE.DirectionalLight(new THREE.Color(0.65, 0.78, 1.0), 0.9)
   win.position.set(50, 30, -20)
   scene.add(win)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.5, 0.6), new THREE.Color(0.08, 0.1, 0.07), 0.6))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.5, 0.6), new THREE.Color(0.08, 0.1, 0.07), 0.8))
 
   // ---- The desk: walnut, with a green leather blotter in brass corners.
-  const deskMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.45, envMap: env, envMapIntensity: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 })
+  const deskMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.45, envMap: env, envMapIntensity: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.24 })
   deskMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vDW;")
@@ -186,7 +182,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-  vec2 q = vDW.xz;
+  vec2 q = vDW.xz * 1.6;
   // Walnut boards running away from us. Most are cut close to the quarter, so the
   // year rings run as fine, slightly drifting lines; now and then one is flat-sawn
   // and opens into long, narrow arches.
@@ -207,7 +203,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   float fibre = (tn(vec2(q.x * 11.0, q.y * 0.22)) * 0.6 + tn(vec2(q.x * 4.2, q.y * 0.10)) * 0.4 - 0.5) * (1.0 - smoothstep(0.05, 0.13, fx));
   float pore = smoothstep(0.70, 0.92, tn(vec2(q.x * 9.0, q.y * 0.55 + seed * 7.0))) * (1.0 - smoothstep(0.04, 0.12, fx)) * (0.35 + ring);
   float curl = tn(vec2(q.x * 0.12, q.y * 0.20 + wob * 3.0));
-  vec3 c = mix(vec3(0.098, 0.052, 0.028), vec3(0.058, 0.029, 0.015), ring * 0.8);
+  vec3 c = mix(vec3(0.098, 0.052, 0.028), vec3(0.058, 0.029, 0.015), ring * 0.62);
   // Heartwood runs to purple-brown and back along a board.
   c = mix(c, c * vec3(0.72, 0.66, 0.74), smoothstep(0.35, 0.75, tn(vec2(bx * 2.2 + seed * 9.0, q.y * 0.018 + seed * 5.0))));
   c *= (0.88 + 0.24 * curl) * (0.82 + 0.36 * seed) * (1.0 + 0.7 * fibre);
@@ -561,7 +557,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     floor.receiveShadow = true
     machine.add(floor)
   }
-  const barMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.34, 0.35, 0.37), metalness: 1, roughness: 0.42, envMap: env, envMapIntensity: 0.55 })
+  const barMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.34, 0.35, 0.37), metalness: 1, roughness: 0.42, envMap: env, envMapIntensity: 0.4 })
   const barGeo = new THREE.BoxGeometry(0.085, 1, 0.3)
   barGeo.translate(0, 0.5, 0)
   geos.push(barGeo)
@@ -620,22 +616,35 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   // Half black, half red. It waits under the line and jumps up to meet each letter.
   const ribbon = new THREE.Group()
   machine.add(ribbon)
-  let liftRibbon = (_: number) => {}
+  let liftRibbon: (k: number) => void = () => {}
   {
     const zR = STRIKE.z + 0.34
-    const pts: [number, number, number][] = [
-      [-9.3, 9.05, -4.2],
-      [-4.4, 10.2, zR + 0.9],
-      [-1.5, STRIKE.y - 1.15, zR],
-      [1.5, STRIKE.y - 1.15, zR],
-      [4.4, 10.2, zR + 0.9],
-      [9.4, 9.05, -4.2],
-    ]
+    // Off the front of one spool, over the guides, round the front of the other.
+    const path = new THREE.CatmullRomCurve3(
+      ([
+        [-11.6, 8.86, -3.1],
+        [-10.4, 8.86, -2.72],
+        [-8.6, 9.0, -2.75],
+        [-4.6, 10.15, zR + 0.75],
+        [-1.6, STRIKE.y - 1.15, zR],
+        [0, STRIKE.y - 1.12, zR],
+        [1.6, STRIKE.y - 1.15, zR],
+        [4.6, 10.15, zR + 0.75],
+        [8.6, 9.0, -3.0],
+        [10.4, 8.86, -3.07],
+        [11.4, 8.86, -3.4],
+      ] as [number, number, number][]).map((p) => new THREE.Vector3(...p)),
+      false,
+      "centripetal"
+    )
+    const pts = path.getSpacedPoints(72)
     const pos: number[] = []
     const col: number[] = []
     const idx: number[] = []
-    pts.forEach(([x, y, z]) => {
-      for (const v of [0.55, 0, 0, -0.55]) pos.push(x, y + v, z)
+    pts.forEach(({ x, y, z }) => {
+      // Cloth, slack between its guides: the lower edge hangs back a little.
+      const slack = 0.1 * Math.sin(Math.min(1, Math.abs(x) / 9) * Math.PI)
+      for (const v of [0.48, 0, 0, -0.48]) pos.push(x, y + v, z + slack * (0.5 - v))
       for (const c of [[0.012, 0.012, 0.014], [0.012, 0.012, 0.014], [0.2, 0.012, 0.014], [0.2, 0.012, 0.014]]) col.push(...c)
     })
     for (let i = 0; i < pts.length - 1; i++)
@@ -657,7 +666,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     liftRibbon = (y) => {
       const p = g.attributes.position as THREE.BufferAttribute
       for (let i = 0; i < pts.length; i++) {
-        const k = [0, 0.55, 1, 1, 0.55, 0][i]
+        const k = 1 - THREE.MathUtils.smoothstep(Math.abs(pts[i].x), 1.6, 8.6)
         for (let j = 0; j < 4; j++) p.setY(i * 4 + j, rest[(i * 4 + j) * 3 + 1] + y * k)
       }
       p.needsUpdate = true
@@ -1007,7 +1016,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     const tanV = Math.tan(THREE.MathUtils.degToRad(15))
     tall = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.2)
     camTarget.set(MX - 2.5 * (1 - tall) + 0.4 * tall, 7.6 + tall * 1.4, -0.6 + tall * 7)
-    camDist = Math.max(20.4 / tanV, (23.5 - 3.6 * tall) / (tanV * camera.aspect))
+    camDist = Math.max(20.4 / tanV, (23.5 - 2.5 * tall) / (tanV * camera.aspect))
   }
 
   function placeKeys() {

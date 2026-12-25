@@ -27,6 +27,7 @@ uniform float uSlat[${SLATS}];
 uniform vec3 uSun;
 uniform float uSoft;
 
+float sb_foot = 0.0; // how much of the blind one pixel covers, where the caller knows: stripes finer than that melt together
 float sb_cr(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 
 float sb_box(vec2 q, vec2 lo, vec2 hi, float pen) {
@@ -58,7 +59,7 @@ float blindVis(vec3 p) {
   float tb = (${f(BLIND_Z)} - p.z) / D.z;
   if (tb > 0.0 && vis > 0.0) {
     vec3 qb = p + D * tb;
-    float pen = (0.0015 + 0.0036 * tb) * uSoft;
+    float pen = (0.0015 + 0.0036 * tb) * uSoft + 0.7 * sb_foot;
     vec2 P2 = vec2(p.z, p.y);
     vec2 D2 = normalize(vec2(D.z, D.y));
     float k = floor((${f(SLAT_TOP)} - qb.y) / ${f(SLAT_PITCH)} + 0.5);
