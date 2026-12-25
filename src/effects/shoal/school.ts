@@ -10,7 +10,7 @@
  * step costs about the number of fish times the handful that share a cell.
  */
 
-export const MAX_FISH = 720
+export const MAX_FISH = 1400
 export const MAX_FOOD = 90
 
 const CELL = 0.42
@@ -137,7 +137,7 @@ export function createSchool(): School {
       if (food[o + 1] < 0.15 || a > 40) removeFood(k--)
     }
 
-    const sep = 0.3
+    const sep = 0.26
     const sep2 = sep * sep
     const look2 = (CELL * 1.0) ** 2
     const fearDecay = Math.exp(-dt * 0.9)

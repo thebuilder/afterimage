@@ -2,6 +2,9 @@ import * as THREE from "three"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
+import { softShadow } from "../three/shadow"
+import { smoothOut } from "../three/smooth"
 import { Snow, groundY, type Roof } from "./snow"
 
 /**
@@ -62,6 +65,8 @@ varying vec2 vUv;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// Averaged as film would hold it, so one bright flake or flame never scatters grit.
+vec3 soft(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 float viewZ(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
 float coc(vec2 uv) {
   float z = viewZ(texture2D(tDepth, uv).x);
@@ -69,10 +74,10 @@ float coc(vec2 uv) {
 }
 void main() {
   float c0 = coc(vUv);
-  vec3 acc = texture2D(tScene, vUv).rgb;
+  vec3 acc = soft(texture2D(tScene, vUv).rgb);
   float wsum = 1.0;
   if (c0 > 0.35) {
-    float ang = h(gl_FragCoord.xy) * 6.2831;
+    float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
     for (int i = 0; i < 28; i++) {
       float fi = float(i) + 0.5;
       float r = sqrt(fi / 28.0) * c0;
@@ -80,11 +85,12 @@ void main() {
       vec2 o = vec2(cos(a), sin(a)) * r * uTexel;
       float ci = coc(vUv + o);
       float w = smoothstep(r - 0.5, r + 0.5, ci + 0.5);
-      acc += texture2D(tScene, vUv + o).rgb * w;
+      acc += soft(texture2D(tScene, vUv + o).rgb) * w;
       wsum += w;
     }
   }
   vec3 c = acc / wsum;
+  c /= max(1.0 - max(c.r, max(c.g, c.b)), 0.05);
   c += texture2D(tBloom, vUv).rgb * 0.08;
   c = aces(c * 1.0);
   vec2 e = vUv * (1.0 - vUv);
@@ -126,13 +132,19 @@ vec3 street(vec2 p) {
     col = wall;
     // Snow lies along the roof line.
     col += vec3(0.12, 0.14, 0.2) * smoothstep(roof - 1.2, roof - 0.2, p.y);
-    vec2 cell = vec2(p.x / 1.25, (p.y + 0.2) / 1.9);
-    vec2 ci = floor(cell);
+    // Every house has its own windows: their size, their spacing, who is home.
+    float hw = 7.0 / floor(3.0 + 3.0 * h1(i + 21.0)), hh = 2.1 + 0.9 * h1(i + 33.0);
+    vec2 cell = vec2((p.x - i * 7.0) / hw, (p.y + 2.0 * h1(i + 5.0)) / hh);
+    vec2 ci = floor(cell) + i * 13.0;
     vec2 cf = fract(cell);
-    vec2 wd = abs(cf - 0.5) - vec2(0.24, 0.3);
-    float inWin = 1.0 - smoothstep(-0.12, 0.14, max(wd.x, wd.y));
-    float lit = step(0.76, h2(ci + 11.0)) * step(p.y, roof - 1.4);
-    vec3 warm = mix(vec3(2.2, 1.2, 0.45), vec3(1.6, 1.25, 0.8), h2(ci + 5.0)) * (0.25 + 0.45 * h2(ci + 2.0));
+    vec2 wd = (abs(cf - 0.5) - vec2(0.17 + 0.10 * h1(i + 41.0), 0.26 + 0.08 * h1(i + 43.0))) * vec2(hw, hh);
+    float inWin = 1.0 - smoothstep(-0.10, 0.12, max(wd.x, wd.y));
+    float who = h2(ci + 11.0);
+    float lit = step(0.80 - 0.22 * h1(i + 51.0), who) * step(p.y, roof - 1.4);
+    // A lamp somewhere in each room, curtains half across some of them.
+    vec2 lq = (cf - vec2(0.35 + 0.3 * h2(ci + 3.0), 0.45)) * vec2(hw, hh);
+    vec3 warm = mix(vec3(2.3, 1.15, 0.38), vec3(1.7, 1.30, 0.78), h2(ci + 5.0)) * (0.12 + 0.75 * h2(ci + 2.0) * h2(ci + 8.0)) * (0.55 + 0.9 * exp(-dot(lq, lq) * 2.5));
+    warm *= mix(1.0, 0.45, step(0.6, h2(ci + 14.0)) * step(0.5, cf.x));
     col = mix(col, mix(vec3(0.03, 0.045, 0.08), warm, lit), inWin * smoothstep(roof - 0.6, roof - 1.6, p.y));
     col = mix(skyC, col, bld);
   }
@@ -153,13 +165,16 @@ vec3 street(vec2 p) {
     vec2 qf = fract(q) - 0.5;
     float o = h2(qi + fl * 17.0);
     vec2 j = vec2(h2(qi + 3.1), h2(qi + 7.7)) - 0.5;
-    float d = length(qf - j * 0.6);
-    col += vec3(0.55, 0.58, 0.66) * step(0.55, o) * exp(-d * d * 90.0) * 0.8 * (0.6 + fl * 0.2);
+    float d = length(qf - j * 0.7);
+    // Big ones near, a scatter of small ones far off, none of them alike.
+    float big = h2(qi + 23.0);
+    col += vec3(0.55, 0.58, 0.66) * smoothstep(0.62, 0.95, o) * exp(-d * d * mix(260.0, 60.0, big * big)) * (0.5 + fl * 0.2);
   }
   return col;
 }
 void main() {
   vec3 col = street(vP);
+  if (uSoft > 1.5) { gl_FragColor = vec4(min(col, vec3(4.0)), 1.0); return; }
   if (uSoft > 0.5) {
     // A disc of taps as wide as the camera's blur on the street.
     float a0 = h2(gl_FragCoord.xy) * 6.2831;
@@ -225,13 +240,14 @@ function walnutTextures() {
       for (let i = 0; i < 110; i++) {
         const y0 = y + rnd() * BOARD
         const amp = 2 + rnd() * 9
-        const freq = 0.0015 + rnd() * 0.004
+        // Whole waves across the sheet, so the grain runs on where it repeats.
+        const freq = ((1 + Math.floor(rnd() * 2)) * Math.PI * 2) / W
         const ph = rnd() * 6.28
         g.strokeStyle = rnd() < 0.7 ? `rgba(16,8,4,${0.1 + rnd() * 0.3})` : `rgba(130,82,50,${0.06 + rnd() * 0.12})`
         g.lineWidth = 0.5 + rnd() * 1.8
         g.beginPath()
         for (let x = -10; x <= W + 10; x += 6) {
-          const yy = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 2.7 + ph * 1.3) * amp * 0.3
+          const yy = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3 + ph * 1.3) * amp * 0.3
           if (x === -10) g.moveTo(x, yy)
           else g.lineTo(x, yy)
         }
@@ -241,9 +257,11 @@ function walnutTextures() {
       for (let i = 0; i < 9; i++) {
         g.strokeStyle = `rgba(14,7,3,${0.18 + rnd() * 0.2})`
         g.lineWidth = 1 + rnd()
-        g.beginPath()
-        g.ellipse(cx, y + BOARD * 0.5, 60 + i * 45, 8 + i * 6, 0, Math.PI * 0.05, Math.PI * 0.95)
-        g.stroke()
+        for (const at of [cx - W, cx, cx + W]) {
+          g.beginPath()
+          g.ellipse(at, y + BOARD * 0.5, 60 + i * 45, 8 + i * 6, 0, Math.PI * 0.05, Math.PI * 0.95)
+          g.stroke()
+        }
       }
       for (let i = 0; i < 2600; i++) {
         g.fillStyle = `rgba(8,4,2,${0.25 + rnd() * 0.35})`
@@ -548,9 +566,9 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   lamp.shadow.camera.far = 11
   lamp.shadow.bias = -0.0004
   lamp.shadow.normalBias = 0.015
-  lamp.shadow.radius = 4
+  lamp.shadow.radius = 1.7
   scene.add(lamp, lamp.target)
-  const back = new THREE.DirectionalLight(new THREE.Color(0.45, 0.6, 1.0), 0.55)
+  const back = new THREE.DirectionalLight(new THREE.Color(0.45, 0.6, 1.0), 0.5)
   back.position.set(0.5, 3, -6)
   scene.add(back)
   scene.add(new THREE.HemisphereLight(new THREE.Color(0.18, 0.22, 0.34), new THREE.Color(0.08, 0.05, 0.03), 0.35))
@@ -563,15 +581,91 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     roughnessMap: wood.rough,
     roughness: 0.75,
     metalness: 0,
-    clearcoat: 0.3,
-    clearcoatRoughness: 0.22,
-    envMapIntensity: 0.28,
+    specularIntensity: 0,
+    color: new THREE.Color(1.5, 1.38, 1.15),
+    envMap: env,
+    envMapIntensity: 0.12,
   })
+  // What the varnish mirrors is worked out here: the window with its bars, the
+  // lights across the street, and the globe standing on it, all softer the
+  // farther they are from the wood.
+  const street = new THREE.WebGLRenderTarget(256, 128, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
+  const deskU = { uGlobe: { value: new THREE.Vector3() }, tStreet: { value: street.texture } }
+  deskMat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, deskU)
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vDW;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vDW = (modelMatrix * vec4(position, 1.0)).xyz;")
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vDW; uniform vec3 uGlobe; uniform sampler2D tStreet;
+float slab(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * smoothstep(b + s, b - s, x); }
+vec3 mirrored(vec3 p, vec3 r, float rough) {
+  vec3 c = vec3(0.020, 0.017, 0.016);
+  if (r.z < -0.01) {
+    float t = (-4.8 - p.z) / r.z;
+    vec3 h = p + r * t;
+    float s = 0.03 + t * 0.10 * rough;
+    float open = slab(h.x, -4.5, 4.5, s) * slab(h.y, 0.42, 5.7, s);
+    float w = 0.05 / max(s, 0.05);
+    for (int i = -1; i <= 1; i++) open *= 1.0 - w * exp(-pow((h.x - 2.3 * float(i)) / s, 2.0) * 0.7);
+    vec3 far = p + r * ((-60.0 - p.z) / r.z);
+    c = mix(c, textureLod(tStreet, vec2(far.x / 90.0 + 0.5, (far.y + 20.5) / 50.0), 1.0 + 6.0 * rough).rgb * 1.3, open);
+    // The sill, painted white.
+    c += vec3(0.10, 0.11, 0.14) * slab(h.y, 0.22, 0.42, s) * slab(h.x, -3.6, 4.7, 0.9);
+  }
+  // The red curtain at its side, before the wall goes dark.
+  if (r.z < -0.01) {
+    vec3 k = p + r * ((-4.4 - p.z) / r.z);
+    c += vec3(0.075, 0.022, 0.014) * slab(k.x, -7.4, -4.3, 0.5) * slab(k.y, 0.0, 6.0, 0.3);
+  }
+  // The mug, standing on its own image.
+  {
+    vec2 mq = vec2(1.9, -2.95) - p.xz; float ml = length(r.xz); vec2 mf = r.xz / max(ml, 1e-4);
+    float mb = max(dot(mq, mf), 0.0), md = length(mq - mf * mb), ms = 0.012 + mb * 0.10 * rough;
+    float my = p.y + r.y / max(ml, 1e-4) * max(mb - sqrt(max(0.055 - md * md, 0.0)), 0.0);
+    c = mix(c, vec3(0.24, 0.25, 0.26) * (0.55 + 0.45 * smoothstep(0.0, 0.5, my)), smoothstep(0.235 + ms, 0.235 - ms, md) * step(0.001, mb) * slab(my, -0.1, 0.54, ms));
+  }
+  // The glass, then the turned foot with its collar.
+  vec3 o = vec3(uGlobe.x, uGlobe.y + 1.12, uGlobe.z) - p;
+  float b = max(dot(o, r), 0.0), d = length(o - r * b), sb = 0.02 + b * 0.12 * rough;
+  float hy = p.y + r.y * b - uGlobe.y;
+  c = mix(c, mix(vec3(0.24, 0.25, 0.27), vec3(0.035, 0.05, 0.09), smoothstep(0.65, 1.0, hy)), smoothstep(1.0 + sb, 1.0 - sb, d));
+  vec2 q = uGlobe.xz - p.xz; float l = length(r.xz); vec2 f = r.xz / max(l, 1e-4);
+  float bb = max(dot(q, f), 0.0), dd = length(q - f * bb);
+  float y = p.y + r.y / max(l, 1e-4) * max(bb - sqrt(max(1.0 - dd * dd, 0.0)), 0.0) - uGlobe.y;
+  float in1 = smoothstep(0.96 + sb, 0.96 - sb, dd) * step(0.01, bb);
+  vec3 foot = mix(vec3(0.085, 0.026, 0.012), vec3(0.62, 0.42, 0.16), slab(y, 0.44, 0.56, 0.02 + sb));
+  return mix(c, foot, in1 * slab(y, 0.0, 0.57, sb));
+}`
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+    vec3 dv = normalize(vDW - cameraPosition);
+    float smear = roughnessFactor / 0.75;
+    vec3 dn = normalize(vec3((texture2D(map, vMapUv * 0.5).r - 0.2) * 0.012, 1.0, (smear - 0.28) * 0.05));
+    vec3 dr = reflect(dv, dn);
+    float fr = 0.035 + 0.90 * pow(1.0 - max(-dv.y, 0.0), 5.0);
+    // Sky and lamplight kept off the wood by the foot standing on it.
+    float gap = length(vDW.xz - uGlobe.xz) - 1.0;
+    float lift = clamp(uGlobe.y / 0.6, 0.0, 1.0);
+    float shut = exp(-max(gap, 0.0) * mix(4.5, 1.4, lift)) * mix(0.82, 0.25, lift);
+    outgoingLight *= 1.0 - shut;
+    outgoingLight *= 1.0 - 0.8 * exp(-max(length(vDW.xz - vec2(1.9, -2.95)) - 0.20, 0.0) * 9.0);
+    outgoingLight += mirrored(vDW, dr, 0.30 + smear * 0.45) * fr * 1.7 * mix(1.0, 0.5, shut);
+  }
+#include <opaque_fragment>`
+      )
+  }
+  softShadow(deskMat)
   const desk = new THREE.Mesh(new THREE.PlaneGeometry(22, 11), deskMat)
   {
     // Boards run left to right; tile in the UVs.
     const uv = desk.geometry.attributes.uv as THREE.BufferAttribute
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3.2, uv.getY(i) * 3.2)
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 2.2)
   }
   desk.rotation.x = -Math.PI / 2
   desk.position.z = 1
@@ -650,27 +744,42 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
 
   // Curtains: heavy rust linen in deep folds, on a brass rod.
   const linen = linenTexture()
-  const curtainMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.38, 0.15, 0.1), map: linen, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 })
+  const curtainMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.52, 0.15, 0.09), map: linen, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 })
+  softShadow(curtainMat)
+  curtainMat.vertexColors = true
   const curtainGeo = (() => {
-    const g = new THREE.PlaneGeometry(2.4, 7.2, 96, 12)
+    const H = 6.35
+    const g = new THREE.PlaneGeometry(2.4, H, 220, 30)
     const p = g.attributes.position as THREE.BufferAttribute
     const uv = g.attributes.uv as THREE.BufferAttribute
+    const col = new Float32Array(p.count * 3)
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i)
-      const k = (y + 3.6) / 7.2 // 0 bottom, 1 top
-      // Folds deeper toward the hem, pleated tight at the heading.
-      // Irregular folds: the phase wanders so no two pleats are alike.
-      const ph = x * 6.2 + Math.sin(x * 2.3 + 0.7) * 1.4 + Math.sin(y * 0.5 + x) * 0.5
-      const fold = Math.sin(ph) * (0.08 + 0.07 * (1 - k)) * (0.7 + 0.3 * Math.sin(x * 1.7)) + Math.sin(x * 15 + y * 0.3) * 0.018
-      p.setZ(i, fold)
-      uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 12)
+      const k = (y + H / 2) / H // 0 bottom, 1 top
+      // Pleated tight at the heading, falling into fewer, deeper folds that
+      // wander on the way down so no two are alike.
+      const ph = x * 8.4 + Math.sin(x * 2.3 + 0.7) * 1.5 + Math.sin(y * 0.6 + x * 1.3) * 0.55 * (1 - k)
+      const w = Math.sin(ph)
+      // Round where a fold comes forward, narrow where it goes back.
+      const fold = (Math.pow(0.5 + 0.5 * w, 0.75) - 0.5) * (0.17 + 0.17 * (1 - k)) * (0.75 + 0.25 * Math.sin(x * 1.7))
+      const fine = Math.sin(ph * 2.7 + y * 0.8) * 0.014 * (0.4 + k)
+      p.setZ(i, fold + fine)
+      p.setX(i, x + Math.cos(ph) * 0.045 * (1 - k))
+      p.setY(i, y + (k < 0.01 ? w * 0.03 : 0))
+      uv.setXY(i, uv.getX(i) * 6, uv.getY(i) * 14)
+      // Light does not reach the bottom of a fold; the hem is doubled cloth.
+      const ao = 0.34 + 0.66 * Math.pow(0.5 + 0.5 * w, 1.1)
+      const hem = k < 0.045 ? 0.82 : 1
+      col.set([ao * hem, ao * hem * (0.9 + 0.1 * ao), ao * hem * (0.86 + 0.14 * ao)], i * 3)
     }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3))
     g.computeVertexNormals()
     return g
   })()
   for (const side of [-1, 1]) {
     const c = new THREE.Mesh(curtainGeo, curtainMat)
-    c.position.set(side * 5.4, 3.0, WZ + 0.36)
+    c.position.set(side * 5.35, 0.12 + 6.35 / 2, WZ + 0.34)
+    c.scale.x = side
     c.castShadow = c.receiveShadow = true
     scene.add(c)
   }
@@ -682,21 +791,33 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   // On the desk: two cloth-bound books and a glazed mug.
   const pages = pagesTexture()
   const pageMat = new THREE.MeshStandardMaterial({ map: pages, roughness: 0.9 })
+  const gilt = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.7, 0.3), metalness: 1, roughness: 0.35, envMapIntensity: 1.4 })
   const book = (x: number, y: number, z: number, w: number, h: number, d: number, rot: number, col: THREE.Color) => {
     const g = new THREE.Group()
     const cloth = new THREE.MeshStandardMaterial({ color: col, map: linen, roughness: 0.8, envMapIntensity: 0.5 })
-    const t = 0.018
-    const top = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), cloth)
+    const t = 0.022
+    const cover = new RoundedBoxGeometry(w, t, d, 3, 0.009)
+    const top = new THREE.Mesh(cover, cloth)
     top.position.y = h - t / 2
-    const bot = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), cloth)
+    const bot = new THREE.Mesh(cover, cloth)
     bot.position.y = t / 2
-    const spine = new THREE.Mesh(new THREE.CylinderGeometry(h / 2, h / 2, d, 16, 1, false, Math.PI, Math.PI), cloth)
+    // The spine, rounded, with raised cords and a gilt line either side of each.
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(h / 2, h / 2, d, 24, 1, false, Math.PI, Math.PI), cloth)
     spine.rotation.x = Math.PI / 2
     spine.scale.set(0.35, 1, 1)
-    spine.position.set(-w / 2, h / 2, 0)
-    const block = new THREE.Mesh(new THREE.BoxGeometry(w - 0.03, h - 2 * t, d - 0.04), pageMat)
+    spine.position.set(-w / 2 + 0.004, h / 2, 0)
+    const parts = [top, bot, spine]
+    for (const k of [-0.38, -0.2, 0.2, 0.38])
+      for (const [o, r, len, m] of [[0, 1.05, 0.02, cloth], [0.022, 1.012, 0.007, gilt], [-0.022, 1.012, 0.007, gilt]] as const) {
+        const band = new THREE.Mesh(new THREE.CylinderGeometry((h / 2) * r, (h / 2) * r, len, 24, 1, false, Math.PI, Math.PI), m)
+        band.rotation.x = Math.PI / 2
+        band.scale.set(0.37, 1, 1)
+        band.position.set(-w / 2 + 0.004, h / 2, d * k + o)
+        parts.push(band)
+      }
+    const block = new THREE.Mesh(new THREE.BoxGeometry(w - 0.05, h - 2 * t, d - 0.06), pageMat)
     block.position.set(0.0, h / 2, 0)
-    for (const m of [top, bot, spine, block]) {
+    for (const m of [...parts, block]) {
       m.castShadow = m.receiveShadow = true
       g.add(m)
     }
@@ -704,19 +825,75 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     g.rotation.y = rot
     scene.add(g)
   }
-  book(-2.9, 0, -3.3, 1.2, 0.17, 0.85, 0.18, new THREE.Color(0.08, 0.16, 0.12))
-  book(-2.85, 0.17, -3.3, 1.0, 0.13, 0.72, -0.12, new THREE.Color(0.3, 0.07, 0.05))
+  book(-2.85, 0, -3.05, 0.85, 0.2, 1.25, 1.42, new THREE.Color(0.06, 0.15, 0.13))
+  book(-2.9, 0.2, -3.05, 0.76, 0.15, 1.08, 1.74, new THREE.Color(0.36, 0.06, 0.05))
+  book(-2.8, 0.35, -3.08, 0.62, 0.11, 0.9, 1.5, new THREE.Color(0.42, 0.33, 0.17))
+
+  // A candle in a brass stick, burning down.
+  const flameVert = /* glsl */ `varying vec2 vQ; void main() { vQ = position.xy; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy; gl_Position = projectionMatrix * c; }`
+  const flameTime = { value: 0 }
+  // The flame itself holds its place in depth, so the lens keeps it whole; its glow does not.
+  const flameMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: flameTime },
+    vertexShader: flameVert,
+    fragmentShader: /* glsl */ `varying vec2 vQ; uniform float uTime;
+void main() {
+  vec2 q = vQ; q.x += (sin(uTime * 1.7) + 0.6 * sin(uTime * 2.9 + 1.0)) * 0.010 * smoothstep(-0.02, 0.16, q.y);
+  float w = 0.036 * sqrt(clamp((q.y + 0.03) / 0.05, 0.0, 1.0)) * pow(clamp((0.17 - q.y) / 0.16, 0.0, 1.0), 0.8);
+  if (abs(q.x) > w) discard;
+  float in1 = 1.0 - abs(q.x) / max(w, 1e-4);
+  gl_FragColor = vec4(mix(vec3(1.6, 0.55, 0.12), mix(vec3(3.2, 1.6, 0.5), vec3(4.2, 3.0, 1.5), smoothstep(0.0, 0.07, q.y)), smoothstep(0.0, 0.6, in1)), 1.0);
+}`,
+  })
+  const glowMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: flameVert,
+    fragmentShader: /* glsl */ `varying vec2 vQ;
+void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26, 0.08) * exp(-dot(q, q) * 26.0) * smoothstep(0.5, 0.3, length(vQ)), 1.0); }`,
+  })
+  const candleLight = new THREE.PointLight(new THREE.Color(1, 0.62, 0.28), 1.1, 5, 2)
+  {
+    const g = new THREE.Group()
+    const stick = new THREE.Mesh(
+      new THREE.LatheGeometry(
+        [[0, 0], [0.24, 0], [0.26, 0.012], [0.255, 0.03], [0.12, 0.045], [0.06, 0.07], [0.045, 0.12], [0.07, 0.15], [0.05, 0.18], [0.042, 0.3], [0.06, 0.33], [0.085, 0.36], [0.115, 0.37], [0.115, 0.385], [0, 0.385]].map(([r, y]) => new THREE.Vector2(r, y)),
+        40
+      ),
+      gilt
+    )
+    const wax = new THREE.Mesh(
+      new THREE.LatheGeometry([[0, 0], [0.066, 0], [0.064, 0.42], [0.056, 0.445], [0.03, 0.43], [0, 0.425]].map(([r, y]) => new THREE.Vector2(r, y)), 32),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.78, 0.62), emissive: new THREE.Color(0.30, 0.13, 0.04), roughness: 0.5 })
+    )
+    wax.position.y = 0.38
+    stick.castShadow = wax.castShadow = true
+    const flame = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.4), flameMat)
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), glowMat)
+    flame.position.y = glow.position.y = 0.87
+    candleLight.position.y = 0.95
+    g.add(stick, wax, flame, glow, candleLight)
+    g.position.set(-1.72, 0, -2.75)
+    scene.add(g)
+  }
   {
     const prof = [
       [0, 0.004],
       [0.13, 0],
       [0.15, 0.02],
       [0.165, 0.2],
-      [0.168, 0.37],
-      [0.158, 0.38],
-      [0.15, 0.36],
-      [0.145, 0.04],
-      [0, 0.04],
+      [0.168, 0.36],
+      [0.1677, 0.367],
+      [0.166, 0.373],
+      [0.1625, 0.3765],
+      [0.158, 0.3775],
+      [0.1535, 0.3755],
+      [0.151, 0.37],
+      [0.1505, 0.36],
+      [0.147, 0.2],
+      [0.144, 0.04],
+      [0, 0.03],
     ].map(([r, y]) => new THREE.Vector2(r, y))
     const glaze = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.55, 0.62, 0.66), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 })
     const mug = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), glaze)
@@ -726,10 +903,9 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     const g = new THREE.Group()
     g.add(mug, handle)
     mug.castShadow = handle.castShadow = true
-    mug.receiveShadow = true
-    g.position.set(2.2, 0, -3.1)
+    g.position.set(1.9, 0, -2.95)
     g.rotation.y = 2.4
-    g.scale.setScalar(1.25)
+    g.scale.setScalar(1.45)
     scene.add(g)
   }
 
@@ -748,7 +924,8 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   // ours), the street switches to its blurred version and the window bars,
   // which are as far out of focus, are left out.
   outside.onBeforeRender = (r) => {
-    outMat.uniforms.uSoft.value = r.getRenderTarget() === hdr ? 0 : 1
+    const rt = r.getRenderTarget()
+    outMat.uniforms.uSoft.value = rt === hdr ? 0 : rt === street ? 2 : 1
     outMat.uniformsNeedUpdate = true
   }
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0)
@@ -825,8 +1002,63 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     attenuationColor: new THREE.Color(0.9, 0.96, 1.0),
     attenuationDistance: 5,
     specularIntensity: 1,
-    envMapIntensity: 2.6,
+    envMap: env,
+    envMapIntensity: 0,
   })
+  // The room mirrored in the glass, crisp: a tall window behind you, the
+  // shaded desk lamp up to the left, soft at its edges, and the street window round the rim.
+  glassMat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+float gslab(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * smoothstep(b + s, b - s, x); }
+vec3 roomIn(vec3 p, vec3 r) {
+  vec3 c = vec3(0.030, 0.026, 0.026) + vec3(0.07, 0.035, 0.016) * smoothstep(0.1, -0.5, r.y);
+  // The window behind you, up on the right shoulder of the ball, bent round it; dusk outside, a lit room below.
+  vec3 wa = normalize(vec3(0.70, 0.60, 0.39)), wr = normalize(cross(vec3(0.0, 1.0, 0.0), wa)), wu = cross(wa, wr);
+  float wd = dot(r, wa);
+  if (wd > 0.2) {
+    vec2 h = vec2(dot(r, wr), dot(r, wu)) / wd;
+    float s = 0.018 + fwidth(h.y);
+    float pane = gslab(h.x, -0.34, 0.34, s) * gslab(h.y, -0.52, 0.52, s);
+    pane *= 1.0 - gslab(h.x, -0.022, 0.022, s); pane *= 1.0 - gslab(h.y, 0.10, 0.145, s); pane *= 1.0 - gslab(h.y, -0.24, -0.195, s);
+    c += mix(vec3(1.7, 1.25, 0.85), vec3(1.9, 2.5, 3.9), smoothstep(-0.4, 0.3, h.y)) * pane * (0.55 + 0.45 * smoothstep(-0.5, 0.6, h.y + h.x * 0.4));
+  }
+  // The shade is a drum with light spilling out above and below.
+  vec3 L = vec3(-4.6, 4.6, 3.4) - p; float b = dot(L, r);
+  if (b > 0.0 && dot(L, r) > 0.9 * length(L)) {
+    vec3 q = r * b - L; float ax = dot(q, normalize(cross(L, vec3(0.0, 1.0, 0.0)))), s = 0.30 + fwidth(ax);
+    float wide = 0.62 - 0.18 * clamp(q.y / 0.7, -1.0, 1.0);
+    float drum = smoothstep(wide + s, wide - s, abs(ax)) * gslab(q.y, -0.5, 0.5, s);
+    c += vec3(5.2, 2.9, 1.15) * drum * (0.35 + 0.65 * exp(-dot(q, q) * 1.6));
+    c += vec3(0.5, 0.26, 0.10) * exp(-dot(q, q) * 0.35);
+  }
+  if (r.z < -0.05) {
+    vec3 h = p + r * ((-4.8 - p.z) / r.z);
+    c += vec3(0.09, 0.12, 0.22) * gslab(h.x, -4.5, 4.5, 0.4) * gslab(h.y, 0.4, 5.7, 0.4);
+  }
+  // The candle beside it runs up the near edge as a warm line.
+  vec3 fl = vec3(-1.72, 0.95, -2.75) - p;
+  c += vec3(3.4, 1.7, 0.55) * pow(max(dot(normalize(fl), r), 0.0), 26.0) + vec3(0.30, 0.14, 0.05) * pow(max(dot(normalize(fl), r), 0.0), 4.0);
+  return c;
+}
+varying vec3 vGW;`
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `{
+    vec3 gv = normalize(vGW - cameraPosition);
+    vec3 gn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float gf = 0.045 + 0.955 * pow(1.0 - clamp(-dot(gn, gv), 0.0, 1.0), 5.0);
+    outgoingLight = outgoingLight * (1.0 - 0.6 * gf) + roomIn(vGW, reflect(gv, gn)) * gf * 1.7;
+  }
+#include <opaque_fragment>`
+      )
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vGW;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vGW = (modelMatrix * vec4(position, 1.0)).xyz;")
+  }
   const glass = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96, 0, Math.PI * 2, 0, Math.PI * 0.8), glassMat)
   inner.add(glass)
 
@@ -1028,46 +1260,34 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   // ---- Snow: instanced flakes, plus some silver glitter.
-  const snow = new Snow(5000, roofs)
+  const snow = new Snow(5600, roofs)
   const NGLIT = Math.floor(snow.n * 0.16)
   const NFLAKE = snow.n - NGLIT
-  const flakeGeo = new THREE.CircleGeometry(1, 6)
+  const flakeGeo = new THREE.CircleGeometry(1, 9)
   const flakes = new THREE.InstancedMesh(
     flakeGeo,
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.96, 1), emissive: new THREE.Color(0.1, 0.11, 0.13), roughness: 0.6, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.96, 1), emissive: new THREE.Color(0.13, 0.14, 0.17), roughness: 0.6, side: THREE.DoubleSide }),
     NFLAKE
   )
   const glitter = new THREE.InstancedMesh(
     flakeGeo,
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.92, 0.85), metalness: 1, roughness: 0.18, side: THREE.DoubleSide, envMapIntensity: 2.2 }),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.92, 0.85), emissive: new THREE.Color(0.14, 0.13, 0.11), metalness: 0.75, roughness: 0.2, side: THREE.DoubleSide, envMapIntensity: 2.2 }),
     NGLIT
   )
   flakes.frustumCulled = glitter.frustumCulled = false
   inner.add(flakes, glitter)
 
-  // Contact pool under the base.
-  const poolTex = (() => {
-    const c = document.createElement("canvas")
-    c.width = c.height = 128
-    const g = c.getContext("2d")!
-    const grd = g.createRadialGradient(64, 64, 20, 64, 64, 64)
-    grd.addColorStop(0, "rgba(0,0,0,0.9)")
-    grd.addColorStop(0.75, "rgba(0,0,0,0.5)")
-    grd.addColorStop(1, "rgba(0,0,0,0)")
-    g.fillStyle = grd
-    g.fillRect(0, 0, 128, 128)
-    return new THREE.CanvasTexture(c)
-  })()
-  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false, color: 0x000000 })
-  poolMat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "diffuseColor.a *= texture2D(map, vMapUv).a;")
-  }
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(2.5, 2.5), poolMat)
-  pool.rotation.x = -Math.PI / 2
-  pool.position.y = 0.003
-  scene.add(pool)
+  // The street, small and soft, for the desk to mirror.
+  const streetScene = new THREE.Scene()
+  const streetCard = new THREE.Mesh(new THREE.PlaneGeometry(90, 50), outMat)
+  streetCard.onBeforeRender = outside.onBeforeRender
+  streetCard.position.y = 20 - 4.5
+  streetScene.add(streetCard)
+  const streetCam = new THREE.OrthographicCamera(-45, 45, 25, -25, 0, 10)
+  streetCam.position.set(0, 15.5, 5)
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   hdr.depthTexture = new THREE.DepthTexture(4, 4)
   const bloomA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
@@ -1133,6 +1353,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
@@ -1165,7 +1386,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         qm.frustumCulled = false
         return compileFor(qm, fsCam, rt)
       }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -1217,8 +1438,12 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         target.copy(hand).add(grab)
         target.y += 0.35 * Math.min(1, held / 0.18)
         target.x = THREE.MathUtils.clamp(target.x, -1.7, 1.7)
-        target.y = THREE.MathUtils.clamp(target.y, 0, 1.5)
+        target.y = THREE.MathUtils.clamp(target.y, 0, 0.52)
         target.z = 0
+        // Held still, the wrist keeps it turning so the snow never drops at once.
+        const still = Math.exp(-gVel.lengthSq() * 0.35) * Math.min(1, held / 0.4)
+        target.x += Math.sin(held * 7.5) * 0.07 * still
+        target.y += Math.cos(held * 7.5) * 0.045 * still
       } else if (idleShake >= 0) {
         const k = Math.sin(Math.min(1, idleShake / 1.6) * Math.PI)
         target.set(Math.sin(idleShake * 19) * 0.22 * k, 0.22 * k + Math.abs(Math.sin(idleShake * 19)) * 0.05 * k, 0)
@@ -1240,8 +1465,8 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         }
       }
       // Tilt with the motion, like a globe swung by its base.
-      const tx = THREE.MathUtils.clamp(-gVel.x * 0.09, -0.4, 0.4) * (gPos.y > 0.01 ? 1 : 0.2)
-      const tz = THREE.MathUtils.clamp(gVel.y * 0.04, -0.2, 0.2) * (gPos.y > 0.01 ? 1 : 0.2)
+      const tx = THREE.MathUtils.clamp(-gVel.x * 0.09, -0.4, 0.4) * (gPos.y > 0.01 ? 1 : 0.2) - (pressed ? 0.13 * Math.min(1, held / 0.25) : 0)
+      const tz = THREE.MathUtils.clamp(gVel.y * 0.04, -0.2, 0.2) * (gPos.y > 0.01 ? 1 : 0.2) + (pressed ? 0.07 : 0)
       tiltVel.x += ((tx - tilt.x) * 90 - tiltVel.x * 12) * dt
       tiltVel.y += ((tz - tilt.y) * 90 - tiltVel.y * 12) * dt
       tilt.x += tiltVel.x * dt
@@ -1249,11 +1474,9 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
       globe.position.copy(gPos)
       globe.rotation.set(tilt.y, 0, tilt.x)
       globe.updateMatrixWorld()
-      pool.position.x = gPos.x
-      pool.position.z = gPos.z
-      const lift = THREE.MathUtils.clamp(gPos.y / 0.6, 0, 1)
-      pool.scale.setScalar(1 + lift * 0.8)
-      poolMat.opacity = 0.75 * (1 - lift * 0.85)
+      deskU.uGlobe.value.copy(gPos)
+      // Lifted off the wood its shadow opens up to the light of the room.
+      lamp.shadow.intensity = 1 - 0.5 * Math.min(1, gPos.y / 0.5)
 
       // What the water feels: the change in the globe's velocity, in its frame.
       tmp.subVectors(gVel, gPrevVel).multiplyScalar(vigour)
@@ -1270,7 +1493,7 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         if (snow.rest[i]) q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2 + (snow.axis[o] - 0.5) * 0.4)
         else q.setFromAxisAngle(axis.set(snow.axis[o], snow.axis[o + 1], snow.axis[o + 2]), snow.ang[i])
         const glit = i >= NFLAKE
-        const s = glit ? 0.0042 + (i % 5) * 0.0005 : 0.003 + ((i * 7) % 11) * 0.00025
+        const s = glit ? 0.0036 + (i % 5) * 0.0004 : 0.0030 + 0.0092 * (((i * 7) % 61) / 61) ** 3.6
         sc.set(s, s, s)
         m4.compose(pos3, q, sc)
         if (glit) glitter.setMatrixAt(i - NFLAKE, m4)
@@ -1283,6 +1506,10 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
       finalMat.uniforms.uFocus.value = camera.position.distanceTo(tmp)
       finalMat.uniforms.uAperture.value = 100 * (hdr.height / 900) * blur
 
+      flameTime.value = t
+      candleLight.intensity = 1.1 + 0.05 * Math.sin(t * 2.3) + 0.03 * Math.sin(t * 5.1)
+      renderer.setRenderTarget(street)
+      renderer.render(streetScene, streetCam)
       renderer.setRenderTarget(hdr)
       renderer.render(scene, camera)
       pass(brightMat, bloomA)
@@ -1295,7 +1522,8 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       scene.traverse((o) => {
@@ -1305,11 +1533,13 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
         else mat?.dispose()
       })
-      for (const tex of [wood.map, wood.rough, plaster, linen, frost, pages, winTex, poolTex, env]) tex.dispose()
+      for (const tex of [wood.map, wood.rough, plaster, linen, frost, pages, winTex, env]) tex.dispose()
       pmrem.dispose()
-      for (const rt of [hdr, bloomA, bloomB]) rt.dispose()
+      streetCard.geometry.dispose()
+      for (const rt of [hdr, bloomA, bloomB, street]) rt.dispose()
       for (const mm of [brightMat, blurMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

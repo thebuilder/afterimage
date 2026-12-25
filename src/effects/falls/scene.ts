@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 import { buildCave, FLOOR_N, floorGrid } from "./cave"
 import { BG_RECT, EYE, HEIGHT_FRAG, VALLEY_FRAG } from "./valley"
 import { CURTAIN_FRAG, CURTAIN_VERT, DROP_FRAG, DROP_VERT, HALF_W, LIP, POOL_FRAG, SHAFT_FRAG, SIM_FRAG, SPLASH_FRAG } from "./water"
@@ -59,7 +60,7 @@ void main() {
 }
 `
 
-const TILES = 24
+const TILES = 48
 const DROPS = 420
 
 export default function create(canvas: HTMLCanvasElement): ThreeScene {
@@ -93,7 +94,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- The valley, drawn once.
   const heightRT = half(2048, 2048)
-  const bgRT = half(1792, 896, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
+  const bgRT = half(2688, 1344, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
   const heightMat = fsMat(HEIGHT_FRAG, {})
   const valleyMat = fsMat(VALLEY_FRAG, {
     tHeight: { value: heightRT.texture },
@@ -136,6 +137,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     uTime: { value: 0 },
     uSun: { value: sun },
     uFlow: { value: 1 },
+    uHalf: { value: new THREE.Vector2(640, 400) },
   }
 
   const disposeCave = buildCave(scene, U, floor)
@@ -152,9 +154,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   add(new THREE.PlaneGeometry(HALF_W * 2, LIP + 0.4), CURTAIN_FRAG).position.y = (LIP - 0.4) / 2
   const pool = add(new THREE.PlaneGeometry(18, 12).rotateX(-Math.PI / 2), POOL_FRAG)
   pool.position.set(0, 0, 6)
-  for (const [z, s] of [[0.12, 1.1], [0.42, 0.8]]) {
+  for (const [z, s] of [[0.14, 2.9], [0.55, 2.4], [1.1, 1.8], [1.8, 1.2]]) {
     const m = add(new THREE.PlaneGeometry(13, s), SPLASH_FRAG)
-    m.position.set(0, s / 2 - 0.02, z)
+    m.position.set(0, s / 2, z)
     m.renderOrder = 1
     m.material.transparent = true
     m.material.depthWrite = false
@@ -188,6 +190,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = half(4, 4, { samples: 4, depthBuffer: true })
   const bloomA = half(4, 4)
   const bloomB = half(4, 4)
@@ -220,10 +223,12 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
     hdr.setSize(sw, sh)
+    U.uHalf.value.set(sw / 2, sh / 2)
     for (const rt of [bloomA, bloomB, shaftA, shaftB]) rt.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
     finalMat.uniforms.uRes.value.set(w, h)
     brightMat.uniforms.uTexel.value.set(1 / sw, 1 / sh)
@@ -261,7 +266,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         post(shaftMat, shaftA),
         post(brightMat, bloomA),
         post(blurMat, bloomB),
-        post(finalMat, null),
+        post(finalMat, out.target),
         compile(scene, camera, hdr),
       ])
       while (tile < TILES) {
@@ -343,7 +348,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.6)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       disposeCave()
@@ -352,6 +358,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       for (const rt of [heightRT, bgRT, simA, simB, hdr, bloomA, bloomB, shaftA, shaftB]) rt.dispose()
       floorTex.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

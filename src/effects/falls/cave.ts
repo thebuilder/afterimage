@@ -32,7 +32,8 @@ ${MOUTH_GLSL}
 ${LIGHT_GLSL}
 float bumpH(vec3 p) {
   float r = abs(vn3(p * vec3(2.3, 4.6, 2.3) + 4.0) * 2.0 - 1.0); // cracks
-  return vn3(p * vec3(3.0, 5.0, 3.0)) * 0.05 + smoothstep(0.0, 0.3, r) * 0.028 + vn3(p * vec3(9.0, 15.0, 9.0)) * 0.022 + vn3(p * 31.0) * 0.008 + vn3(p * 78.0) * 0.003;
+  float r2 = abs(vn3(p.yzx * vec3(9.7, 5.1, 5.1) + 9.0) * 2.0 - 1.0), r3 = abs(vn3(p.zxy * vec3(13.0, 13.0, 23.0) + 2.0) * 2.0 - 1.0); // finer breaks, sharp at the bottom
+  return vn3(p * vec3(3.0, 5.0, 3.0)) * 0.034 + smoothstep(0.0, 0.16, r) * 0.012 + smoothstep(0.0, 0.3, r2) * 0.010 + r3 * 0.010 + vn3(p * 14.0 + 5.0) * 0.016 + vn3(p * 31.0) * 0.012 + vn3(p * 78.0) * 0.005;
 }
 void main() {
   vec3 p = vW; vec3 v = normalize(cameraPosition - p);
@@ -49,7 +50,7 @@ void main() {
   float stain = vn3(vec3(p.x * 2.6, p.y * 0.35, p.z * 2.6));
   alb = mix(alb, vec3(0.045, 0.042, 0.04), smoothstep(0.5, 0.75, stain) * 0.75);
   alb = mix(alb, vec3(0.20, 0.125, 0.07), smoothstep(0.62, 0.8, vn3(p * 1.3 + 9.0)) * 0.35);
-  float cav = smoothstep(0.03, 0.085, h0);
+  float cav = smoothstep(0.026, 0.062, h0);
   float ao = vAo * mix(0.45, 1.0, cav);
   // Moss where the daylight reaches and the spray lands.
   float reach = exp(-p.z * 0.42);
@@ -64,19 +65,19 @@ void main() {
   vec2 cq = p.xz * 1.15 + n.xz * 0.8;
   float rip = pow(1.0 - abs(vn(cq + vec2(uTime * 0.22, uTime * 0.31)) * 2.0 - 1.0), 3.0) + pow(1.0 - abs(vn(cq * 1.9 - vec2(uTime * 0.27, 0.0) + 7.0) * 2.0 - 1.0), 3.0);
   float open = sunSoft(vec3(p.x * 0.6, 0.0, 2.2));
-  lightE += vec3(0.42, 0.52, 0.46) * (0.12 + 0.34 * rip) * (0.35 + 1.1 * open) * smoothstep(0.35, -0.7, n.y) * exp(-p.z * 0.12) * 1.5;
-  vec3 c = alb * (lightE * ao * 1.5 + sunE * ao + vec3(0.085, 0.10, 0.105) * ao);
+  lightE += vec3(0.42, 0.52, 0.46) * (0.20 + 0.36 * rip) * (0.35 + 1.1 * open) * smoothstep(0.35, -0.7, n.y) * exp(-p.z * 0.075) * 1.5;
+  vec3 c = alb * (lightE * ao * 1.5 + sunE * ao + vec3(0.115, 0.135, 0.14) * ao);
   // The wet film mirrors the mouth, broken by the roughness of the stone.
   vec3 r = reflect(-v, n);
   float wet = (1.0 - mossy * 0.85) * smoothstep(0.25, 0.6, vn3(p * 0.9 + 21.0) + 0.25);
   if (r.z < -0.03) {
-    r = reflect(-v, normalize(mix(n, N, 0.3)));
+    r = reflect(-v, normalize(mix(n, N, 0.6)));
     r.z = min(r.z, -0.12);
     vec2 P = p.xy - r.xy * (p.z / r.z);
-    float F = 0.03 + 0.12 * pow(1.0 - max(dot(v, normalize(mix(n, N, 0.5))), 0.0), 5.0);
-    c += mouthRough(P, r) * F * wet * ao * ao * smoothstep(0.03, 0.7, -r.z) * (0.4 + 0.9 * cav);
+    float F = 0.03 + 0.07 * pow(1.0 - max(dot(v, normalize(mix(n, N, 0.5))), 0.0), 5.0);
+    c += mouthRough(P, r) * F * wet * ao * ao * smoothstep(0.03, 0.7, -r.z) * (0.4 + 0.9 * cav) * 0.62;
   }
-  c += vec3(3.0, 2.6, 1.95) * s * wet * pow(max(dot(r, uSun), 0.0), 40.0) * 0.8;
+  c += vec3(3.0, 2.6, 1.95) * s * wet * pow(max(dot(r, uSun), 0.0), 24.0) * 0.16;
   // Underwater and at the waterline the stone goes dark.
   float dry = smoothstep(0.03, 0.26, p.y + 0.14 * (vn3(p * 3.0) - 0.5) + 0.05 * vn3(p * 11.0));
   c *= mix(0.2, 1.0, dry);
@@ -87,7 +88,7 @@ void main() {
 const LEAF_VERT = /* glsl */ `
 attribute vec4 aSeed; // phase, hue, stiffness, -
 attribute float aS; // 0 at the root, 1 at the tip
-uniform float uTime;
+uniform float uTime; uniform vec2 uHalf; // half the picture, in pixels
 varying vec3 vW; varying vec3 vN; varying float vS; varying float vHue;
 void main() {
   vec4 w = instanceMatrix * vec4(position, 1.0);
@@ -96,6 +97,10 @@ void main() {
   w.y += sin(uTime * 2.3 + aSeed.x * 1.7) * 0.02 * k;
   vW = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vS = aS; vHue = aSeed.y;
   gl_Position = projectionMatrix * viewMatrix * w;
+  // A leaflet seen edge on is thinner than a pixel and breaks into dots: each edge steps out half a pixel.
+  vec4 c = projectionMatrix * viewMatrix * (w + vec4(normalize(mat3(instanceMatrix) * vec3(0.0, 1.0, 0.0)) * 0.01, 0.0));
+  vec2 side = (c.xy / c.w - gl_Position.xy / gl_Position.w) * uHalf;
+  gl_Position.xy += side / max(length(side), 1e-4) * sign(normal.y) * 0.6 / uHalf * gl_Position.w;
 }
 `
 const LEAF_FRAG = /* glsl */ `
@@ -192,6 +197,10 @@ function rawFloor(x: number, z: number) {
     boulders(x, z, 1.9, 1, 0.85 * edge * edge + 0.15 * right),
     boulders(x + 3, z, 0.95, 2, 0.62 * edge),
     boulders(x, z + 5, 0.42, 3, side > 0.42 ? 0.7 : 0),
+    stone(x, z, -4.35, 1.75, 1.0, 1.05, 0.5),
+    stone(x, z, -3.55, 2.7, 0.62, 0.5, 1.3),
+    stone(x, z, -4.75, 3.35, 0.95, 0.95, 2.2),
+    stone(x, z, -3.45, 1.15, 0.45, 0.3, 0.2),
     stone(x, z, -2.35, 6.9, 0.85, 0.7, 0.4),
     stone(x, z, -3.2, 5.7, 0.8, 0.85, 1.9),
     stone(x, z, -0.95, 7.0, 0.6, 0.5, 2.3),
@@ -300,12 +309,12 @@ function frondGeo() {
     const s = 0.1 + (0.9 * i) / N
     const o = rib(s)
     const len = 0.27 * Math.pow(Math.sin(Math.PI * Math.min(1, s * 0.86 + 0.17)), 0.8) + 0.012
-    const w = 0.0155 * (0.6 + len * 2.6)
+    const w = 0.018 * (0.66 + len * 2.4)
     for (const sd of [-1, 1]) {
       // Three joints along the leaflet, angled forward and curling down.
       const at = (t: number) => [sd * len * t, o[1] + len * t * 0.42, o[2] - len * t * t * 0.4 + 0.012 * t]
       const J = [0, 0.18, 0.42, 0.68, 0.88, 1]
-      const W = [0.35, 0.95, 1, 0.75, 0.4, 0]
+      const W = [0.45, 0.95, 1, 0.82, 0.55, 0]
       const wide = (p: number[], k: number) => [
         [p[0], p[1] - w * k, p[2]],
         [p[0], p[1] + w * k, p[2]],
@@ -325,7 +334,7 @@ function frondGeo() {
   for (let i = 0; i < 12; i++) {
     const a = rib(i / 12)
     const b = rib((i + 1) / 12)
-    const w = 0.0095 * (1.2 - i / 12)
+    const w = 0.013 * (1.25 - i / 12)
     tri([-w, a[1], a[2]], [w, a[1], a[2]], [0, b[1], b[2]], i / 12, [0, 0, 1])
     tri([w, a[1], a[2]], [w * 0.8, b[1], b[2]], [0, b[1], b[2]], i / 12, [0, 0, 1])
   }
@@ -435,7 +444,7 @@ export function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUn
     for (let k = 1; k <= n; k++) {
       const s = k / n
       const c = new THREE.Vector3(p.x + bend * s * s + Math.sin(s * 9 + i) * 0.025, p.y + 0.1 - L * s, p.z + Math.cos(s * 7 + i) * 0.025)
-      const w = (0.005 + (i % 4) * 0.0015) * (1.15 - s * 0.7)
+      const w = (0.0075 + (i % 4) * 0.0015) * (1.12 - s * 0.5)
       stems.push(prev.x - w, prev.y, prev.z, prev.x + w, prev.y, prev.z, c.x + w, c.y, c.z, prev.x - w, prev.y, prev.z, c.x + w, c.y, c.z, c.x - w, c.y, c.z)
       const a = k * 2.4 + i
       const dir = new THREE.Vector3(Math.cos(a), -0.5 - rnd() * 0.5, Math.sin(a) * 0.8)

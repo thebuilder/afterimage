@@ -41,19 +41,19 @@ void main() {
   float rings = fract(ring * (7.0 + sd * 5.0) + sd * 9.0);
   float late = smoothstep(0.55, 0.92, rings) * (1.0 - smoothstep(0.92, 1.0, rings));
   // Open pores: fine dark dashes along the grain.
-  float pores = smoothstep(0.62, 0.95, vnoiseP(vec2(a * 140.0, l * 9.0 + sd * 30.0), vec2(140.0 * uBoards, 9.0 * segs)));
+  float pores = smoothstep(0.66, 0.95, vnoiseP(vec2(a * 90.0, l * 22.0 + sd * 30.0), vec2(90.0 * uBoards, 22.0 * segs)));
   // Medullary flecks, faint and rare.
   float fleck = smoothstep(0.86, 0.97, vnoiseP(vec2(a * 30.0, l * 55.0), vec2(30.0 * uBoards, 55.0 * segs))) * 0.5;
   float tone = 0.93 + 0.14 * sd + 0.1 * (fbmP(vec2(a * 3.0, l * 0.7) + sd * 11.0, vec2(3.0 * uBoards, 0.7 * segs)) - 0.5);
-  vec3 c = mix(uLight, uDark, late * 0.42 + pores * 0.3) * tone;
+  vec3 c = mix(uLight, uDark, late * 0.50 + pores * 0.12) * tone;
   c = mix(c, uLight * 1.12, fleck * 0.4);
   // Seams: a dark hairline where boards meet, rounded edges.
   float seamA = smoothstep(0.0, 0.006, a) * smoothstep(1.0, 0.994, a);
-  float seamL = smoothstep(0.0, 0.0012 * uBoards, lt) * smoothstep(1.0, 1.0 - 0.0012 * uBoards, lt);
+  float seamL = smoothstep(0.0, 0.0018 * segs, lt) * smoothstep(1.0, 1.0 - 0.0018 * segs, lt);
   float seamB = mix(1.0, seamL, step(0.5, uLen));
   float seam = seamA * seamB;
   c *= mix(0.62, 1.0, seamA) * mix(0.86, 1.0, seamB);
-  float height = 0.55 + late * 0.12 - pores * 0.25 - (1.0 - seamA) * 0.5 - (1.0 - seamB) * 0.15;
+  float height = 0.55 + late * 0.05 - pores * 0.05 - (1.0 - seamA) * 0.5 - (1.0 - seamB) * 0.15;
   // Wax over oak: satin where it is worn, a little glossier on the late wood.
   float rough = 0.48 + 0.12 * (fbmP(vec2(a * 4.0, l * 2.0) + 3.0, vec2(4.0 * uBoards, 2.0 * segs)) - 0.5) - late * 0.06 + pores * 0.18 + (1.0 - seam) * 0.3;
   if (uMode == 2) { gl_FragColor = vec4(height, clamp(rough, 0.05, 1.0), 0.0, 1.0); }
@@ -77,7 +77,7 @@ void main() {
     trowel += smoothstep(0.52, 0.56, arc) * (1.0 - smoothstep(0.56, 0.64, arc));
   }
   float grain = vnoiseP(p * 420.0, vec2(420.0));
-  vec3 c = mix(uDark, uLight, cloud * 0.45 + 0.35) * (0.96 + 0.06 * grain) * (1.0 - trowel * 0.05);
+  vec3 c = mix(uDark, uLight, smoothstep(0.25, 0.75, cloud) * 0.75 + 0.15) * (0.96 + 0.06 * grain) * (1.0 - trowel * 0.03);
   float height = cloud * 0.4 + trowel * 0.18 + grain * 0.12;
   float rough = 0.86 - trowel * 0.12 + grain * 0.06;
   if (uMode == 2) gl_FragColor = vec4(height, rough, 0.0, 1.0);
@@ -183,8 +183,8 @@ const col = (r: number, g: number, b: number) => ({ value: new THREE.Vector3(r, 
 export function bakeAll(renderer: THREE.WebGLRenderer) {
   return {
     floor: pair(renderer, WOOD, [1024, 1024], {
-      uLight: col(0.36, 0.25, 0.155),
-      uDark: col(0.22, 0.14, 0.08),
+      uLight: col(0.40, 0.255, 0.145),
+      uDark: col(0.20, 0.115, 0.06),
       uBoards: { value: 14 },
       uLen: { value: 1 },
       uSeed: { value: 1.3 },
@@ -197,8 +197,8 @@ export function bakeAll(renderer: THREE.WebGLRenderer) {
       uSeed: { value: 4.9 },
     }),
     plaster: pair(renderer, PLASTER, [1024, 1024], {
-      uLight: col(0.36, 0.4, 0.36),
-      uDark: col(0.27, 0.31, 0.28),
+      uLight: col(0.66, 0.585, 0.455),
+      uDark: col(0.57, 0.495, 0.375),
     }),
     cloth: pair(renderer, CLOTH, [512, 512], {}),
     pages: pair(renderer, PAGES, [256, 512], {}),

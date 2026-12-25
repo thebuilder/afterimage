@@ -20,7 +20,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const comb = finish(std([0.43, 0.44, 0.455], 0.26), { self: 2, detail: LAPPED })
   const pinMat = finish(std([0.70, 0.69, 0.67], 0.34), {
     self: 1,
-    detail: "diffuseColor.rgb *= mix(0.25, 1.0, smoothstep(0.0, 0.09, vOPos.y));",
+    detail: "diffuseColor.rgb *= mix(0.16, 1.0, smoothstep(0.02, 0.15, vOPos.y));",
     // Below the comb only a few would show past the end of the barrel, with nothing to say what they stand on.
     shape: { pars: "", normal: "", position: "transformed *= smoothstep(-0.75, -0.35, (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).y);" },
   })
@@ -74,7 +74,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
       }
     }
   }
-  const pinGeo = lathe([[0.037, 0], [0.037, PIN * 0.74], [0.032, PIN * 0.9], [0.022, PIN * 0.98], [0, PIN]], 14)
+  const pinGeo = lathe([[0.041, 0], [0.041, PIN * 0.74], [0.037, PIN * 0.86], [0.028, PIN * 0.94], [0.017, PIN * 0.99], [0, PIN]], 18)
   const pins = new THREE.InstancedMesh(pinGeo, pinMat, spots.length)
   const m4 = new THREE.Matrix4()
   const q = new THREE.Quaternion()
@@ -181,12 +181,13 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
 
   // Cut into the bar by the maker.
   const words = document.createElement("canvas")
-  words.width = 1024
-  words.height = 128
+  words.width = 2048
+  words.height = 256
   const g2 = words.getContext("2d")!
   g2.textAlign = "center"
   g2.textBaseline = "middle"
-  g2.font = "italic 700 100px Georgia, 'Times New Roman', serif"
+  g2.scale(2, 2)
+  g2.font = "italic 700 104px Georgia, 'Times New Roman', serif"
   // The lower lip of each cut catches the light.
   g2.fillStyle = "#fff"
   g2.globalAlpha = 0.6
@@ -194,16 +195,16 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   g2.globalAlpha = 1
   g2.fillStyle = "#17120f"
   g2.strokeStyle = g2.fillStyle
-  g2.lineWidth = 4
+  g2.lineWidth = 1.5
   g2.strokeText("Stille Nacht", 512, 63)
   g2.fillText("Stille Nacht", 512, 63)
   const wordsTex = new THREE.CanvasTexture(words)
-  wordsTex.anisotropy = 8
-  const engraving = new THREE.MeshBasicMaterial({ map: wordsTex, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -2 })
+  wordsTex.anisotropy = 16
+  const engraving = new THREE.MeshBasicMaterial({ map: wordsTex, transparent: true, opacity: 0.94, polygonOffset: true, polygonOffsetFactor: -2 })
   mats.push(engraving)
-  const cut = new THREE.Mesh(new THREE.PlaneGeometry(5.0, 0.625), engraving)
+  const cut = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.65), engraving)
   cut.rotation.x = -Math.PI / 2
-  cut.position.set(0, barTop + 0.004, COMB_BACK - 0.7)
+  cut.position.set(-0.08, barTop + 0.004, COMB_BACK - 0.7)
   scene.add(cut)
 
   const screwHead = (() => {
@@ -382,9 +383,15 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   }
   const wallTop = 3.0
   const wallH = wallTop - FLOOR_Y + 1
-  const backPad = add(pad(34, wallH), velvet, 0, wallTop - wallH / 2, BACK_Z - 0.6)
+  const trim = (g: THREE.BufferGeometry, lo: number, hi: number) => {
+    // The stuffing ends behind the rail, or a corner of it looks over the top.
+    const p = g.attributes.position
+    for (let i = 0; i < p.count; i++) p.setX(i, THREE.MathUtils.clamp(p.getX(i), lo, hi))
+    return g
+  }
+  const backPad = add(trim(pad(34, wallH), -13.9, 17), velvet, 0, wallTop - wallH / 2, BACK_Z - 0.6)
   buttons(34, wallH, backPad)
-  const leftPad = add(pad(26, wallH), velvet, -13.6, wallTop - wallH / 2, 4)
+  const leftPad = add(trim(pad(26, wallH), -13, 11.9), velvet, -13.6, wallTop - wallH / 2, 4)
   leftPad.rotation.y = Math.PI / 2
   buttons(26, wallH, leftPad)
   // The bed is loose cloth, pressed flat where the plate stands and gathered into soft folds round it.
@@ -417,6 +424,10 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   add(new THREE.CylinderGeometry(0.2, 0.2, 30, 48).rotateX(Math.PI / 2), brass, -12.88, wallTop - 0.22, 7.2)
 
   return {
+    /** How much of the room the comb gives back. */
+    set gleam(k: number) {
+      comb.envMapIntensity = toothMat.envMapIntensity = k
+    },
     bend,
     ring,
     pose(turned: number, fanTurn: number) {

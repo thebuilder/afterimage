@@ -1,7 +1,10 @@
 import * as THREE from "three"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { softShadow } from "../three/shadow"
+import { smoothOut } from "../three/smooth"
 import { createTypewriterSound } from "./sound"
 
 /**
@@ -133,10 +136,15 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     m.lookAt(0, 0, 0)
     envScene.add(m)
   }
-  card(3, 2, [7, 5.2, 3.2], [-4, 5, 2])
+  card(3.2, 1.6, [8, 5.9, 3.7], [-4, 5, 2.4])
+  // A long tube of light over the desk draws the line of every edge.
+  card(9, 0.7, [3.4, 3.5, 3.7], [0.5, 6, -1.2])
+  // A tall window behind the desk, panes and bars, lies in the enamel of the top deck.
+  for (const x of [-1.25, 0, 1.25]) for (const y of [4.3, 5.7, 7.1]) card(1.1, 1.25, [2.3, 2.7, 3.3], [x + 1.4, y, -6.4])
+  card(5, 3, [0.32, 0.22, 0.15], [-2, 1.4, 8])
   card(2.2, 5, [1.6, 1.9, 2.3], [7, 3, -2])
   card(2.2, 5, [1.4, 1.7, 2.1], [7, 3, 1.5])
-  card(20, 20, [0.04, 0.07, 0.05], [0, -3, 0])
+  card(20, 20, [0.075, 0.068, 0.058], [0, -3, 0])
   card(12, 8, [0.12, 0.1, 0.08], [0, 3, -8])
   const env = pmrem.fromScene(envScene, 0.02).texture
   pmrem.dispose()
@@ -146,30 +154,25 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   for (const g of envGeo) g.dispose()
 
   // ---- Light: a warm desk lamp from the left, cool window light from the right.
-  const lamp = new THREE.DirectionalLight(new THREE.Color(1.0, 0.8, 0.58), 4.2)
+  // A spot with a wide soft edge, so the desk falls away into the evening round it.
+  const lamp = new THREE.SpotLight(new THREE.Color(1.0, 0.8, 0.58), 4.9, 0, 0.62, 0.95, 0)
   lamp.castShadow = true
   lamp.shadow.mapSize.set(2048, 2048)
-  {
-    const sc = lamp.shadow.camera
-    sc.left = -45
-    sc.right = 45
-    sc.top = 45
-    sc.bottom = -45
-    sc.near = 10
-    sc.far = 200
-  }
+  lamp.shadow.camera.near = 20
+  lamp.shadow.camera.far = 200
   lamp.shadow.bias = -0.0004
   lamp.shadow.normalBias = 0.03
+  lamp.shadow.radius = 1.9
   lamp.position.set(-38, 62, 26)
   lamp.target.position.set(2, 0, 0)
   scene.add(lamp, lamp.target)
   const win = new THREE.DirectionalLight(new THREE.Color(0.65, 0.78, 1.0), 0.9)
   win.position.set(50, 30, -20)
   scene.add(win)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.5, 0.6), new THREE.Color(0.08, 0.1, 0.07), 0.25))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.5, 0.6), new THREE.Color(0.08, 0.1, 0.07), 0.8))
 
   // ---- The desk: walnut, with a green leather blotter in brass corners.
-  const deskMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.45, envMap: env, envMapIntensity: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 })
+  const deskMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.45, envMap: env, envMapIntensity: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.24 })
   deskMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vDW;")
@@ -179,17 +182,37 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-  vec2 q = vDW.xz;
-  // Quarter-sawn walnut boards: straight grain along the desk, a board every 18 cm.
-  float board = floor(q.x / 18.0);
-  float w = q.x * 1.3 + tn(vec2(q.x * 0.2, q.y * 0.01 + board * 7.0)) * 1.2;
-  float ring = smoothstep(0.55, 0.95, fract(w)) * (1.0 - smoothstep(0.2, 0.6, fwidth(w)));
-  float pore = smoothstep(0.65, 0.9, tn(vec2(q.x * 6.0, q.y * 0.12))) * (1.0 - smoothstep(0.2, 0.5, fwidth(q.x * 6.0)));
-  vec3 c = mix(vec3(0.1, 0.05, 0.026), vec3(0.06, 0.03, 0.015), ring * 0.35 + tn(vec2(q.x * 0.6, q.y * 0.008)) * 0.4);
-  c *= 0.85 + 0.3 * th(vec2(board, 2.0));
-  diffuseColor.rgb *= c * (1.0 - pore * 0.25);`
+  vec2 q = vDW.xz * 1.6;
+  // Walnut boards running away from us. Most are cut close to the quarter, so the
+  // year rings run as fine, slightly drifting lines; now and then one is flat-sawn
+  // and opens into long, narrow arches.
+  float board = floor(q.x / 17.0);
+  float bx = fract(q.x / 17.0) - 0.5;
+  float seed = th(vec2(board, 2.0));
+  float flat_ = smoothstep(0.55, 0.75, th(vec2(board, 5.0)));
+  float drift = tn(vec2(q.x * 0.05 + seed * 40.0, q.y * 0.016)) - 0.5;
+  float wob = tn(vec2(q.x * 0.16 + seed * 17.0, q.y * 0.045)) - 0.5;
+  float straight = bx * 15.0 + drift * 7.0 + wob * 1.2;
+  float arch = q.y * 0.055 * (seed > 0.5 ? 1.0 : -1.0) + bx * bx * 44.0 + drift * 5.0 + wob * 1.6;
+  float w = mix(straight, arch, flat_) + seed * 9.0 + 0.35 * tn(vec2(q.x * 1.3, q.y * 0.09));
+  float fw = fwidth(w);
+  float ring = mix(smoothstep(0.05, 0.92, fract(w)) * smoothstep(1.0, 0.90, fract(w)), 0.45, smoothstep(0.2, 0.7, fw));
+  // No two rings are equally dark.
+  ring *= 0.55 + 0.6 * th(vec2(floor(w), board));
+  float fx = fwidth(q.x);
+  float fibre = (tn(vec2(q.x * 11.0, q.y * 0.22)) * 0.6 + tn(vec2(q.x * 4.2, q.y * 0.10)) * 0.4 - 0.5) * (1.0 - smoothstep(0.05, 0.13, fx));
+  float pore = smoothstep(0.70, 0.92, tn(vec2(q.x * 9.0, q.y * 0.55 + seed * 7.0))) * (1.0 - smoothstep(0.04, 0.12, fx)) * (0.35 + ring);
+  float curl = tn(vec2(q.x * 0.12, q.y * 0.20 + wob * 3.0));
+  vec3 c = mix(vec3(0.098, 0.052, 0.028), vec3(0.058, 0.029, 0.015), ring * 0.62);
+  // Heartwood runs to purple-brown and back along a board.
+  c = mix(c, c * vec3(0.72, 0.66, 0.74), smoothstep(0.35, 0.75, tn(vec2(bx * 2.2 + seed * 9.0, q.y * 0.018 + seed * 5.0))));
+  c *= (0.88 + 0.24 * curl) * (0.82 + 0.36 * seed) * (1.0 + 0.7 * fibre);
+  float joint = smoothstep(0.012 + fx * 0.05, 0.002, 0.5 - abs(bx));
+  c *= 1.0 - 0.75 * joint;
+  diffuseColor.rgb *= c * (1.0 - pore * 0.35);`
       )
   }
+  softShadow(deskMat, 7)
   const desk = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), deskMat)
   desk.rotation.x = -Math.PI / 2
   desk.position.y = -0.4
@@ -226,14 +249,43 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   diffuseColor.rgb *= c;`
       )
   }
+  softShadow(leatherMat, 7)
   const blotter = new THREE.Mesh(new RoundedBoxGeometry(BLOT_W, 0.4, BLOT_D, 2, 0.15), leatherMat)
   blotter.position.set(MX, -0.2, 1)
   blotter.receiveShadow = true
   scene.add(blotter)
 
   // ---- Materials of the machine.
-  const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.42, 0.035, 0.03), roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.06, envMap: env, envMapIntensity: 1.0 })
-  const chrome = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.9, 0.9, 0.9), metalness: 1, roughness: 0.12, envMap: env, envMapIntensity: 1.3 })
+  const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.36, 0.022, 0.018), roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.13, envMap: env, envMapIntensity: 0.9 })
+  enamel.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vMP;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n  vMP = (modelMatrix * vec4(transformed, 1.0)).xyz;")
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>\nvarying vec3 vMP;\n${NOISE_GLSL}
+float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0.5 + 7.0); }`)
+      .replace(
+        "#include <clearcoat_normal_fragment_maps>",
+        `#include <clearcoat_normal_fragment_maps>
+  {
+    // Stove enamel sprayed on steel: never quite flat, so a straight light wavers in it.
+    vec3 e = vec3(0.12, 0.0, 0.0);
+    float k = peel(vMP);
+    vec3 g = vec3(peel(vMP + e.xyy), peel(vMP + e.yxy), peel(vMP + e.yyx)) - k;
+    float fade = 1.0 - smoothstep(0.05, 0.25, length(fwidth(vMP)));
+    clearcoatNormal = normalize(clearcoatNormal - (viewMatrix * vec4(g, 0.0)).xyz * 0.09 * fade);
+  }`
+      )
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+  // Handled for years: dull patches where palms rest, a little dust on the flats.
+  float rub = tn(vMP.xz * 0.45 + 3.0) * 0.6 + tn(vMP.xz * 1.9 + vMP.y) * 0.4;
+  roughnessFactor = clamp(roughnessFactor + (rub - 0.5) * 0.25, 0.2, 0.8);`
+      )
+      .replace("#include <clearcoat_pars_fragment>", "#include <clearcoat_pars_fragment>")
+  }
+  const chrome = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.85, 0.83), metalness: 1, roughness: 0.16, envMap: env, envMapIntensity: 1.25 })
   const steel = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.55, 0.55, 0.56), metalness: 1, roughness: 0.35, envMap: env })
   const black = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.012, 0.012, 0.013), roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.2, envMap: env, envMapIntensity: 0.8 })
   const rubber = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.02, 0.02, 0.022), roughness: 0.75, envMap: env, envMapIntensity: 0.3 })
@@ -261,50 +313,111 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     return m
   }
 
-  // Body: a low base, a keyboard well, side cheeks and a top cover split
-  // round an open type basket.
-  rbox(31, 3.2, 24, 1.2, enamel, 0, 1.6, 1.5)
-  rbox(27, 0.6, 12, 0.25, black, 0, 3.3, 7.2) // floor of the keyboard well
-  for (const s of [-1, 1]) rbox(2.4, 7.6, 21, 1.0, enamel, s * 14.6, 4.2, 0)
-  rbox(31.6, 3.4, 4.2, 1.2, enamel, 0, 8.2, -7.6) // back of the cover
-  for (const s of [-1, 1]) rbox(9.6, 3.2, 8.2, 1.2, enamel, s * 10.6, 8.0, -3.0) // cover either side of the basket
-  rbox(31, 1.6, 2.2, 0.7, enamel, 0, 6.4, 1.6) // front lip of the cover
-  for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-    const f = cyl(1.1, 0.5, rubber)
-    f.position.set(fx * 13, 0.05, 1.5 + fz * 9.5)
-    machine.add(f)
-  }
-  // The basket floor, dark, and the segment the bars pivot in.
-  rbox(12.4, 0.5, 6.6, 0.2, black, 0, 6.9, -3.6)
-  {
-    const g = new THREE.TorusGeometry(5.6, 0.18, 8, 48, Math.PI)
+  // Body: pressed steel. Two cheeks cut to the machine's side view, a flat deck
+  // between them with an arched opening over the type basket, an apron down to
+  // the keys and a low sill in front of the space bar.
+  const extrude = (shape: THREE.Shape, depth: number, bevel: number, mat: THREE.Material) => {
+    const flat = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 5, curveSegments: 28 })
+    const g = toCreasedNormals(flat, 0.5)
+    flat.dispose()
     geos.push(g)
-    const seg = new THREE.Mesh(g, steel)
-    seg.rotation.x = Math.PI / 2
-    seg.position.set(0, 7.5, -4.2)
-    machine.add(seg)
+    const m = new THREE.Mesh(g, mat)
+    m.castShadow = true
+    m.receiveShadow = true
+    machine.add(m)
+    return m
+  }
+  {
+    // Drawn as (-z, y), nose to the left.
+    const side = new THREE.Shape()
+    side.moveTo(-14.6, 0.8)
+    side.lineTo(-14.8, 2.0)
+    side.quadraticCurveTo(-14.7, 3.3, -13.4, 3.9)
+    side.lineTo(-5.2, 7.9)
+    side.quadraticCurveTo(-3.4, 8.9, -1.4, 9.1)
+    side.lineTo(8.6, 9.7)
+    side.quadraticCurveTo(10.9, 9.7, 11.1, 7.6)
+    side.lineTo(11.2, 1.4)
+    side.quadraticCurveTo(11.2, 0.8, 10.6, 0.8)
+    side.closePath()
+    for (const s of [-1, 1]) {
+      const m = extrude(side, 1.1, 0.42, enamel)
+      m.rotation.y = Math.PI / 2
+      m.position.x = s > 0 ? 13.6 : -14.7
+    }
+  }
+  {
+    // The deck, drawn as (x, -z).
+    const deck = new THREE.Shape()
+    deck.moveTo(-13.4, -3.0)
+    deck.lineTo(13.4, -3.0)
+    deck.lineTo(13.4, 10.6)
+    deck.lineTo(-13.4, 10.6)
+    deck.closePath()
+    const well = new THREE.Path()
+    well.moveTo(-7.5, 9.4)
+    well.lineTo(-7.5, 5.4)
+    well.absarc(0, 5.4, 7.5, Math.PI, Math.PI * 2, false)
+    well.lineTo(7.5, 9.4)
+    well.closePath()
+    deck.holes.push(well)
+    for (const s of [-1, 1]) {
+      const cup = new THREE.Path()
+      cup.absarc(s * 10.5, 4.3, 2.15, 0, Math.PI * 2, false)
+      deck.holes.push(cup)
+    }
+    const m = extrude(deck, 0.25, 0.2, enamel)
+    m.rotation.x = -Math.PI / 2 + 0.06
+    m.position.set(0, 8.6, 0)
+  }
+  // The apron falls from the deck to the keys, with a bright trim along its top.
+  const apron = rbox(27.4, 3.9, 0.7, 0.3, enamel, 0, 6.5, 3.35)
+  apron.rotation.x = -0.1
+  rbox(27.2, 0.16, 0.16, 0.07, chrome, 0, 8.05, 3.62)
+  rbox(27.4, 2.3, 1.3, 0.5, enamel, 0, 1.95, 14.55)
+  rbox(27.6, 0.5, 25, 0.2, black, 0, 1.0, 1.8) // the tray under it all
+  rbox(27.4, 1.6, 0.5, 0.2, black, 0, 3.6, 3.4)
+  rbox(27.4, 8.0, 0.7, 0.3, enamel, 0, 5.2, -11.0)
+  for (const s of [-1, 1]) {
+    // Slotted screws where the cheeks are held.
+    for (const [y, z] of [[2.3, 12.2], [2.3, -9.2], [7.6, -9.2]]) {
+      const head = cyl(0.34, 0.12, chrome, 20)
+      head.rotation.z = Math.PI / 2
+      head.position.set(s * 15.15, y, z)
+      machine.add(head)
+      const slot = rbox(0.05, 0.08, 0.5, 0.02, black, s * 15.21, y, z)
+      slot.rotation.x = 0.7
+    }
+  }
+  for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const f = cyl(1.1, 0.9, rubber)
+    f.position.set(fx * 13, 0.4, 1.5 + fz * 10.5)
+    machine.add(f)
   }
 
   // A name plate on the front lip.
   {
     const cv = document.createElement("canvas")
-    cv.width = 512
-    cv.height = 64
+    cv.width = 1024
+    cv.height = 128
     const g = cv.getContext("2d")!
     g.fillStyle = "#000"
-    g.fillRect(0, 0, 512, 64)
+    g.fillRect(0, 0, 1024, 128)
     g.fillStyle = "#fff"
-    g.font = 'italic 600 44px Georgia, "Times New Roman", serif'
+    g.font = 'italic 600 96px Georgia, "Times New Roman", serif'
     g.textAlign = "center"
     g.textBaseline = "middle"
-    g.fillText("Afterimage", 256, 34)
+    g.fillText("Afterimage", 512, 66)
     const t = new THREE.CanvasTexture(cv)
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.9, 0.9, 0.9), metalness: 1, roughness: 0.2, envMap: env, alphaMap: t, transparent: true })
-    const g2 = new THREE.PlaneGeometry(7, 0.875)
+    t.anisotropy = 8
+    // Gilt transfer lettering, as the makers put on them.
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.70, 0.34), metalness: 0.25, roughness: 0.4, emissive: new THREE.Color(0.10, 0.065, 0.025), envMap: env, alphaMap: t, transparent: true })
+    const g2 = new THREE.PlaneGeometry(10.4, 1.3)
     geos.push(g2)
     const plate = new THREE.Mesh(g2, mat)
-    plate.position.set(0, 6.45, 2.72)
-    plate.rotation.x = -0.12
+    plate.position.set(0, 7.0, 3.74)
+    plate.rotation.x = -0.1
+    plate.receiveShadow = true
     machine.add(plate)
   }
 
@@ -358,7 +471,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     const pos = capGeo.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < uv.count; i++) {
       if (nr.getY(i) < 0.5) uv.setXY(i, 0.02, 0.02)
-      else uv.setXY(i, 0.5 + pos.getX(i) / 1.56, 0.5 - pos.getZ(i) / 1.56)
+      else uv.setXY(i, 0.5 + pos.getX(i) / 1.72, 0.5 - pos.getZ(i) / 1.72) // short of the cell's edge, or its neighbours' letters bleed in
     }
   }
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(NCAP * 2), 2)
@@ -380,35 +493,75 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   stemGeo.translate(0, -0.5, 0)
   geos.push(stemGeo)
   const stems = new THREE.InstancedMesh(stemGeo, steel, NCAP)
+  // From each stem a flat lever runs back under the apron to the type basket.
+  const leverGeo = new THREE.BoxGeometry(0.09, 0.34, 1)
+  leverGeo.translate(0, 0, -0.5)
+  geos.push(leverGeo)
+  const levers = new THREE.InstancedMesh(leverGeo, steel, NCAP)
+  levers.castShadow = levers.receiveShadow = true
   stems.castShadow = true
-  machine.add(caps, rings, stems)
+  machine.add(caps, rings, stems, levers)
   const keyPos: THREE.Vector3[] = []
   for (let r = 0; r < 4; r++)
     for (let i = 0; i < 10; i++) {
       // Back row high, front row low, each row stepped a little right.
       const front = r
-      keyPos.push(new THREE.Vector3((i - 4.5) * 2.25 + r * 0.55 - 1.6, 7.0 - front * 0.78, 2.9 + front * 2.35))
+      keyPos.push(new THREE.Vector3((i - 4.5) * 2.25 + r * 0.55 - 1.6, 6.5 - front * 0.76, 5.15 + front * 2.2))
       const k = r * 10 + i
       aCell.setXY(k, k % 8, 5 - Math.floor(k / 8))
     }
   // The return key closes the home row, one step on from the semicolon.
-  keyPos.push(new THREE.Vector3((10 - 4.5) * 2.25 + 2 * 0.55 - 1.6, 7.0 - 2 * 0.78, 2.9 + 2 * 2.35))
+  keyPos.push(new THREE.Vector3((10 - 4.5) * 2.25 + 2 * 0.55 - 1.6, 6.5 - 2 * 0.76, 5.15 + 2 * 2.2))
   aCell.setXY(RET, RET % 8, 5 - Math.floor(RET / 8))
   aCell.needsUpdate = true
-  const spaceBar = rbox(16, 0.5, 1.0, 0.24, chrome, 0, 4.2, 12.6)
+  const SPACE_Y = 3.62
+  const spaceBar = rbox(15, 0.55, 1.0, 0.25, black, 0, SPACE_Y, 13.0)
   const keyDown = new Float32Array(NCAP)
   let spaceDown = 0
 
   // ---- Type bars in a fan; each flies up to the printing point on the platen.
-  const PLATEN_Y = 11.6
+  const PLATEN_Y = 12.2
   const PLATEN_Z = -8.0
   const PLATEN_R = 1.6
-  const STRIKE = new THREE.Vector3(0, PLATEN_Y - 0.55, PLATEN_Z + 1.5)
-  const C0 = new THREE.Vector3(0, 7.5, -4.2)
-  const barGeo = new THREE.BoxGeometry(0.11, 1, 0.3)
+  // Where on the platen the type lands, a little above its equator.
+  const STRIKE_PHI = 0.09
+  const STRIKE = new THREE.Vector3(0, PLATEN_Y + (PLATEN_R + 0.1) * Math.sin(STRIKE_PHI), PLATEN_Z + (PLATEN_R + 0.1) * Math.cos(STRIKE_PHI))
+  // The segment: a small arc whose axis runs through the printing point, so
+  // every bar is as long as the next and all of them meet there.
+  const AXIS = new THREE.Vector3(0, 0.97, -0.243).normalize()
+  const FRONT = new THREE.Vector3(0, 0.243, 0.97).normalize()
+  const SEG_R = 1.9
+  const SEG_H = 5.0
+  const C0 = STRIKE.clone().addScaledVector(AXIS, -SEG_H)
+  const BAR = Math.hypot(SEG_R, SEG_H)
+  {
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), FRONT, new THREE.Vector3().crossVectors(new THREE.Vector3(1, 0, 0), FRONT))
+    const arc = (R: number, r: number, mat: THREE.Material, drop: number) => {
+      const g = new THREE.TorusGeometry(R, r, 10, 64, Math.PI)
+      g.applyMatrix4(basis)
+      geos.push(g)
+      const m = new THREE.Mesh(g, mat)
+      m.position.copy(C0).addScaledVector(AXIS, -drop)
+      m.receiveShadow = true
+      machine.add(m)
+    }
+    arc(SEG_R + 0.12, 0.34, steel, 0.2)
+    arc(SEG_R + 0.9, 0.12, chrome, 0.25)
+    // The heads rest on a ring of felt.
+    arc(SEG_R + BAR - 0.8, 0.3, rubber, 0.42)
+    const g = new THREE.CircleGeometry(8.6, 48)
+    geos.push(g)
+    const floor = new THREE.Mesh(g, black)
+    floor.rotation.x = -Math.PI / 2
+    floor.position.set(0, 5.3, -5.2)
+    floor.receiveShadow = true
+    machine.add(floor)
+  }
+  const barMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.34, 0.35, 0.37), metalness: 1, roughness: 0.42, envMap: env, envMapIntensity: 0.4 })
+  const barGeo = new THREE.BoxGeometry(0.085, 1, 0.3)
   barGeo.translate(0, 0.5, 0)
   geos.push(barGeo)
-  const bars = new THREE.InstancedMesh(barGeo, steel, KEYS.length)
+  const bars = new THREE.InstancedMesh(barGeo, barMat, KEYS.length)
   bars.castShadow = true
   const slugGeo = new THREE.BoxGeometry(0.3, 0.42, 0.22)
   geos.push(slugGeo)
@@ -418,15 +571,15 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const barRest: THREE.Quaternion[] = []
   const barHit: THREE.Quaternion[] = []
   const barLen: number[] = []
+  const X = new THREE.Vector3(1, 0, 0)
   const Y = new THREE.Vector3(0, 1, 0)
   // Bars are hung round the segment in keyboard order, so a key's bar sits roughly above it.
   for (let k = 0; k < KEYS.length; k++) {
-    const a = ((k + 0.5) / KEYS.length - 0.5) * Math.PI * 0.92
-    const p = C0.clone().add(new THREE.Vector3(Math.sin(a) * 5.6, 0, Math.cos(a) * 5.6))
+    const a = ((k + 0.5) / KEYS.length - 0.5) * Math.PI * 0.94
+    const out = new THREE.Vector3(Math.sin(a), 0, 0).addScaledVector(FRONT, Math.cos(a))
+    const p = C0.clone().addScaledVector(out, SEG_R)
     barPivot.push(p)
-    const out = p.clone().sub(C0).normalize()
-    const rest = out.multiplyScalar(0.72).add(new THREE.Vector3(0, -0.7, 0)).normalize()
-    barRest.push(new THREE.Quaternion().setFromUnitVectors(Y, rest))
+    barRest.push(new THREE.Quaternion().setFromUnitVectors(Y, out))
     const toHit = STRIKE.clone().sub(p)
     barLen.push(toHit.length())
     barHit.push(new THREE.Quaternion().setFromUnitVectors(Y, toHit.normalize()))
@@ -434,63 +587,156 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const barT = new Float32Array(KEYS.length) // 0 rest .. 1 at the platen
   const rising = new Uint8Array(KEYS.length)
 
-  // Ribbon spools and the ribbon across the printing point.
-  const ribbonMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.02, 0.02, 0.02), roughness: 0.5 })
+  // Ribbon spools in their wells, and the ribbon they pass across the printing point.
+  const inked = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.3 })
+  const wound = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.018, 0.017, 0.019), roughness: 0.7 })
+  const spools: THREE.Group[] = []
   for (const s of [-1, 1]) {
-    const cup = cyl(1.7, 0.9, chrome, 32)
-    cup.position.set(s * 8.6, 9.95, -4.4)
-    machine.add(cup)
-    const spool = cyl(1.45, 0.92, ribbonMat, 32)
-    spool.position.set(s * 8.6, 10.0, -4.4)
-    machine.add(spool)
+    const g = new THREE.Group()
+    g.position.set(s * 10.5, 8.5, -4.3)
+    machine.add(g)
+    spools.push(g)
+    const add = (m: THREE.Mesh, y: number) => {
+      m.position.y = y
+      g.add(m)
+    }
+    add(cyl(s < 0 ? 1.6 : 1.25, 1.1, wound, 40), 0.35)
+    add(cyl(1.85, 0.07, steel, 48), 0.95)
+    add(cyl(0.42, 0.5, chrome, 24), 1.15)
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * Math.PI * 2
+      const hole = cyl(0.3, 0.02, black, 20)
+      hole.position.set(Math.cos(a) * 1.05, 0.995, Math.sin(a) * 1.05)
+      g.add(hole)
+    }
+    const well = cyl(2.3, 0.3, black, 40)
+    well.position.set(s * 10.5, 7.4, -4.3)
+    machine.add(well)
   }
+  // Half black, half red. It waits under the line and jumps up to meet each letter.
+  const ribbon = new THREE.Group()
+  machine.add(ribbon)
+  let liftRibbon: (k: number) => void = () => {}
   {
-    const g = new THREE.BoxGeometry(17.2, 1.1, 0.03)
+    const zR = STRIKE.z + 0.34
+    // Off the front of one spool, over the guides, round the front of the other.
+    const path = new THREE.CatmullRomCurve3(
+      ([
+        [-11.6, 8.86, -3.1],
+        [-10.4, 8.86, -2.72],
+        [-8.6, 9.0, -2.75],
+        [-4.6, 10.15, zR + 0.75],
+        [-1.6, STRIKE.y - 1.15, zR],
+        [0, STRIKE.y - 1.12, zR],
+        [1.6, STRIKE.y - 1.15, zR],
+        [4.6, 10.15, zR + 0.75],
+        [8.6, 9.0, -3.0],
+        [10.4, 8.86, -3.07],
+        [11.4, 8.86, -3.4],
+      ] as [number, number, number][]).map((p) => new THREE.Vector3(...p)),
+      false,
+      "centripetal"
+    )
+    const pts = path.getSpacedPoints(72)
+    const pos: number[] = []
+    const col: number[] = []
+    const idx: number[] = []
+    pts.forEach(({ x, y, z }) => {
+      // Cloth, slack between its guides: the lower edge hangs back a little.
+      const slack = 0.1 * Math.sin(Math.min(1, Math.abs(x) / 9) * Math.PI)
+      for (const v of [0.48, 0, 0, -0.48]) pos.push(x, y + v, z + slack * (0.5 - v))
+      for (const c of [[0.012, 0.012, 0.014], [0.012, 0.012, 0.014], [0.2, 0.012, 0.014], [0.2, 0.012, 0.014]]) col.push(...c)
+    })
+    for (let i = 0; i < pts.length - 1; i++)
+      for (const v of [0, 2]) {
+        const a = i * 4 + v
+        idx.push(a, a + 1, a + 4, a + 1, a + 5, a + 4)
+      }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
     geos.push(g)
-    const band = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: new THREE.Color(0.06, 0.01, 0.01), roughness: 0.6 }))
-    band.position.set(0, STRIKE.y + 0.1, STRIKE.z + 0.35)
+    const band = new THREE.Mesh(g, inked)
+    band.castShadow = true
     machine.add(band)
+    // Only the middle jumps; both ends stay wound on their spools.
+    const rest = Float32Array.from(pos)
+    liftRibbon = (y) => {
+      const p = g.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < pts.length; i++) {
+        const k = 1 - THREE.MathUtils.smoothstep(Math.abs(pts[i].x), 1.6, 8.6)
+        for (let j = 0; j < 4; j++) p.setY(i * 4 + j, rest[(i * 4 + j) * 3 + 1] + y * k)
+      }
+      p.needsUpdate = true
+    }
+    // The vibrator: a small steel fork that carries it.
+    for (const s of [-1, 1]) rbox(0.16, 1.5, 0.1, 0.04, chrome, s * 0.62, STRIKE.y - 1.2, zR + 0.06, ribbon)
+    rbox(1.4, 0.16, 0.1, 0.04, chrome, 0, STRIKE.y - 1.95, zR + 0.06, ribbon)
   }
 
   // ---- The carriage: platen, knobs, paper, bail and return lever. It moves.
   const carriage = new THREE.Group()
   machine.add(carriage)
   {
-    const pl = cyl(PLATEN_R, 25, rubber, 48)
+    const pl = cyl(PLATEN_R, 24.4, rubber, 64)
     pl.rotation.z = Math.PI / 2
     pl.position.set(0, PLATEN_Y, PLATEN_Z)
     carriage.add(pl)
+    // End plates, cut to a soft D that follows the platen.
+    const end = new THREE.Shape()
+    end.moveTo(-2.5, -1.7)
+    end.lineTo(2.9, -1.7)
+    end.quadraticCurveTo(3.3, -1.7, 3.3, -1.2)
+    end.lineTo(3.0, 0.9)
+    end.quadraticCurveTo(2.4, 2.3, 0.4, 2.3)
+    end.quadraticCurveTo(-1.9, 2.3, -2.4, 0.4)
+    end.closePath()
     for (const s of [-1, 1]) {
-      const knob = cyl(1.45, 1.6, black, 32)
+      const m = extrude(end, 0.7, 0.2, enamel)
+      m.rotation.y = Math.PI / 2
+      m.position.set(s > 0 ? 12.5 : -13.2, PLATEN_Y, PLATEN_Z)
+      carriage.add(m)
+      const axle = cyl(0.45, 1.6, chrome, 24)
+      axle.rotation.z = Math.PI / 2
+      axle.position.set(s * 14.0, PLATEN_Y, PLATEN_Z)
+      carriage.add(axle)
+      // Knobs with a milled edge and a bright cap.
+      const g = new THREE.CylinderGeometry(1.5, 1.5, 1.3, 96, 1)
+      const p = g.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < p.count; i++) {
+        const a = Math.atan2(p.getZ(i), p.getX(i))
+        const r = Math.hypot(p.getX(i), p.getZ(i))
+        if (r > 0.1) {
+          const k = 1.5 - 0.05 * (0.5 + 0.5 * Math.sign(Math.sin(a * 24)))
+          p.setX(i, Math.cos(a) * k)
+          p.setZ(i, Math.sin(a) * k)
+        }
+      }
+      g.computeVertexNormals()
+      geos.push(g)
+      const knob = new THREE.Mesh(g, black)
+      knob.castShadow = true
       knob.rotation.z = Math.PI / 2
-      knob.position.set(s * 14.2, PLATEN_Y, PLATEN_Z)
+      knob.position.set(s * 15.3, PLATEN_Y, PLATEN_Z)
       carriage.add(knob)
-      const cap = cyl(0.6, 1.7, chrome, 24)
+      const cap = cyl(0.95, 0.12, chrome, 40)
       cap.rotation.z = Math.PI / 2
-      cap.position.set(s * 14.2, PLATEN_Y, PLATEN_Z)
+      cap.position.set(s * 16.0, PLATEN_Y, PLATEN_Z)
       carriage.add(cap)
-      rbox(1.2, 4.8, 5.6, 0.4, enamel, s * 12.9, PLATEN_Y - 0.6, PLATEN_Z, carriage)
     }
-    // Paper table behind, and the bail in front of the paper.
-    rbox(26, 0.3, 4.2, 0.15, enamel, 0, PLATEN_Y + 1.2, PLATEN_Z - 3.2, carriage).rotation.x = 0.9
-    const bail = cyl(0.12, 24, chrome, 12)
-    bail.rotation.z = Math.PI / 2
-    bail.position.set(0, PLATEN_Y + 1.25, PLATEN_Z + 1.35)
-    carriage.add(bail)
-    for (const x of [-5, 5]) {
-      const roll = cyl(0.32, 0.9, rubber, 16)
-      roll.rotation.z = Math.PI / 2
-      roll.position.set(x, PLATEN_Y + 1.25, PLATEN_Z + 1.35)
-      carriage.add(roll)
-    }
+    // A bed that joins the end plates behind the platen.
+    rbox(25, 0.5, 2.0, 0.2, steel, 0, PLATEN_Y - 1.5, PLATEN_Z - 1.6, carriage)
     // The return lever: a chrome arm off the left end, bent forward to a flat paddle.
-    const pts = [new THREE.Vector3(-13.6, PLATEN_Y + 0.6, PLATEN_Z + 0.8), new THREE.Vector3(-14.6, PLATEN_Y + 1.4, PLATEN_Z + 2.4), new THREE.Vector3(-15.4, PLATEN_Y + 1.6, PLATEN_Z + 4.6), new THREE.Vector3(-15.8, PLATEN_Y + 1.5, PLATEN_Z + 6.0)]
-    const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.17, 10)
+    const pts = [new THREE.Vector3(-13.0, PLATEN_Y + 2.2, PLATEN_Z + 0.2), new THREE.Vector3(-14.4, PLATEN_Y + 2.5, PLATEN_Z + 1.6), new THREE.Vector3(-15.7, PLATEN_Y + 2.3, PLATEN_Z + 4.0), new THREE.Vector3(-16.4, PLATEN_Y + 1.8, PLATEN_Z + 6.4)]
+    const tg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.19, 14)
     geos.push(tg)
     const lever = new THREE.Mesh(tg, chrome)
     lever.castShadow = true
     carriage.add(lever)
-    const paddle = rbox(1.0, 0.25, 1.8, 0.12, chrome, -15.85, PLATEN_Y + 1.5, PLATEN_Z + 6.4, carriage)
+    const paddle = rbox(1.0, 0.42, 2.3, 0.2, steel, -16.5, PLATEN_Y + 1.7, PLATEN_Z + 7.1, carriage)
+    paddle.rotation.set(0.2, 0.28, 0)
     paddle.name = "lever"
     lever.name = "lever"
   }
@@ -498,7 +744,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   {
     const rail = cyl(0.3, 32, chrome, 16)
     rail.rotation.z = Math.PI / 2
-    rail.position.set(0, PLATEN_Y - 2.0, PLATEN_Z - 2.0)
+    rail.position.set(0, PLATEN_Y - 2.1, PLATEN_Z - 2.0)
     machine.add(rail)
   }
 
@@ -526,36 +772,61 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   let dStrike = 0
   const paperGeo = (() => {
     const across = 24
-    const along = 60
+    const along = 84
     const pos: number[] = []
     const uv: number[] = []
     const idx: number[] = []
     const path: { y: number; z: number; d: number }[] = []
     const R = PLATEN_R + 0.04
-    const phi0 = THREE.MathUtils.degToRad(-55)
-    const phi1 = THREE.MathUtils.degToRad(15)
-    const arcN = 20
+    const phi0 = THREE.MathUtils.degToRad(-60)
+    const phi1 = THREE.MathUtils.degToRad(30)
+    const arcN = 40
     let d = 0
     let prev: { y: number; z: number } | null = null
-    const strikePhi = Math.atan2(STRIKE.y - PLATEN_Y, STRIKE.z - PLATEN_Z)
     for (let i = 0; i <= arcN; i++) {
       const phi = phi0 + ((phi1 - phi0) * i) / arcN
       const p = { y: PLATEN_Y + R * Math.sin(phi), z: PLATEN_Z + R * Math.cos(phi) }
       if (prev) d += Math.hypot(p.y - prev.y, p.z - prev.z)
-      if (Math.abs(phi - strikePhi) < (phi1 - phi0) / arcN / 2 + 1e-6) dStrike = d
       path.push({ ...p, d })
       prev = p
     }
+    dStrike = (STRIKE_PHI - phi0) * R
     // Then up and back, curling a little as a sheet does.
     const tail = along - arcN
     let dir = Math.atan2(Math.cos(phi1), -Math.sin(phi1))
     for (let i = 1; i <= tail; i++) {
-      dir += 0.006
-      const step = 22 / tail
+      dir += 0.0045
+      const step = 23 / tail
       const p = { y: prev!.y + Math.sin(dir) * step, z: prev!.z + Math.cos(dir) * step }
       d += step
       path.push({ ...p, d })
       prev = p
+    }
+    // The bail rides between two typed lines, just clear of the sheet, and the
+    // table behind carries the paper's weight.
+    const at = (want: number) => {
+      const j = path.findIndex((p) => p.d >= want)
+      const a = path[j - 1], b = path[j]
+      const k = (want - a.d) / (b.d - a.d)
+      const l = Math.hypot(b.y - a.y, b.z - a.z)
+      return { y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, ty: (b.y - a.y) / l, tz: (b.z - a.z) / l }
+    }
+    {
+      const p = at(dStrike + LH * 5.45)
+      const y = p.y - p.tz * 0.2, z = p.z + p.ty * 0.2
+      const bail = cyl(0.11, 24.6, chrome, 16)
+      bail.rotation.z = Math.PI / 2
+      bail.position.set(0, y, z)
+      carriage.add(bail)
+      for (const x of [-6.5, 6.5]) {
+        const roll = cyl(0.27, 1.0, rubber, 24)
+        roll.rotation.z = Math.PI / 2
+        roll.position.set(x, y + 0.02, z + 0.06)
+        carriage.add(roll)
+      }
+      const t = at(dStrike + 3.9)
+      const table = rbox(20.2, 0.24, 3.6, 0.1, enamel, 0, t.y + t.tz * 0.35, t.z - t.ty * 0.35, carriage)
+      table.rotation.x = Math.atan2(t.ty, -t.tz) - Math.PI + Math.PI
     }
     for (let j = 0; j < path.length; j++)
       for (let i = 0; i <= across; i++) {
@@ -584,6 +855,12 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   const paper = new THREE.Mesh(paperGeo, paperMat)
   paper.castShadow = true
+  // Its shadow ends where the sheet does.
+  const paperShade = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: paperTex, side: THREE.DoubleSide })
+  paperShade.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "if (vMapUv.y > 1.0) discard;")
+  }
+  paper.customDepthMaterial = paperShade
   paper.receiveShadow = true
   carriage.add(paper)
 
@@ -677,6 +954,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   carX = -colX(col)
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   const bloomA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
   const bloomB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
@@ -713,13 +991,16 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const q = new THREE.Quaternion()
   const v3 = new THREE.Vector3()
   const one = new THREE.Vector3(1, 1, 1)
-  const camTarget = new THREE.Vector3(MX - 2.5, 8.5, -3)
+  const camTarget = new THREE.Vector3(MX - 2.5, 9, -1)
+  let follow = 0
   let camDist = 80
+  let tall = 0
 
   function resize(w: number, h: number) {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
@@ -731,21 +1012,28 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     camera.aspect = w / h
     camera.fov = 30
     camera.updateProjectionMatrix()
-    // Fit the machine and its sheet: about 40 cm across and 34 cm tall.
+    // Wide screens hold the whole machine and most of its sheet; a tall one
+    // stands closer and higher, over the keys and the line being typed.
     const tanV = Math.tan(THREE.MathUtils.degToRad(15))
-    camDist = Math.max(19 / tanV, 23 / (tanV * camera.aspect))
+    tall = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.2)
+    camTarget.set(MX - 2.5 * (1 - tall) + 0.4 * tall, 7.6 + tall * 1.4, -0.6 + tall * 7)
+    camDist = Math.max(20.4 / tanV, 23.5 / (tanV * camera.aspect))
   }
 
   function placeKeys() {
     for (let k = 0; k < NCAP; k++) {
       const p = keyPos[k]
-      const down = keyDown[k] * 0.55
+      const down = keyDown[k] * 0.8
       m4.compose(v3.set(p.x, p.y - down, p.z), q.identity(), one)
       caps.setMatrixAt(k, m4)
       m4.compose(v3.set(p.x, p.y - down - 0.06, p.z), q.identity(), one)
       rings.setMatrixAt(k, m4)
-      m4.compose(v3.set(p.x, p.y - down - 0.16, p.z), q.identity(), v3.clone().set(1, p.y - down - 3.6, 1))
+      m4.compose(v3.set(p.x, p.y - down - 0.16, p.z), q.identity(), v3.clone().set(1, p.y - down - 0.16 - (2.5 - down * 0.7), 1))
       stems.setMatrixAt(k, m4)
+      // It hinges at the back, so its front end drops with the key.
+      const reach = p.z - 1.6
+      m4.compose(v3.set(p.x, 2.55 - down * 0.7, p.z), q.setFromAxisAngle(X, -(down * 0.7) / reach), v3.clone().set(1, 1, reach))
+      levers.setMatrixAt(k, m4)
     }
     for (let k = 0; k < KEYS.length; k++) {
       // Bars: rest to strike along an eased swing.
@@ -758,8 +1046,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       m4.compose(tip, q, one)
       slugs.setMatrixAt(k, m4)
     }
-    for (const im of [caps, rings, stems, bars, slugs]) im.instanceMatrix.needsUpdate = true
-    spaceBar.position.y = 4.2 - spaceDown * 0.4
+    for (const im of [caps, rings, stems, levers, bars, slugs]) im.instanceMatrix.needsUpdate = true
+    spaceBar.position.y = SPACE_Y - spaceDown * 0.4
   }
 
   const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
@@ -778,7 +1066,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         qm.frustumCulled = false
         return compileFor(qm, fsCam, rt)
       }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -795,10 +1083,13 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const sy = live ? (inputs.mouse[1] - 0.5) * 2 : 0
       sway.x += (sx - sway.x) * (1 - Math.exp(-dt * 1.2))
       sway.y += (sy - sway.y) * (1 - Math.exp(-dt * 1.2))
-      const az = THREE.MathUtils.degToRad(16 + sway.x * 4)
-      const el = THREE.MathUtils.degToRad(33 - sway.y * 3)
+      const az = THREE.MathUtils.degToRad(16 - tall * 7 + sway.x * 4)
+      const el = THREE.MathUtils.degToRad(35 + tall * 10 - sway.y * 3)
       camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(camDist).add(camTarget)
-      camera.lookAt(camTarget)
+      // On a phone the view slides along with the carriage, so neither end leaves the screen.
+      follow += (carX * 0.6 * tall - follow) * (1 - Math.exp(-dt * 2.5))
+      camera.position.x += follow
+      camera.lookAt(v3.set(camTarget.x + follow, camTarget.y, camTarget.z))
       camera.updateMatrixWorld()
 
       // A press on a key types it; on the space bar, a space; on the lever, a return.
@@ -854,7 +1145,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
           queue.splice(i, 1)
         }
       }
+      let struck = 0
       for (let k = 0; k < KEYS.length; k++) {
+        struck = Math.max(struck, barT[k])
         // Up in 45 ms, back in about 130 ms; the key rises after it.
         if (rising[k]) {
           barT[k] = Math.min(1, barT[k] + dt / 0.045)
@@ -885,12 +1178,15 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const targetX = returning > 0 ? -colX(0) : -colX(col)
       // An escapement step is a quick snap; the return is a long slide.
       carX += (targetX - carX) * (1 - Math.exp(-dt * (returning > 0 ? 9 : 45)))
+      spools[0].rotation.y = spools[1].rotation.y = -(line * COLS + col) * 0.05
       carriage.position.x = carX
       const feedTarget = line + (returning > 0 ? 1 - returning / 0.4 : 0)
       feed += (feedTarget - feed) * (1 - Math.exp(-dt * 14))
       // The current line sits at the printing point; earlier lines ride up the sheet.
-      // The line being typed shows just above the ribbon guide, as on a real machine.
-      paperTex.offset.set(0, 1 - lineY(feed) / SHEET_CM - dStrike / SHEET_CM - 0.95 / SHEET_CM)
+      // The ribbon drops back after each letter, so the line being typed is in plain view.
+      ribbon.position.y = 1.15 * THREE.MathUtils.smoothstep(struck, 0.45, 0.9)
+      liftRibbon(ribbon.position.y)
+      paperTex.offset.set(0, 1 - lineY(feed) / SHEET_CM - dStrike / SHEET_CM + 0.14 / SHEET_CM)
       placeKeys()
 
       const muted = (inputs.controls.muted ?? 0) > 0.5
@@ -910,7 +1206,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.6)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       sound.dispose()
@@ -928,6 +1225,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       for (const rt of [hdr, bloomA, bloomB]) rt.dispose()
       for (const mm of [brightMat, blurMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

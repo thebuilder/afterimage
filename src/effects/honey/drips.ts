@@ -114,7 +114,7 @@ void main() {
   vec2 pu = domUV(vW.xz);
   float pool = textureLod(tLook, pu, 0.0).r;
   float into = vW.y < 1.9 && pool > 0.05 ? smoothstep(-0.02, 0.32, vW.y - textureLod(tBake, pu, 0.0).r - pool) : 1.0;
-  gl_FragColor = vec4(c, into * smoothstep(0.0, 0.30, c0) * smoothstep(0.62, 1.30, vS));
+  gl_FragColor = vec4(c, into * smoothstep(0.0, 0.30, c0) * smoothstep(0.25, 0.95, vS));
 }
 `
 

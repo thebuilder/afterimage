@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 import { buildDrips, RUN_FRAG, RUN_N, RUN_S, runs } from "./drips"
 import { FLOW_FRAG, LOOK_FRAG } from "./flow"
 import { NOISE_GLSL } from "./noise"
@@ -268,6 +269,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       ti.push(a, a + 1, a + SIDES + 1, a + 1, a + SIDES + 2, a + SIDES + 1)
     }
   tube.setIndex(ti)
+  const out = smoothOut(renderer)
   const hdr = target(4, 4, { depthBuffer: true, depthTexture: new THREE.DepthTexture(4, 4, THREE.UnsignedIntType) })
   const back = target(4, 4)
   const cocRT = target(4, 4)
@@ -305,6 +307,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     sh = Math.max(4, Math.round(h * s))
@@ -427,7 +430,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         one(lensMat, lens),
         one(brightMat, bloomA),
         one(blurMat, bloomB),
-        one(finalMat, null),
+        one(finalMat, out.target),
         compile(scene, camera, hdr),
         compile(front, camera, hdr),
       ])
@@ -475,6 +478,31 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const iz = 0.7 + 3.0 * Math.sin(idle * 0.53 + 2.1) + 0.6 * Math.cos(idle * 0.97)
       mixIn += ((live ? 1 : 0) - mixIn) * (1 - Math.exp(-dt * (live ? 14 : 1.2)))
       aim.set(ix + (hx - ix) * mixIn, 0, iz + (hz - iz) * mixIn)
+      // Over the rim the thread would only clip the side of the stack: a hand
+      // there keeps to the top, and past the side it pours clear of it onto the plate.
+      {
+        const c = Math.cos(0.15), s = Math.sin(0.15)
+        const px = aim.x - 0.2, pz = aim.z + 0.2
+        let ux = c * px + s * pz, uz = c * pz - s * px
+        const m = Math.max(Math.abs(ux), Math.abs(uz))
+        const want = m < 4.9 ? m : m < 6.7 ? 4.9 : Math.max(m, 7.5)
+        ux *= want / Math.max(m, 1e-3)
+        uz *= want / Math.max(m, 1e-3)
+        aim.set(c * ux - s * uz + 0.2, 0, c * uz + s * ux - 0.2)
+      }
+      // The berries on top are garnish: the thread is led round them, not through.
+      for (let pass = 0; pass < 4; pass++)
+        for (const [bx, bz, br, by] of BERRIES) {
+          if (by < TOP) continue
+          const dx = aim.x - bx - 1e-4, dz = aim.z - bz + 1e-4
+          const d = Math.hypot(dx, dz), clear = br + 1.0
+          if (d >= clear) continue
+          // Always toward the open side of the stack, so it never settles in among them.
+          const ox = dx / d - 0.75, oz = dz / d + 0.9
+          const o = Math.hypot(ox, oz) || 1
+          aim.x += (ox / o) * (clear - d + 0.05)
+          aim.z += (oz / o) * (clear - d + 0.05)
+        }
       const far = Math.hypot(aim.x, aim.z)
       if (far > 11.4) aim.multiplyScalar(11.4 / far)
       const steps = Math.max(1, Math.round(dt * 240))
@@ -554,7 +582,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.6)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       props.dispose()
@@ -564,6 +593,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       hdr.depthTexture?.dispose()
       for (const rt of [baseBig, baseRT, bakeRT, flowA, flowB, lookRT, runRT, hdr, back, cocRT, lens, bloomA, bloomB]) rt.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

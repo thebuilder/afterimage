@@ -13,9 +13,9 @@ export const WALL = 0.22
 /** The blind hangs in the reveal, just inside the room face. */
 export const BLIND_Z = -0.065
 /** Slat count, pitch and half-width (the slat is 2 * SLAT_W deep). */
-export const SLATS = 26
-export const SLAT_PITCH = 0.05
-export const SLAT_W = 0.029
+export const SLATS = 17
+export const SLAT_PITCH = 0.0765
+export const SLAT_W = 0.0445
 export const SLAT_TOP = WIN.y1 - 0.075
 /** The glazing bar down the middle of the window, in the outer frame plane. */
 export const MULLION = { x: (WIN.x0 + WIN.x1) / 2, half: 0.026, z: -0.14 } as const
@@ -27,6 +27,7 @@ uniform float uSlat[${SLATS}];
 uniform vec3 uSun;
 uniform float uSoft;
 
+float sb_foot = 0.0; // how much of the blind one pixel covers, where the caller knows: stripes finer than that melt together
 float sb_cr(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
 
 float sb_box(vec2 q, vec2 lo, vec2 hi, float pen) {
@@ -58,7 +59,7 @@ float blindVis(vec3 p) {
   float tb = (${f(BLIND_Z)} - p.z) / D.z;
   if (tb > 0.0 && vis > 0.0) {
     vec3 qb = p + D * tb;
-    float pen = (0.0015 + 0.0047 * tb) * uSoft;
+    float pen = (0.0015 + 0.0036 * tb) * uSoft + 1.35 * sb_foot;
     vec2 P2 = vec2(p.z, p.y);
     vec2 D2 = normalize(vec2(D.z, D.y));
     float k = floor((${f(SLAT_TOP)} - qb.y) / ${f(SLAT_PITCH)} + 0.5);
@@ -74,7 +75,7 @@ float blindVis(vec3 p) {
       float u = sb_cr(E, D2) / (abs(dA) < 1e-4 ? 1e-4 : dA);
       // The slat's shadow box-filtered by the penumbra: how much of a
       // penumbra-wide window around the ray the slat covers.
-      float pu = max(pen / max(abs(dA), 0.12), 1e-4);
+      float pu = max(pen / max(abs(dA), 0.015), 1e-4);
       float lo = max(abs(u) - pu, -${f(SLAT_W)});
       float hi = min(abs(u) + pu, ${f(SLAT_W)});
       covered += max(hi - lo, 0.0) / (2.0 * pu);
