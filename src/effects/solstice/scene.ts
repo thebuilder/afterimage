@@ -397,8 +397,12 @@ void main() {
         tip.push(t)
       }
       for (let k = 0; k < P; k++) {
-        point(k, -1), point(k, 1), point(k + 1, -1)
-        point(k + 1, -1), point(k, 1), point(k + 1, 1)
+        point(k, -1)
+        point(k, 1)
+        point(k + 1, -1)
+        point(k + 1, -1)
+        point(k, 1)
+        point(k + 1, 1)
       }
     }
     const blade = new THREE.BufferGeometry()

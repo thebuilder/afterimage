@@ -152,7 +152,7 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
         nextRack = t + 3.4
       }
 
-      wasPressed = inputs.pressed
+      wasPressed = !!inputs.pressed
 
       // A focus puller's hand: quick to start, settling without overshoot.
       const k = 34
