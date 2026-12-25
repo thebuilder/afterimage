@@ -27,38 +27,108 @@ float kfbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += 
 vec3 sunCol() { return vec3(1.0, 0.9, 0.74); }
 vec3 skyBase(vec3 d) {
   float y = max(d.y, 0.0);
-  vec3 zen = vec3(0.05, 0.18, 0.58);
-  vec3 hor = vec3(0.46, 0.6, 0.8);
-  vec3 c = mix(zen, hor, pow(1.0 - y, 5.0));
+  vec3 zen = vec3(0.028, 0.130, 0.440);
+  vec3 hor = vec3(0.50, 0.66, 0.84);
+  vec3 c = mix(zen, vec3(0.105, 0.300, 0.680), pow(1.0 - y, 2.2));
+  c = mix(c, hor, pow(1.0 - y, 9.0));
   float mu = max(dot(d, uSunW), 0.0);
-  c += sunCol() * (pow(mu, 6.0) * 0.35 + pow(mu, 60.0) * 0.6);
+  c += sunCol() * (pow(mu, 5.0) * 0.22 + pow(mu, 60.0) * 0.6);
   return c * 1.0;
 }
-// Cumulus on a flat layer, lit from the sun side.
+// Looks the ray-marched clouds up in the panorama made when the scene opens.
+uniform sampler2D uClouds;
 vec4 clouds(vec3 d) {
-  if (d.y < 0.012) return vec4(0.0);
-  vec2 p = d.xz / (d.y + 0.06) * 0.55 + vec2(uTime * 0.012, uTime * 0.02);
-  float base = kfbm(p * 1.3);
-  float cov = smoothstep(0.6, 0.8, base + 0.12 * kfbm(p * 5.0));
-  float lit = kfbm(p * 1.3 + uSunW.xz * 0.12);
-  float shade = clamp(0.55 + (base - lit) * 3.0, 0.25, 1.0);
-  vec3 col = mix(vec3(0.46, 0.52, 0.62), vec3(1.05, 1.02, 0.97), shade) * 1.3;
-  float mu = max(dot(d, uSunW), 0.0);
-  col += sunCol() * pow(mu, 12.0) * 1.2 * (1.0 - cov * 0.6);
-  float fade = smoothstep(0.012, 0.12, d.y) * (1.0 - smoothstep(0.55, 0.95, d.y) * 0.7);
-  return vec4(col, cov * fade);
+  if (d.y < 0.0) return vec4(0.0);
+  float el = asin(min(d.y, 1.0)) / 1.5708;
+  float az = atan(d.x, -d.z) / 3.1415927 + 0.5 + uTime * 0.0006;
+  // Taken at the finest level: the seam of the wrap has no derivative.
+  return textureLod(uClouds, vec2(az, sqrt(el)), 0.0);
 }
 vec3 skyCol(vec3 d) {
   vec3 c = skyBase(d);
   vec4 cl = clouds(d);
-  c = mix(c, cl.rgb, cl.a);
+  c = c * (1.0 - cl.a) + cl.rgb;
   // A low headland far off to the left, blue in the haze.
   float az = atan(d.x, -d.z);
-  float land = 0.012 * smoothstep(-0.95, -0.6, az) * (1.0 - smoothstep(-0.25, 0.05, az)) * (0.7 + 0.3 * sin(az * 9.0));
-  if (d.y < land && d.y > -0.01) c = mix(c, vec3(0.42, 0.5, 0.62), 0.75);
-  float mu = dot(d, uSunW);
-  c += sunCol() * smoothstep(0.99975, 0.9999, mu) * 40.0;
-  return c;
+  float land = 0.017 * smoothstep(-1.15, -0.62, az) * (1.0 - smoothstep(-0.30, 0.02, az)) * (0.72 + 0.20 * kfbm(vec2(az * 14.0, 2.0)) + 0.22 * sin(az * 9.0));
+  float on = smoothstep(land + 0.0012, land - 0.0012, d.y) * smoothstep(0.0, 0.004, land);
+  return mix(c, mix(vec3(0.30, 0.40, 0.55), vec3(0.42, 0.52, 0.66), smoothstep(land, 0.0, d.y)), on * 0.85);
+}
+`
+
+/**
+ * Fair-weather cumulus, marched once into a panorama of the half of the sky
+ * over the sea, mirrored behind the viewer (elevation runs with the
+ * square of v, so the horizon gets most of the texels). Premultiplied.
+ */
+const CLOUD_FRAG = /* glsl */ `
+uniform vec3 uSunW;
+varying vec2 vUv;
+float h3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float n3(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+const float BASE = 0.75;
+const float TOP = 3.3;
+// Kilometres. Heaps on a flat base, domed above, their skins boiled into knuckles.
+float density(vec3 p, int fine) {
+  float h = (p.y - BASE) / (TOP - BASE);
+  if (h < 0.0 || h > 1.0) return 0.0;
+  vec3 q = vec3(p.x, 0.0, p.z);
+  float field = n3(q * 0.21 + vec3(4.3, 0.5, 9.1)) * 0.62 + n3(q * 0.55 + vec3(1.7, 3.5, 2.2)) * 0.38;
+  float room = field - 0.50;
+  if (room < 0.0) return 0.0;
+  float tall = clamp(room * 5.0, 0.0, 1.0);
+  float d = room * 5.5 - h * mix(5.5, 1.9, tall);
+  if (d < -0.5) return 0.0;
+  float a = 0.5, s = 0.0;
+  vec3 r = p * 1.55;
+  for (int i = 0; i < 5; i++) {
+    if (i >= fine) break;
+    // Folded noise makes billows, not wisps.
+    s += a * abs(n3(r) * 2.0 - 1.0);
+    r = r * 2.07 + vec3(3.1, 1.7, 5.3);
+    a *= 0.55;
+  }
+  d += (0.36 - s) * (1.15 + 1.5 * h);
+  return clamp(d * 2.6, 0.0, 1.0) * smoothstep(0.0, 0.05, h);
+}
+void main() {
+  float az = (vUv.x - 0.5) * 3.1415927;
+  float el = vUv.y * vUv.y * 1.5708;
+  vec3 d = vec3(sin(az) * cos(el), sin(el), -cos(az) * cos(el));
+  float dy = max(d.y, 0.012);
+  float t0 = BASE / dy, t1 = min(TOP / dy, 62.0);
+  vec3 col = vec3(0.0);
+  float T = 1.0;
+  float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (t0 < t1) {
+    float n = 110.0;
+    float dt = (t1 - t0) / n;
+    float mu = dot(d, uSunW);
+    float phase = 0.55 + 0.45 * mu * mu + 1.3 * pow(max(mu, 0.0), 10.0);
+    for (float i = 0.0; i < 110.0; i++) {
+      float t = t0 + (i + 0.35 + 0.3 * jit) * dt;
+      vec3 p = d * t;
+      float k = density(p, 5);
+      if (k > 0.0) {
+        float o = 0.0;
+        for (int j = 1; j <= 5; j++) { float r = float(j); o += density(p + uSunW * 0.035 * r * r, 3) * 0.07 * r; }
+        float h = (p.y - BASE) / (TOP - BASE);
+        float sun = exp(-o * 7.0) * 0.80 + exp(-o * 1.2) * 0.20;
+        vec3 lit = vec3(1.0, 0.89, 0.74) * 1.42 * sun * phase * (1.0 - 0.55 * exp(-k * 4.0));
+        lit += mix(vec3(0.25, 0.31, 0.44), vec3(0.42, 0.52, 0.72), smoothstep(0.0, 0.55, h)) * 0.50;
+        // Far ones sink into the haze.
+        lit = mix(vec3(0.60, 0.70, 0.83), lit, exp(-t * 0.026));
+        float a = 1.0 - exp(-k * dt * 9.0);
+        col += T * a * lit;
+        T *= 1.0 - a;
+        if (T < 0.02) break;
+      }
+    }
+  }
+  float a = (1.0 - T) * smoothstep(0.0, 0.022, el);
+  gl_FragColor = vec4(col * smoothstep(0.0, 0.022, el), a);
 }
 `
 
@@ -82,6 +152,9 @@ function sandH(x: number, z: number) {
   h += side * (1.3 + 0.5 * Math.sin(x * 0.35 + 1) + 0.3 * Math.sin(z * 0.4 + x * 0.2))
   return h
 }
+
+/** How much larger than a pocket stunt kite this one is flown. */
+const KITE = 1.75
 
 const VERT_FS = /* glsl */ `
 varying vec2 vUv;
@@ -138,64 +211,93 @@ ${SKY_GLSL}
 ${SAND_GLSL}
 uniform vec3 uCam;
 varying vec3 vW;
-// Height field of the swell: a few long waves from the open sea plus chop.
-vec2 waveGrad(vec2 p, float t, float dist) {
+// The sea's slope: swell rolling in, then ever shorter waves crossing it from
+// all round the wind, each noise not a sine so no crest runs on for ever.
+vec3 crossed(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f), du = 6.0 * f * (1.0 - f);
+  float a = kh(i), b = kh(i + vec2(1, 0)), c = kh(i + vec2(0, 1)), d = kh(i + vec2(1, 1));
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y,
+    du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx));
+}
+vec4 sea(vec2 p, float t, float dist) {
   vec2 g = vec2(0.0);
-  float fade = 1.0;
-  for (int i = 0; i < 9; i++) {
+  float lost = 0.0, hh = 0.0;
+  float wl = 11.0, st = 0.105;
+  for (int i = 0; i < 8; i++) {
     float fi = float(i);
-    float ang = -1.57 + (kh(vec2(fi, 3.0)) - 0.5) * 1.3;
-    vec2 dir = vec2(cos(ang), sin(ang));
-    float wl = 9.0 * pow(0.66, fi);
-    float k = 6.2831 / wl;
-    float amp = wl * 0.012;
-    float sp = sqrt(9.8 / k);
-    float ph = dot(dir, p) * k - t * sp * k * 0.18 + fi * 1.7;
-    // Small waves vanish with distance before they alias.
-    fade = 1.0 - smoothstep(wl * 5.0, wl * 18.0, dist);
-    g += dir * cos(ph) * amp * k * fade;
+    float ang = (kh(vec2(fi, 8.0)) - 0.5) * (0.35 + 0.17 * fi);
+    float ca = cos(ang), sa = sin(ang);
+    mat2 m = mat2(ca, sa, -sa, ca);
+    vec2 s = vec2(0.34 + 0.05 * fi, 1.0) / wl;
+    vec2 q = (m * p) * s + vec2(fi * 17.0, -t * 0.55 / sqrt(wl));
+    // What a pixel cannot hold turns into roughness.
+    float keep = 1.0 - smoothstep(wl * 9.0, wl * 42.0, dist);
+    vec3 n = crossed(q);
+    g += (n.yz * s * wl * st) * m * keep;
+    hh += (n.x - 0.5) * st * keep;
+    lost += st * st * (1.0 - keep);
+    wl *= 0.58;
+    st *= 1.08;
   }
-  return g;
+  return vec4(g, lost, hh);
 }
 void main() {
   vec3 V = normalize(uCam - vW);
   float dist = length(uCam - vW);
   float depth = -sandH(vW.xz);
-  if (depth < -0.02) discard;
-  vec2 g = waveGrad(vW.xz, uTime, dist);
-  vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+  // Metres out from the waterline, and the swash running up and back.
+  float sd = depth / 0.032;
+  float run = 0.9 * sin(uTime * 0.62 + kn(vW.xz * vec2(0.10, 0.02)) * 5.0) + 1.3 * (kn(vec2(vW.x * 0.16, uTime * 0.12)) - 0.5);
+  float inn = sd + 1.2 + run;
+  if (inn < -0.4) discard;
+  vec4 w = sea(vW.xz, uTime, dist);
+  float calm = smoothstep(-0.5, 5.0, sd);
+  vec3 N = normalize(vec3(-w.x * calm, 1.0, -w.y * calm));
+  // At a grazing look only the near faces of the waves show.
+  N = normalize(N + vec3(V.x, 0.0, V.z) * 0.32 * smoothstep(6.0, 90.0, dist));
   vec3 R = reflect(-V, N);
   R.y = abs(R.y);
   float fres = 0.02 + 0.98 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
-  vec3 deep = vec3(0.005, 0.05, 0.11);
-  vec3 shallow = vec3(0.05, 0.3, 0.3);
-  vec3 body = mix(shallow, deep, smoothstep(0.0, 4.0, depth));
-  // Light under the surface: the sun lighting the water itself.
-  body *= 0.6 + 0.6 * max(uSunW.y, 0.0);
-  // Rougher far away: the many small waves tilt the reflection up into deeper sky.
-  R.y = max(R.y, 0.08 + 0.14 * smoothstep(20.0, 300.0, dist));
-  R = normalize(R);
-  // Clouds blur out in a moving sea: reflect the plain sky, a little brighter.
-  vec3 sky = skyBase(R) * 0.8 + vec3(0.06);
-  vec3 c = mix(body, sky, fres);
-  float spec = pow(max(dot(R, uSunW), 0.0), 1400.0) * 90.0 + pow(max(dot(R, uSunW), 0.0), 120.0) * 0.8;
-  c += sunCol() * spec;
-  // Surf: lines of foam rolling in over the shallows, and the swash at the edge.
-  float sd = depth / 0.032; // distance from the waterline in metres, roughly
-  float swell = sin(sd * 0.55 - uTime * 1.1 + kn(vW.xz * 0.15) * 3.0);
-  float n = kfbm(vW.xz * vec2(0.6, 1.4) + vec2(0.0, uTime * 0.3));
-  float foam = smoothstep(0.9, 1.0, swell) * smoothstep(26.0, 6.0, sd) * smoothstep(0.45, 0.7, n);
-  // The swash: a thin broken lace where each wave runs up the sand.
-  float edge = sd + 0.8 * sin(uTime * 0.7 + vW.x * 0.25);
-  foam += smoothstep(0.5, 0.0, abs(edge - 0.4)) * smoothstep(0.45, 0.8, kfbm(vW.xz * vec2(2.5, 6.0))) * 0.8;
-  foam = clamp(foam, 0.0, 1.0);
-  vec3 foamCol = vec3(0.95, 0.97, 1.0) * (0.55 + 0.6 * max(uSunW.y, 0.0)) * 1.4;
-  c = mix(c, foamCol, foam * 0.85);
-  // Haze toward the horizon.
-  float haze = 1.0 - exp(-dist * 0.0007);
-  c = mix(c, skyBase(normalize(vec3(-V.x, 0.02, -V.z))), haze);
-  float a = clamp(smoothstep(-0.02, 0.5, depth) + foam, 0.0, 1.0);
-  gl_FragColor = vec4(c, a);
+  // Clear over sand, green over the bar, blue beyond it; weed and the shadow
+  // of the clouds darken it in broad patches.
+  float bar = 0.5 * exp(-pow((sd - 34.0) / 9.0, 2.0));
+  float far = smoothstep(1.0, 60.0, sd) * (1.0 - bar);
+  vec3 body = mix(vec3(0.20, 0.42, 0.38), vec3(0.030, 0.235, 0.290), smoothstep(0.0, 26.0, sd));
+  body = mix(body, vec3(0.010, 0.085, 0.200), far * smoothstep(10.0, 110.0, sd));
+  body *= 0.70 + 0.55 * kfbm(vW.xz * vec2(0.012, 0.03) + 3.0) + w.w * 1.6;
+  vec3 sky = mix(skyBase(normalize(R + vec3(0.0, 0.12, 0.0))), vec3(0.60, 0.70, 0.82), 0.25) * 0.85;
+  vec3 c = mix(body, sky, fres * 0.85);
+  // Sun on the water, broken up by every wave there is.
+  float sp = 1.0 / (0.004 + w.z * 0.5);
+  c += sunCol() * pow(max(dot(R, uSunW), 0.0), min(sp, 900.0)) * min(sp, 900.0) * 0.012;
+  // Three breakers coming in: a bright torn crest, white water behind it that
+  // thins to lace, green light through the face in front.
+  float lace = kfbm(vW.xz * vec2(1.1, 2.0) + vec2(uTime * 0.05, uTime * 0.22));
+  float cells = abs(kn(vW.xz * vec2(2.6, 4.2) + lace * 2.5 + vec2(0.0, uTime * 0.25)) - 0.5) * 2.0;
+  float foam = 0.0, face = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float fi = float(i);
+    float cyc = fract(uTime * 0.045 + fi * 0.25 + 0.1);
+    float at = mix(38.0, 0.5, cyc) + (kn(vec2(vW.x * 0.035 + fi * 9.0, uTime * 0.03)) - 0.5) * 13.0 + (kn(vec2(vW.x * 0.4, fi)) - 0.5) * 1.1;
+    float o = sd - at;
+    float along = smoothstep(0.32, 0.62, kn(vec2(vW.x * 0.05 + fi * 5.0, fi * 3.0 + uTime * 0.05)));
+    float live = along * smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.86, cyc);
+    float len = mix(2.0, 8.0, cyc);
+    foam = max(foam, live * smoothstep(-0.35, 0.1, o) * smoothstep(len, 0.2, o + (lace - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.1, 0.55, cells + 0.55 * exp(-o * 0.9)), smoothstep(0.2, 1.6, o)));
+    face += live * smoothstep(-1.5, -0.25, o) * smoothstep(0.05, -0.15, o);
+  }
+  c = mix(c, vec3(0.10, 0.42, 0.40), min(face, 1.0) * 0.55);
+  // The thin sheet on the sand ends in a line of froth.
+  float froth = smoothstep(0.55, 0.1, abs(inn - 0.25) + (lace - 0.5) * 0.7);
+  froth = max(froth, 0.75 * smoothstep(0.62, 0.35, cells + 0.10 * inn) * smoothstep(4.5, 0.5, inn));
+  foam = clamp(max(foam, froth * 0.9), 0.0, 1.0);
+  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.74 + 0.34 * lace + 0.25 * cells);
+  c = mix(c, foamCol, foam * 0.94);
+  float haze = 1.0 - exp(-dist * 0.0009);
+  c = mix(c, skyBase(normalize(vec3(-V.x, 0.015, -V.z))), haze);
+  float sheet = smoothstep(-0.1, 0.5, inn) * mix(0.35, 1.0, smoothstep(-0.5, 7.0, sd));
+  gl_FragColor = vec4(c, clamp(max(sheet, foam), 0.0, 1.0));
 }
 `
 
@@ -217,12 +319,12 @@ function ripstopTexture() {
   g.fillRect(0, 0, W, H)
   // Chevrons: coral, saffron, white, navy, mirrored about the spine.
   const bands: [number, string][] = [
-    [0.0, "#e8452c"],
-    [0.2, "#f2a91d"],
-    [0.36, "#f4efe6"],
-    [0.47, "#1d2f5c"],
-    [0.6, "#e8452c"],
-    [0.84, "#f4efe6"],
+    [0.0, "#d93420"],
+    [0.2, "#ee8a12"],
+    [0.36, "#f1ebe0"],
+    [0.47, "#17285a"],
+    [0.6, "#d93420"],
+    [0.84, "#f1ebe0"],
   ]
   for (let i = 0; i < bands.length; i++) {
     const v0 = bands[i][0]
@@ -265,6 +367,38 @@ function ripstopTexture() {
     g.lineTo(W / 2, (1 - (v + 0.25)) * H)
     g.lineTo(W, (1 - (v - 0.25)) * H)
     g.stroke()
+  }
+  // Doubled cloth lets less light through: the hems along the seams, the
+  // sleeve of the leading edge, patches at the nose, the tips and the spreader.
+  g.strokeStyle = "rgba(40,22,10,0.16)"
+  g.lineWidth = 11
+  for (let i = 1; i < bands.length; i++) {
+    const v = bands[i][0]
+    g.beginPath()
+    g.moveTo(0, (1 - (v - 0.25)) * H)
+    g.lineTo(W / 2, (1 - (v + 0.25)) * H)
+    g.lineTo(W, (1 - (v - 0.25)) * H)
+    g.stroke()
+  }
+  g.strokeStyle = "rgba(18,16,24,0.72)"
+  g.lineWidth = 30
+  g.beginPath()
+  g.moveTo(0, H)
+  g.lineTo(W / 2, 0)
+  g.lineTo(W, H)
+  g.stroke()
+  g.fillStyle = "rgba(18,16,24,0.78)"
+  for (const [x, y, r] of [
+    [0.5, 1, 44],
+    [0.03, 0.02, 34],
+    [0.97, 0.02, 34],
+    [0.229, 0.385, 17],
+    [0.771, 0.385, 17],
+    [0.5, 0.385, 20],
+  ]) {
+    g.beginPath()
+    g.arc(x * W, (1 - y) * H, r, 0, 7)
+    g.fill()
   }
   g.fillStyle = "rgba(15,15,25,0.9)"
   g.fillRect(W / 2 - 4, 0, 8, H)
@@ -312,6 +446,9 @@ function sailGeometry() {
   return g
 }
 
+/** Which way the sun lies from the camera, for cloth that lets it through. */
+const sunV: THREE.IUniform<THREE.Vector3> = { value: new THREE.Vector3() }
+
 /** A ribbon tail: verlet nodes, drawn as a strip that flutters as it twists. */
 class Tail {
   readonly n: number
@@ -341,7 +478,17 @@ class Tail {
     const idx: number[] = []
     for (let i = 0; i < n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
     g.setIndex(idx)
-    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.55, side: THREE.DoubleSide })
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.42, side: THREE.DoubleSide })
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uSunV = sunV
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uSunV;").replace(
+        "#include <aomap_fragment>",
+        `#include <aomap_fragment>
+  // Thin satin: the side in shade is lit through from the sunny one.
+  float thru = max(-dot(normal, uSunV), 0.0);
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.75) * (thru * 0.75 + 0.06);`
+      )
+    }
     this.mesh = new THREE.Mesh(g, m)
     this.mesh.frustumCulled = false
   }
@@ -397,10 +544,11 @@ class Tail {
       toCam.set(cam.x - p[o], cam.y - p[o + 1], cam.z - p[o + 2]).normalize()
       side.crossVectors(d, toCam).normalize()
       // Flutter: a twist wave running down the ribbon.
-      tw.setFromAxisAngle(d, Math.sin(t * 11 - i * 0.55) * 0.9 * (i / n))
+      tw.setFromAxisAngle(d, Math.sin(t * 9 - i * 0.42) * (0.25 + 1.1 * (i / n)) + i * 0.05)
       side.applyQuaternion(tw)
       nn.crossVectors(side, d).normalize()
-      const w = this.width * (1 - 0.6 * (i / n)) * 0.5
+      // Cut to a swallow point at the end.
+      const w = this.width * Math.min(1, (n - 1 - i) / 9 + 0.02, 0.35 + i / 4) * 0.5
       pos[i * 6] = p[o] + side.x * w
       pos[i * 6 + 1] = p[o + 1] + side.y * w
       pos[i * 6 + 2] = p[o + 2] + side.z * w
@@ -429,8 +577,9 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 3000)
-  const sunW = new THREE.Vector3(0.62, 0.62, -0.48).normalize()
-  const shared: Record<string, THREE.IUniform> = { uSunW: { value: sunW }, uTime: { value: 0 } }
+  const cloudMap = new THREE.WebGLRenderTarget(2048, 640, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.MirroredRepeatWrapping })
+  const sunW = new THREE.Vector3(0.80, 0.47, -0.36).normalize()
+  const shared: Record<string, THREE.IUniform> = { uSunW: { value: sunW }, uTime: { value: 0 }, uClouds: { value: cloudMap.texture } }
 
   // ---- Sky dome.
   const skyMat = new THREE.ShaderMaterial({
@@ -488,11 +637,21 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
         "#include <color_fragment>",
         `#include <color_fragment>
   float wet = 1.0 - smoothstep(0.03, 0.22, vSW.y);
-  float mott = sn(vSW.xz * 0.7) * 0.6 + sn(vSW.xz * 3.1) * 0.4;
-  diffuseColor.rgb *= mix(0.8, 1.1, mott);
-  // Grain, faded before it shimmers.
-  float gf = 1.0 - smoothstep(0.3, 0.9, fwidth(vSW.x * 40.0));
-  diffuseColor.rgb *= 1.0 + (sh2(floor(vSW.xz * 40.0)) - 0.5) * 0.25 * gf;
+  mat2 rt = mat2(0.8, 0.6, -0.6, 0.8);
+  float mott = sn(rt * vSW.xz * 0.7) * 0.5 + sn(vSW.xz * 1.9) * 0.3 + sn(rt * vSW.xz * 6.3) * 0.2;
+  diffuseColor.rgb *= mix(0.80, 1.12, mott);
+  // Grain in three sizes, each faded before it shimmers.
+  float foot = max(length(dFdx(vSW)), length(dFdy(vSW)));
+  float grain = 0.0;
+  for (int i = 0; i < 3; i++) {
+    float f = 60.0 * pow(2.3, float(i));
+    grain += (sn(rt * vSW.xz * f + float(i) * 7.0) - 0.5) * (1.0 - smoothstep(0.25, 0.7, foot * f));
+  }
+  diffuseColor.rgb *= 1.0 + grain * 0.62;
+  // Bits of shell.
+  vec2 sc = vSW.xz * 9.0;
+  float shell = step(0.965, sh2(floor(sc))) * smoothstep(0.20, 0.10, length(fract(sc) - 0.5)) * (1.0 - smoothstep(0.02, 0.05, foot));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.80, 0.72), shell * 0.8);
   // The wrack line: dried seaweed and bits left by the last high tide.
   float wr = smoothstep(0.06, 0.0, abs(vSW.y - 0.36 - 0.05 * sn(vSW.xz * vec2(0.08, 0.5)))) * smoothstep(0.45, 0.75, sn(vSW.xz * vec2(1.2, 4.0)));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.13, 0.08), wr * 0.85);
@@ -507,8 +666,14 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     vec2 q = vSW.xz;
     float ph = q.x * 34.0 + q.y * 9.0 + sn(q * 0.6) * 14.0 + sn(q * 2.3) * 4.0;
     float fw = fwidth(ph);
-    float amp = 0.22 * (0.5 + sn(q * 0.35)) * (1.0 - smoothstep(0.5, 1.4, fw)) * (1.0 - wet);
-    vec3 bump = vec3(cos(ph) * 0.97, 0.0, cos(ph) * 0.26) * amp;
+    float amp = 0.30 * (0.35 + 0.65 * smoothstep(0.25, 0.75, sn(q * 0.35))) * (1.0 - smoothstep(0.5, 1.4, fw)) * (1.0 - wet);
+    // Steep lee side, long windward side.
+    float sl = cos(ph) + 0.35 * cos(2.0 * ph + 0.6);
+    vec3 bump = vec3(sl * 0.97, 0.0, sl * 0.26) * amp;
+    // Scuffs and hollows left by feet and wind.
+    float e = 0.05;
+    float s0 = sn(q * 2.6);
+    bump.xz += vec2(sn((q + vec2(e, 0.0)) * 2.6) - s0, sn((q + vec2(0.0, e)) * 2.6) - s0) / e * 0.09 * (1.0 - wet);
     vec3 bv = (viewMatrix * vec4(bump, 0.0)).xyz;
     normal = normalize(normal - bv);
   }`
@@ -609,8 +774,8 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
         const hgt = 0.45 + rnd() * 0.6
         m.compose(new THREE.Vector3(x, sandH(x, z) - 0.03, z), q, new THREE.Vector3(1, hgt, 1))
         grass.setMatrixAt(i, m)
-        col.setRGB(0.42 + rnd() * 0.2, 0.46 + rnd() * 0.12, 0.26 + rnd() * 0.08)
-        if (rnd() < 0.25) col.setRGB(0.62, 0.55, 0.36)
+        col.setRGB(0.34 + rnd() * 0.18, 0.40 + rnd() * 0.14, 0.17 + rnd() * 0.08)
+        if (rnd() < 0.25) col.setRGB(0.72, 0.58, 0.32)
         grass.setColorAt(i, col)
       }
     }
@@ -623,20 +788,27 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   const ripstop = ripstopTexture()
   const sailMat = new THREE.MeshStandardMaterial({ map: ripstop, roughness: 0.45, side: THREE.DoubleSide })
   sailMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, { uSunV: kiteSunV })
+    Object.assign(sh.uniforms, { uSunV: sunV })
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uSunV;").replace(
       "#include <aomap_fragment>",
       `#include <aomap_fragment>
   {
     // Nylon lets the sun through: the sail glows when it is between you and the sun.
     vec3 V = normalize(vViewPosition);
-    float through = pow(max(dot(-V, uSunV), 0.0), 4.0) * 2.2 + 0.25;
-    float back = max(-dot(normal, uSunV) * (gl_FrontFacing ? 1.0 : -1.0), 0.0);
-    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.75) * through * back * 0.9;
+    float through = pow(max(dot(-V, uSunV), 0.0), 4.0) * 1.6 + 0.85;
+    float back = max(-dot(normal, uSunV), 0.0);
+    // Wind strains the cloth: creases fan out from the spars, and the
+    // trailing edge buzzes.
+    vec2 q = vec2(abs(vMapUv.x - 0.5) * 2.0, vMapUv.y);
+    float fan = atan(q.y - 1.05, q.x + 0.12);
+    float cre = sin(fan * 46.0 + sin(q.x * 9.0) * 1.4) * 0.5 + sin(fan * 97.0 + q.x * 14.0) * 0.25;
+    float loose = smoothstep(0.1, 0.55, q.x) * smoothstep(1.0, 0.75, q.x);
+    through *= 1.0 + cre * (0.07 + 0.13 * loose);
+    through *= 0.82 + 0.30 * smoothstep(0.0, 0.22, q.x) * smoothstep(1.05, 0.6, q.x);
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.75) * through * (back * 0.95 + 0.10);
   }`
     )
   }
-  const kiteSunV = { value: new THREE.Vector3() }
   const kite = new THREE.Group()
   const sail = new THREE.Mesh(sailGeometry(), sailMat)
   kite.add(sail)
@@ -656,23 +828,61 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     rod(nose, new THREE.Vector3(0, -0.05, 0.02), 0.014)
     rod(new THREE.Vector3(-0.95, 0.2, -0.12), new THREE.Vector3(0.95, 0.2, -0.12), 0.012)
   }
+  kite.scale.setScalar(KITE)
   scene.add(kite)
 
   const tails = [
-    new Tail(46, 0.2, 0.2, new THREE.Color(0.9, 0.22, 0.12), new THREE.Vector3(0, 10, -18)),
-    new Tail(46, 0.2, 0.2, new THREE.Color(0.95, 0.62, 0.08), new THREE.Vector3(0, 10, -18)),
-    new Tail(60, 0.2, 0.12, new THREE.Color(0.1, 0.16, 0.38), new THREE.Vector3(0, 10, -18)),
+    new Tail(56, 0.2, 0.46, new THREE.Color(0.82, 0.10, 0.045), new THREE.Vector3(0, 10, -18)),
+    new Tail(56, 0.2, 0.46, new THREE.Color(0.95, 0.47, 0.03), new THREE.Vector3(0, 10, -18)),
+    new Tail(74, 0.2, 0.34, new THREE.Color(0.055, 0.11, 0.34), new THREE.Vector3(0, 10, -18)),
   ]
   for (const t of tails) scene.add(t.mesh)
 
   // Flying lines.
   const LN = 32
-  const lineMat = new THREE.LineBasicMaterial({ color: new THREE.Color(0.06, 0.06, 0.07) })
+  // Each is a strip a few pixels wide that always faces the camera and fades
+  // to its edges, so a line far thinner than a pixel still draws unbroken.
+  const linePx = { value: new THREE.Vector2(1, 1) }
+  const lineMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    uniforms: { uPx: linePx },
+    vertexShader: /* glsl */ `
+attribute vec3 aNext; attribute float aSide;
+uniform vec2 uPx;
+varying float vS; varying float vK;
+void main() {
+  vec4 a = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 b = projectionMatrix * modelViewMatrix * vec4(aNext, 1.0);
+  vec2 d = (b.xy / max(b.w, 0.05) - a.xy / max(a.w, 0.05)) * uPx;
+  vec2 n = normalize(vec2(-d.y, d.x) + 1e-6);
+  // Two millimetres of line, in pixels.
+  float wide = 0.0022 * projectionMatrix[1][1] * uPx.y * 0.5 / max(a.w, 0.05);
+  float half_ = max(wide, 0.0) * 0.5 + 1.0;
+  vS = aSide * half_;
+  vK = wide;
+  a.xy += n * aSide * half_ * 2.0 / uPx * a.w;
+  gl_Position = a;
+}`,
+    fragmentShader: /* glsl */ `
+varying float vS; varying float vK;
+void main() {
+  float cov = clamp(max(vK, 0.55) * 0.5 + 0.5 - abs(vS), 0.0, 1.0);
+  gl_FragColor = vec4(vec3(0.045, 0.05, 0.065), cov * 0.72);
+}`,
+  })
   const lines = [0, 1].map(() => {
     const g = new THREE.BufferGeometry()
-    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(LN * 3), 3))
-    const l = new THREE.Line(g, lineMat)
+    g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(LN * 6), 3))
+    g.setAttribute("aNext", new THREE.BufferAttribute(new Float32Array(LN * 6), 3))
+    g.setAttribute("aSide", new THREE.BufferAttribute(new Float32Array(LN * 2).map((_, i) => (i % 2 ? 1 : -1)), 1))
+    const idx: number[] = []
+    for (let i = 0; i < LN - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+    g.setIndex(idx)
+    const l = new THREE.Mesh(g, lineMat)
     l.frustumCulled = false
+    l.renderOrder = 3
     scene.add(l)
     return l
   })
@@ -704,6 +914,15 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     uExposure: { value: 0.9 },
     uFadeCol: { value: new THREE.Vector3(0.55, 0.68, 0.84) },
   })
+
+  const cloudMat = fsMat(CLOUD_FRAG, { uSunW: shared.uSunW })
+  let cloudsTo = 0
+  const drawClouds = (width: number) => {
+    cloudMap.scissorTest = true
+    cloudMap.scissor.set(cloudsTo, 0, width, cloudMap.height)
+    pass(cloudMat, cloudMap)
+    cloudsTo += width
+  }
 
   // ---- State.
   const f = newFlight()
@@ -762,15 +981,17 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
       const s = k ? 1 : -1
       const hand = tmp.set(HANDS.x + s * 0.22, HANDS.y, HANDS.z)
       const bridle = new THREE.Vector3(s * 0.55, 0.35, 0.3).applyMatrix4(kite.matrixWorld)
-      const arr = (l.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array
-      for (let i = 0; i < LN; i++) {
-        const u = i / (LN - 1)
+      const { position, aNext } = l.geometry.attributes as Record<string, THREE.BufferAttribute>
+      const at = (u: number, o: number, to: THREE.BufferAttribute) => {
         const b = 4 * u * (1 - u)
-        arr[i * 3] = hand.x + (bridle.x - hand.x) * u
-        arr[i * 3 + 1] = hand.y + (bridle.y - hand.y) * u - sag * b
-        arr[i * 3 + 2] = hand.z + (bridle.z - hand.z) * u - sag * 0.6 * b
+        for (let e = 0; e < 2; e++)
+          to.setXYZ(o + e, hand.x + (bridle.x - hand.x) * u, hand.y + (bridle.y - hand.y) * u - sag * b, hand.z + (bridle.z - hand.z) * u - sag * 0.6 * b)
       }
-      l.geometry.attributes.position.needsUpdate = true
+      for (let i = 0; i < LN; i++) {
+        at(i / (LN - 1), i * 2, position)
+        at((i + 1) / (LN - 1), i * 2, aNext)
+      }
+      position.needsUpdate = aNext.needsUpdate = true
     })
   }
 
@@ -785,12 +1006,13 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     bloomA.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
     bloomB.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
     finalMat.uniforms.uRes.value.set(w, h)
+    linePx.value.set(sw, sh)
     brightMat.uniforms.uTexel.value.set(1 / sw, 1 / sh)
     const aspect = w / h
     camera.aspect = aspect
-    const hfov = THREE.MathUtils.degToRad(54)
+    const hfov = THREE.MathUtils.degToRad(46)
     const vfovFromH = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect))
-    camera.fov = THREE.MathUtils.clamp(vfovFromH, 56, 84)
+    camera.fov = THREE.MathUtils.clamp(vfovFromH, 50, 72)
     camera.updateProjectionMatrix()
   }
 
@@ -802,6 +1024,14 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   return {
     async prepare() {
       await compileFor(scene, camera, hdr)
+      // The clouds, a strip at a time so nothing else waits long for them.
+      const quad = new THREE.Mesh(fsQuad.geometry, cloudMat)
+      quad.frustumCulled = false
+      await compileFor(quad, fsCam, cloudMap)
+      while (cloudsTo < cloudMap.width) {
+        drawClouds(128)
+        await new Promise((r) => setTimeout(r))
+      }
       const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
         const qm = new THREE.Mesh(fsQuad.geometry, mat)
         qm.frustumCulled = false
@@ -812,6 +1042,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     },
     render(inputs: FrameInputs, w: number, h: number) {
       if (w !== size[0] || h !== size[1]) resize(w, h)
+      if (cloudsTo < cloudMap.width) drawClouds(cloudMap.width - cloudsTo)
       const t = inputs.time
       const dt = Math.min(Math.max(inputs.dt, 1 / 240), 1 / 20)
       const windK = inputs.controls.wind ?? 1
@@ -862,20 +1093,21 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
       tmp.subVectors(kp, camera.position)
       const elev = Math.atan2(tmp.y, Math.hypot(tmp.x, tmp.z))
       const az = Math.atan2(tmp.x, -tmp.z)
-      const pitch = THREE.MathUtils.clamp(0.2 + 0.5 * (elev - 0.4), 0.12, 0.5)
+      const pitch = 0.24 + 0.35 * (elev - 0.4)
       // Keep the kite well inside the frame wherever it flies.
       const vh = THREE.MathUtils.degToRad(camera.fov) / 2
       const hh = Math.atan(Math.tan(vh) * camera.aspect)
       let yaw = az * (0.45 + tall * 0.2)
-      yaw = THREE.MathUtils.clamp(yaw, az - hh * 0.5, az + hh * 0.5)
-      const pitchK = Math.min(1.1, Math.max(pitch, elev - vh * 0.5))
+      yaw = THREE.MathUtils.clamp(yaw, az - Math.max(0.02, Math.min(hh * 0.5, hh - 0.2)), az + Math.max(0.02, Math.min(hh * 0.5, hh - 0.2)))
+      // The beach never leaves the picture, however high it climbs.
+      const pitchK = Math.min(Math.max(pitch, elev - vh * 0.62), vh * (0.70 + 0.1 * tall))
       look.set(Math.sin(yaw) * Math.cos(pitchK), Math.sin(pitchK), -Math.cos(yaw) * Math.cos(pitchK)).multiplyScalar(30).add(camera.position)
       lookS.lerp(look, 1 - Math.exp(-dt * 4))
       camera.lookAt(lookS)
       camera.updateMatrixWorld()
       for (const tl of tails) tl.draw(t, camera.position)
       ;(oceanMat.uniforms.uCam.value as THREE.Vector3).copy(camera.position)
-      kiteSunV.value.copy(sunW).transformDirection(camera.matrixWorldInverse)
+      sunV.value.copy(sunW).transformDirection(camera.matrixWorldInverse)
 
       renderer.setRenderTarget(hdr)
       renderer.render(scene, camera)
@@ -900,8 +1132,8 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
         else mat?.dispose()
       })
       ripstop.dispose()
-      for (const rt of [hdr, bloomA, bloomB]) rt.dispose()
-      for (const mm of [brightMat, blurMat, finalMat]) mm.dispose()
+      for (const rt of [hdr, bloomA, bloomB, cloudMap]) rt.dispose()
+      for (const mm of [brightMat, blurMat, finalMat, cloudMat]) mm.dispose()
       fsQuad.geometry.dispose()
       renderer.dispose()
     },
