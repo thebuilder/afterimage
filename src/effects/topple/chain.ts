@@ -32,6 +32,8 @@ export interface Chain {
   right(i: number): void
   nearest(px: number, pz: number, maxD: number): number
   fallen(): number
+  /** Lay the first k boards down as if the wave had already passed them. */
+  lay(k: number): void
 }
 
 /** Largest angle domino i can have while domino i+1 stands at `next`. */
@@ -63,6 +65,12 @@ export function createChain(count: number, r0: number, armGap: number): Chain {
     phi += S / Math.sqrt(r * r + a * a)
   }
   let lastActive = -99
+  const knockFrom = (i: number, w: number) => {
+    if (i < 0 || i >= n || state[i] !== STANDING) return
+    state[i] = FALLING
+    omega[i] = w
+    theta[i] = Math.max(theta[i], 0.03)
+  }
   let fallenCount = 0
 
   return {
@@ -110,12 +118,7 @@ export function createChain(count: number, r0: number, armGap: number): Chain {
         if (theta[i] > CONTACT + 0.1) fallenCount++
       }
     },
-    knock(i: number, w: number) {
-      if (i < 0 || state[i] !== STANDING) return
-      state[i] = FALLING
-      omega[i] = w
-      theta[i] = Math.max(theta[i], 0.03)
-    },
+    knock: knockFrom,
     right(i: number) {
       if (i < 0) return
       if (state[i] === STANDING && theta[i] === 0) return
@@ -135,5 +138,18 @@ export function createChain(count: number, r0: number, armGap: number): Chain {
       return best
     },
     fallen: () => fallenCount,
+    lay(k: number) {
+      for (let i = 0; i < k; i++) {
+        state[i] = FALLING
+        theta[i] = REST
+      }
+      // The last few still lean on each other, up to the one going over.
+      for (let i = k - 1; i >= 0; i--) {
+        const lim = Math.min(REST, lean(theta[i + 1]))
+        if (theta[i] <= lim) break
+        theta[i] = lim
+      }
+      knockFrom(k, 2.4)
+    },
   }
 }

@@ -18,6 +18,8 @@ export interface Flight {
 }
 
 export const LINE = 22
+/** As high as it climbs, still in the same picture as the sea. */
+const TOP = 0.56
 
 export function newFlight(): Flight {
   return { phi: -0.35, theta: 0.45, psi: 0.9, speed: 8, turn: 0 }
@@ -59,12 +61,12 @@ export function fly(f: Flight, dt: number, steer: number, pull: number, gust: nu
   f.theta += Math.cos(f.psi) * v * dt
   f.phi += (Math.sin(f.psi) * v * dt) / Math.max(0.2, Math.cos(f.theta))
   // The window's edges: the kite stalls there and slides along.
-  if (f.theta > 1.42) {
-    f.theta = 1.42
+  if (f.theta > TOP) {
+    f.theta = TOP
     if (Math.cos(f.psi) > 0) f.psi += angleDiff(Math.sign(f.psi || 1) * Math.PI / 2, f.psi) * Math.min(1, dt * 3)
   }
   if (f.theta < 0.06) f.theta = 0.06
-  const edge = 1.25
+  const edge = 0.95
   if (Math.abs(f.phi) > edge) {
     f.phi = Math.sign(f.phi) * edge
     const out = Math.sign(f.phi) * Math.sin(f.psi)

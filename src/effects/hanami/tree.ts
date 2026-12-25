@@ -5,22 +5,20 @@ import * as THREE from "three"
  * splits into a few wide limbs, each dividing again and again, reaching out
  * from the crown and drooping at the tips the way an old cherry does.
  *
- * Bark is one tapered tube per branch. Every child starts inside its parent
- * at about the parent's own radius and every fork gets a knuckle, so limbs
- * grow out of each other instead of meeting as open tubes. Blossom grows the
- * way it does on a real cherry: from short spurs on the outer branches, each
- * spur a cluster of a few flowers on short stalks, so every flower is attached.
+ * Bark is one tapered tube per branch. A child starts inside its parent and
+ * leaves along the parent's own direction before it bends away, so limbs peel
+ * off one another and no joint shows. Blossom grows the way it does on a real
+ * cherry: in bunches on short spurs along the outer branches, every bunch
+ * sitting on the bark.
  */
 
 export interface Tree {
   readonly bark: THREE.BufferGeometry
-  /** Per flower: position (x, y, z) and size. */
+  /** Per bunch of flowers: position (x, y, z) and size. */
   readonly flowers: Float32Array
-  /** Per flower: which way it faces (along its stalk). */
+  /** Per bunch: which way it faces, away from the bark. */
   readonly facing: Float32Array
-  /** Per flower: where its stalk leaves the branch. */
-  readonly stalk: Float32Array
-  /** Per flower: how exposed it is in the crown, 0 deep inside, 1 outside. */
+  /** Per bunch: how exposed it is in the crown, 0 deep in shade, 1 in the sun. */
   readonly openness: Float32Array
   readonly count: number
 }
@@ -36,40 +34,62 @@ function rng(seed: number) {
   }
 }
 
-export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number): Tree {
+export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, sun: THREE.Vector3): Tree {
   const r = rng(seed)
   // Blossom draws from its own stream, so tuning it never regrows the tree.
   const rb = rng(seed * 7 + 1)
   const pos: number[] = []
-  const nrm: number[] = []
   const idx: number[] = []
+  const thick: number[] = []
   const fl: number[] = []
   const fc: number[] = []
-  const st: number[] = []
-  const crown = new THREE.Vector3(root.x - 1.2, root.y + 4.6, root.z)
+  const crown = new THREE.Vector3(root.x - 0.9, root.y + 4.2, root.z)
   const tmp = new THREE.Vector3()
   const side = new THREE.Vector3()
   const up = new THREE.Vector3(0, 1, 0)
 
-  /** A tapered tube; `flare` widens the start (the trunk's foot). */
+  const lattice = (x: number, y: number, z: number) => {
+    const v = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453
+    return v - Math.floor(v)
+  }
+  /** Smooth noise, -1 to 1, for burrs and hollows in the wood. */
+  function gnarl(x: number, y: number, z: number) {
+    const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z)
+    const s = (t: number) => t * t * (3 - 2 * t)
+    const u = s(x - i), v = s(y - j), w = s(z - k)
+    let n = 0
+    for (let c = 0; c < 8; c++) {
+      const a = c & 1, b = (c >> 1) & 1, d = c >> 2
+      n += lattice(i + a, j + b, k + d) * (a ? u : 1 - u) * (b ? v : 1 - v) * (d ? w : 1 - w)
+    }
+    return n * 2 - 1
+  }
+
+  /** A tapered limb; `flare` widens the start (the trunk's foot). */
   function tube(curve: THREE.CubicBezierCurve3, r0: number, r1: number, depth: number, flare = 0) {
-    const sides = depth < 2 ? 14 : depth < 4 ? 9 : 6
-    const segs = depth < 2 ? 14 : depth < 4 ? 7 : 4
+    const sides = depth === 0 ? 40 : depth < 3 ? 20 : depth < 5 ? 9 : 5
+    const segs = depth === 0 ? 30 : depth < 3 ? 22 : depth < 5 ? 9 : 5
     const base = pos.length / 3
     const frames = curve.computeFrenetFrames(segs, false)
     for (let i = 0; i <= segs; i++) {
       const u = i / segs
       const p = curve.getPoint(u)
-      const rad = (r0 + (r1 - r0) * u) * (1 + flare * Math.pow(1 - u, 4))
+      const rad = (r0 + (r1 - r0) * u) * (1 + flare * Math.pow(1 - u, 5))
       const N = frames.normals[i]
       const B = frames.binormals[i]
       for (let j = 0; j < sides; j++) {
         const a = (j / sides) * Math.PI * 2
         tmp.copy(N).multiplyScalar(Math.cos(a)).addScaledVector(B, Math.sin(a))
-        // Old bark is not round: knobbly ridges and buttresses.
-        const k = 1 + (depth < 2 ? 0.1 : 0.05) * Math.sin(a * 3 + u * 5 + depth) + flare * 0.25 * Math.pow(1 - u, 3) * Math.sin(a * 5)
+        // Old wood is not round: it swells, hollows and carries burrs, all in
+        // the tree's own space, so limbs that part share the same skin.
+        let k = 1
+        if (depth < 5) {
+          const x = p.x + tmp.x * rad, y = p.y + tmp.y * rad, z = p.z + tmp.z * rad
+          k += 0.13 * gnarl(x * 2.6, y * 1.7, z * 2.6) + 0.07 * gnarl(x * 7, y * 4, z * 7)
+        }
+        k += flare * 0.22 * Math.pow(1 - u, 4) * Math.sin(a * 6 + 1)
         pos.push(p.x + tmp.x * rad * k, p.y + tmp.y * rad * k, p.z + tmp.z * rad * k)
-        nrm.push(tmp.x, tmp.y, tmp.z)
+        thick.push(rad)
       }
     }
     for (let i = 0; i < segs; i++)
@@ -81,104 +101,99 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number):
       }
   }
 
-  /** A knuckle where limbs part, so a fork is closed whatever its angle. */
-  function knuckle(c: THREE.Vector3, rad: number) {
-    const g = new THREE.IcosahedronGeometry(rad, rad > 0.05 ? 2 : 1)
-    const p = g.attributes.position
-    const base = pos.length / 3
-    for (let i = 0; i < p.count; i++) {
-      tmp.set(p.getX(i), p.getY(i), p.getZ(i))
-      pos.push(c.x + tmp.x, c.y + tmp.y, c.z + tmp.z)
-      tmp.normalize()
-      nrm.push(tmp.x, tmp.y, tmp.z)
-    }
-    // Icosahedron geometry is non-indexed: one triangle per three vertices.
-    for (let i = 0; i < p.count; i++) idx.push(base + i)
-    g.dispose()
-  }
-
-  /** Blossom spurs along a branch: clusters of flowers on short stalks. */
+  /** Blossom spurs along a branch, each a tight bunch of flowers on the bark. */
   function blossom(curve: THREE.CubicBezierCurve3, len: number, r0: number, r1: number, depth: number) {
-    const spurs = Math.round(len * (depth >= 6 ? 46 : depth >= 5 ? 38 : depth >= 4 ? 22 : 8))
+    const spurs = Math.round(len * (depth >= 6 ? 44 : depth >= 5 ? 34 : depth >= 4 ? 20 : depth === 3 ? 13 : 7))
     for (let s = 0; s < spurs; s++) {
-      const u = 0.12 + 0.88 * Math.pow(rb(), 0.8)
-      const q = curve.getPoint(u)
-      const t = curve.getTangent(u)
+      // On the great limbs they only begin toward the end, thickening as the wood thins.
+      const u = depth < 4 ? 1.02 - (depth === 3 ? 0.9 : 0.55) * Math.pow(rb(), 1.7) : 0.10 + 0.92 * Math.pow(rb(), 0.85)
+      const q = curve.getPoint(Math.min(u, 1))
+      const t = curve.getTangent(Math.min(u, 1))
       const rad = r0 + (r1 - r0) * u
       // A point on the bark, favouring the upper and outer side.
-      side.set(rb() - 0.5, rb() * 0.8, rb() - 0.5)
+      side.set(rb() - 0.5, rb() * 0.9 - 0.25, rb() - 0.5)
       side.addScaledVector(t, -side.dot(t))
       if (side.lengthSq() < 1e-6) side.set(0, 1, 0)
       side.normalize()
-      const sx = q.x + side.x * rad, sy = q.y + side.y * rad, sz = q.z + side.z * rad
-      const n = 3 + Math.floor(rb() * 4)
-      for (let k = 0; k < n; k++) {
-        // Each stalk leans out from the spur, a little down under the weight.
-        tmp.set(side.x + (rb() - 0.5) * 2.2, side.y + (rb() - 0.5) * 1.8 - 0.3, side.z + (rb() - 0.5) * 2.2).normalize()
-        const L = 0.04 + 0.06 * rb()
-        fl.push(sx + tmp.x * L, sy + tmp.y * L, sz + tmp.z * L, 0.85 + 0.35 * rb())
-        fc.push(tmp.x, tmp.y, tmp.z)
-        st.push(sx, sy, sz)
-      }
+      const off = rad + 0.035 + 0.05 * rb()
+      fl.push(q.x + side.x * off, q.y + side.y * off, q.z + side.z * off, 0.60 + 0.75 * rb() * rb() + 0.12 * rb())
+      tmp.set(side.x + (rb() - 0.5) * 0.9, side.y + (rb() - 0.5) * 0.9, side.z + (rb() - 0.5) * 0.9).normalize()
+      fc.push(tmp.x, tmp.y, tmp.z)
     }
   }
 
-  function branch(p: THREE.Vector3, d: THREE.Vector3, len: number, r0: number, depth: number) {
-    // A gently bent limb.
-    side.set(r() - 0.5, (r() - 0.5) * 0.5, r() - 0.5).multiplyScalar(len * (depth === 0 ? 0.3 : 0.4))
+  /**
+   * One limb. It leaves along `from`, the way its parent was already going,
+   * and bends away to `d`, so where limbs part they peel off one another and
+   * no joint shows.
+   */
+  function branch(p: THREE.Vector3, from: THREE.Vector3, d: THREE.Vector3, len: number, r0: number, depth: number) {
+    side.set(r() - 0.5, (r() - 0.5) * 0.8, r() - 0.5).multiplyScalar(len * (depth === 0 ? 0.14 : 0.42))
+    // A great limb seen end on looks sawn off, so these stay broadside to us.
+    if (depth > 0 && depth < 4) side.z *= 0.25
+    const c1 = p.clone().addScaledVector(from, len * 0.30)
+    const c2 = p.clone().addScaledVector(d, len * 0.62).add(side)
     const end = p.clone().addScaledVector(d, len)
-    const c1 = p.clone().addScaledVector(d, len * 0.33).add(side)
-    const c2 = p.clone().addScaledVector(d, len * 0.66).addScaledVector(side, 0.5)
+    // Tips hang, limbs lift again at their ends.
+    end.y += len * (depth === 0 ? 0 : depth < 3 ? 0.10 : depth < 5 ? 0 : -0.14)
     const curve = new THREE.CubicBezierCurve3(p.clone(), c1, c2, end)
-    const r1 = r0 * (depth === 0 ? 0.72 : 0.6)
-    tube(curve, r0, r1, depth, depth === 0 ? 0.55 : 0)
-    if (depth >= 3) blossom(curve, len, r0, r1, depth)
-    if (depth >= 7 || r1 < 0.008) return
+    const r1 = r0 * (depth === 0 ? 0.80 : depth < 4 ? 0.54 : 0.64)
+    tube(curve, r0, r1, depth, depth === 0 ? 0.9 : 0)
+    if (depth >= 2) blossom(curve, len, r0, r1, depth)
+    if (depth >= 7) return
 
-    const kids = depth === 0 ? 4 : depth < 3 ? 3 : r() < 0.35 ? 3 : 2
     const tangent = curve.getTangent(1)
-    if (r1 > 0.012) knuckle(end, r1 * 1.08)
+    const kids = depth === 0 ? 4 : depth < 3 ? 3 : r() < 0.42 ? 3 : 2
+    const spin = r() * 6.28
     for (let c = 0; c < kids; c++) {
       const nd = tangent.clone()
-      const ang = (c / kids) * Math.PI * 2 + r() * 1.2
-      const ax = new THREE.Vector3().crossVectors(nd, up)
-      if (ax.lengthSq() < 1e-4) ax.set(1, 0, 0)
-      ax.normalize().applyAxisAngle(nd, ang)
-      const tilt = depth === 0 ? 0.85 + r() * 0.35 : 0.35 + r() * 0.45
-      nd.applyAxisAngle(ax, tilt)
-      // Limbs reach outward from the crown's middle and droop at the tips.
-      tmp.set(end.x - crown.x, 0, end.z - crown.z)
-      if (tmp.lengthSq() > 1e-4) nd.addScaledVector(tmp.normalize(), depth < 3 ? 0.35 : 0.2)
-      nd.y -= depth >= 4 ? 0.12 * (depth - 3) : 0
-      if (depth < 2) nd.y = Math.max(nd.y, 0.25)
-      nd.z *= 0.7
+      const ang = depth === 0 ? [2.9, 0.15, 1.3, 4.4][c] + r() * 0.4 : (c / kids) * Math.PI * 2 + spin + r() * 0.9
+      if (depth === 0) {
+        // The great limbs: wide to both sides, one toward us, one away.
+        const lift = [0.52, 0.62, 1.05, 0.72][c]
+        nd.set(Math.cos(ang) * Math.cos(lift), Math.sin(lift), Math.sin(ang) * Math.cos(lift) * 0.8)
+      } else {
+        const ax = new THREE.Vector3().crossVectors(nd, up)
+        if (ax.lengthSq() < 1e-4) ax.set(1, 0, 0)
+        ax.normalize().applyAxisAngle(nd, ang)
+        nd.applyAxisAngle(ax, c === 0 ? 0.16 + r() * 0.25 : 0.55 + r() * 0.45)
+        // Limbs reach outward from the crown's middle and droop at the tips.
+        tmp.set(end.x - crown.x, 0, end.z - crown.z)
+        if (tmp.lengthSq() > 1e-4) nd.addScaledVector(tmp.normalize(), depth < 3 ? 0.30 : 0.16)
+        if (depth >= 4) nd.y -= 0.09 * (depth - 3)
+        else nd.y = Math.max(nd.y, 0.10)
+        nd.z *= depth < 3 ? 0.6 : 0.82
+      }
       nd.normalize()
-      const nl = len * (depth === 0 ? 1.25 : 0.76) * (0.8 + 0.35 * r())
-      // The child starts inside the parent at about the parent's radius, so it
-      // grows out of it; a side branch starts a little thinner.
-      const cr = r1 * (c === 0 ? 0.92 : kids === 2 ? 0.82 : 0.72)
-      const start = end.clone().addScaledVector(nd, -r1 * 0.6)
-      branch(start, nd, nl + r1 * 0.6, cr, depth + 1)
+      const nl = len * (depth === 0 ? 1.18 : 0.76) * (c === 0 || depth === 0 ? 1 : 0.86) * (0.82 + 0.34 * r())
+      const cr = r1 * (depth === 0 ? [0.80, 0.86, 0.62, 0.58][c] : c === 0 ? 0.98 : 0.74)
+      // Side limbs leave from a little lower down, still inside the wood.
+      const at = c === 0 && depth > 0 ? 1 : depth === 0 ? 0.90 + 0.03 * c : 1 - 0.10 * c - 0.05 * r()
+      const start = curve.getPoint(at)
+      branch(start, curve.getTangent(at).lerp(nd, depth === 0 ? 0.45 : c === 0 ? 0 : 0.35).normalize(), nd, nl, cr, depth + 1)
     }
   }
 
   // Roots: buttresses that spread from the foot of the trunk into the soil.
-  const nRoots = 6
+  const nRoots = 8
   for (let k = 0; k < nRoots; k++) {
     const a = (k / nRoots) * Math.PI * 2 + r() * 0.5
     const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
-    const p0 = root.clone().add(new THREE.Vector3(0, 0.6, 0)).addScaledVector(dir, 0.12)
-    const p3 = root.clone().addScaledVector(dir, 1.1 + r() * 0.6).add(new THREE.Vector3(0, -0.25, 0))
-    const c1 = p0.clone().addScaledVector(dir, 0.35).add(new THREE.Vector3(0, -0.3, 0))
-    const c2 = p3.clone().addScaledVector(dir, -0.35).add(new THREE.Vector3(0, 0.22, 0))
-    tube(new THREE.CubicBezierCurve3(p0, c1, c2, p3), 0.26, 0.04, 1)
+    const reach = 1.0 + r() * 0.9
+    const p0 = root.clone().add(new THREE.Vector3(0, 0.75, 0)).addScaledVector(dir, 0.10)
+    const p3 = root.clone().addScaledVector(dir, reach).add(new THREE.Vector3((r() - 0.5) * 0.4, -0.02, (r() - 0.5) * 0.4))
+    const c1 = p0.clone().addScaledVector(dir, 0.24).add(new THREE.Vector3(0, -0.45, 0))
+    const c2 = p3.clone().addScaledVector(dir, -0.45).add(new THREE.Vector3(0, 0.26, 0))
+    tube(new THREE.CubicBezierCurve3(p0, c1, c2, p3), 0.25, 0.035, 1)
   }
-  branch(root.clone(), new THREE.Vector3(-0.12, 1, 0.02).normalize(), 2.1, 0.5, 0)
+  const lean = new THREE.Vector3(-0.16, 1, 0.03).normalize()
+  branch(root.clone(), new THREE.Vector3(0.10, 1, 0).normalize(), lean, 2.0, 0.43, 0)
 
   const bark = new THREE.BufferGeometry()
   bark.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  bark.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3))
+  bark.setAttribute("aThick", new THREE.Float32BufferAttribute(thick, 1))
   bark.setIndex(idx)
+  bark.computeVertexNormals()
 
   // Keep an even sample of the flowers, not the first ones grown.
   const all = fl.length / 4
@@ -192,33 +207,39 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number):
   }
   const flowers = new Float32Array(count * 4)
   const facing = new Float32Array(count * 3)
-  const stalk = new Float32Array(count * 3)
   for (let i = 0; i < count; i++) {
     const o = order[i]
     for (let c = 0; c < 4; c++) flowers[i * 4 + c] = fl[o * 4 + c]
-    for (let c = 0; c < 3; c++) {
-      facing[i * 3 + c] = fc[o * 3 + c]
-      stalk[i * 3 + c] = st[o * 3 + c]
-    }
+    for (let c = 0; c < 3; c++) facing[i * 3 + c] = fc[o * 3 + c]
   }
 
-  // How exposed each flower is: the outside of the crown catches the light.
-  let cx = 0, cy = 0, cz = 0
+  // How much light reaches each bunch: the blossom is counted into a coarse
+  // grid, and a walk from the bunch toward the sun, the sky and the open side
+  // adds up what stands in the way. Clumps get lit tops and shaded undersides.
+  const CELL = 0.24
+  const grid = new Map<number, number>()
+  const key = (x: number, y: number, z: number) => Math.floor(x / CELL + 512) + Math.floor(y / CELL + 512) * 1024 + Math.floor(z / CELL + 512) * 1048576
   for (let i = 0; i < count; i++) {
-    cx += flowers[i * 4]
-    cy += flowers[i * 4 + 1]
-    cz += flowers[i * 4 + 2]
+    const k = key(flowers[i * 4], flowers[i * 4 + 1], flowers[i * 4 + 2])
+    grid.set(k, (grid.get(k) ?? 0) + 1)
   }
-  cx /= count
-  cy /= count
-  cz /= count
-  let maxD = 0
-  const dist = new Float32Array(count)
-  for (let i = 0; i < count; i++) {
-    dist[i] = Math.hypot((flowers[i * 4] - cx) * 0.8, (flowers[i * 4 + 1] - cy) * 1.3, (flowers[i * 4 + 2] - cz) * 0.8)
-    maxD = Math.max(maxD, dist[i])
-  }
+  const ways: [THREE.Vector3, number][] = [
+    [sun, 0.5],
+    [new THREE.Vector3(0.1, 1, 0.1).normalize(), 0.3],
+    [new THREE.Vector3(-0.3, -0.1, 1).normalize(), 0.2],
+  ]
   const openness = new Float32Array(count)
-  for (let i = 0; i < count; i++) openness[i] = Math.min(1, Math.pow(dist[i] / maxD, 1.4) * 1.3 + 0.2)
-  return { bark, flowers, facing, stalk, openness, count }
+  for (let i = 0; i < count; i++) {
+    let light = 0
+    for (const [w, share] of ways) {
+      let through = 0
+      for (let s = 1; s <= 9; s++) {
+        const d = s * CELL * 0.9
+        through += grid.get(key(flowers[i * 4] + w.x * d, flowers[i * 4 + 1] + w.y * d, flowers[i * 4 + 2] + w.z * d)) ?? 0
+      }
+      light += share * Math.exp(-through * 0.060)
+    }
+    openness[i] = 0.1 + 0.9 * Math.min(1, light * 1.25)
+  }
+  return { bark, flowers, facing, openness, count }
 }

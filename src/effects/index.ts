@@ -2669,31 +2669,31 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     name: "Whirl",
     published: "2026-12-11",
     category: "Momentum",
-    tagline: "A spiral of glossy spheres on a coral studio sweep: flick it to spin, and the faster it turns the wider it flares.",
+    tagline: "A kinetic sculpture of lacquered spheres on a coral studio sweep: flick it to spin, and the faster it turns the wider it flares.",
     summary:
-      "A spiral column of glossy candy-coloured spheres turning on a coral studio sweep. Flick it sideways to spin it up: it keeps your momentum, flares out like a skirt as it speeds up and slowly winds down.",
+      "Lacquered spheres on steel arms wind up a mast strung with brass beads, in a coral photo studio. The turns open to your hand. Flick it to spin: it keeps your momentum, flares out like a skirt and slowly winds down.",
     explanation: [
       { title: "Momentum", body: "The sculpture has one angular speed. A drag takes hold of it and turns it with the hand; let go and it keeps the speed of the flick, losing it slowly to friction, while a soft motor keeps it turning when nobody is near." },
-      { title: "Flare and lag", body: "The faster it spins the further the spheres swing out, the top ones most, like a dancer's skirt. A sudden change of speed makes the top of the spiral lag and catch up on a spring, and the column leans a little the way it was flicked." },
-      { title: "A studio shot", body: "Each pixel casts one ray and tests every sphere analytically. The nearest is lit by a big soft key, a strip light and the coloured sweep in reflection, darkened where its neighbours crowd it, and the floor takes a soft penumbra shadow from every sphere." },
+      { title: "Flare and lag", body: "The faster it spins the further the spheres swing out, the top ones most, like a dancer's skirt. The turns level with your hand open a little before you even touch them. A sudden change of speed makes the top of the spiral lag and catch up on a spring, and the column leans a little the way it was flicked." },
+      { title: "A studio shot", body: "Each pixel casts one ray and tests every sphere exactly. Lacquer and brass are true mirrors under their colour: a second ray leaves the surface and finds the neighbours, the plinth, the coral sweep and the softboxes standing round the set. The floor and the spheres take a soft shadow from every sphere." },
     ],
     rationale: {
       idea: "A kinetic sculpture in a photo studio that you spin with a flick, and it flares out with the speed you give it.",
-      firstSeconds: "A bright coral studio sweep with a spiral of glossy white, pink, blue and lime spheres turning slowly on the right, casting a soft coiled shadow, and every so often it gives itself a push and fans out.",
+      firstSeconds: "A bright coral studio sweep with a tall spiral of glossy white, pink, blue and lime spheres on steel arms turning slowly on a pale plinth, brass beads up the middle, a soft shadow behind, and every so often it gives itself a push and fans out.",
       interaction: "Momentum and gesture speed: how hard you flick decides how fast it turns and how wide it flares, and the spin carries on after you let go, so the result is in the gesture, not in where the pointer is.",
       headline: "The sculpture stands right of centre on a wide screen and high on a tall one, so the lower left is plain coral sweep.",
       nearest: "Cradle is also glossy balls, but in a dark desk scene you grab one at a time. Mobile turns in moving air. Whirl is a bright studio shot driven by the speed of your flick.",
-      risks: "Too heavy, so spheres are hit analytically, the floor shadow work is skipped away from the sculpture, and there is one ray per pixel. Nausea at speed, so the spin is capped and flare and lean are eased on springs.",
+      risks: "Too heavy, so spheres are hit analytically, the floor shadow work is skipped away from the sculpture, and each pixel casts one ray and one bounce. Nausea at speed, so the spin is capped and flare and lean are eased on springs.",
     },
     technical: {
-      insight: "Thirty-six analytic spheres are cheaper to ray trace than one marched shape, and a soft shadow needs only how close the light ray passes each centre.",
+      insight: "Forty-eight exact spheres are cheaper to ray trace than one marched shape, cheap enough that every one can mirror all the others.",
       pipeline: [
-        "cpu · angular speed with friction, a motor and idle pushes, the hand's flick as spin, flare from speed, top lag and lean on springs from acceleration, and 36 sphere centres on the spiral",
-        "fragment · a seamless coloured sweep, one ray tested against every sphere, soft penumbra shadows and contact occlusion on the floor near the sculpture, and on a sphere wrapped key light, neighbour occlusion, floor bounce and Fresnel studio reflections",
+        "cpu · angular speed with friction, a motor and idle pushes, the hand's flick as spin, flare from speed, top lag and lean on springs from acceleration, and the centres of 32 spheres on the spiral and 16 beads on the mast",
+        "fragment · a seamless coloured sweep, one ray tested against every sphere and the plinth, soft penumbra shadows and occlusion, lacquer with depth under a clear coat, brass, one mirror bounce into the set and its lamps, steel arms laid over by pixel coverage; then an edge filter",
       ],
-      techniques: ["analytic ray tracing", "soft shadows", "ambient occlusion", "Fresnel reflection", "angular momentum"],
+      techniques: ["analytic ray tracing", "soft shadows", "ambient occlusion", "ray traced reflection", "angular momentum"],
       notes:
-        "Spheres sit 0.05 apart in height and 0.42 radians apart round a radius of 0.3, flaring by up to 0.6 at the top at full speed. Spin is capped at 16 radians per second and friction has a three second time constant. The penumbra widens with distance from each sphere.",
+        "Spheres shrink from 0.116 to 0.056 up the mast and sit about 0.6 radians apart, flaring by up to 0.48 at the top at full speed. The arms are thinner than a pixel can trace, so each is measured against the ray and blended by coverage. Spin is capped at 16 radians per second and friction has a three second time constant. The penumbra widens with distance from each sphere.",
       source: "src/effects/whirl",
     },
     accent: "#f0805a",
@@ -2806,7 +2806,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     rationale: {
       idea: "The satisfaction of a domino run, at a scale you never get to build yourself, with a picture hidden in it.",
       firstSeconds: "A huge spiral of ivory dominoes on dark polished concrete with long raking shadows, and the first board already tipping at the centre, so a wave starts running round and colour blooms behind it.",
-      interaction: "Knocking a domino is the most obvious thing in the world to do, and the result is out of all proportion: one tap anywhere starts a wave that runs for half a minute and paints the floor. Dragging stands boards back up so you can set up your own run.",
+      interaction: "Knocking a domino is the most obvious thing in the world to do, and the result is out of all proportion: one tap anywhere starts a wave that runs for half a minute and paints the floor. Boards rock as your hand passes over them, and dragging stands fallen ones back up so you can set up your own run.",
       headline: "The spiral sits right of centre and the camera looks across it, so the lower left is bare concrete in soft focus under the title.",
       nearest: "Quarter Turn has domino-like waves of turning tiles on a flat poster, and Cradle is a ray-traced desk toy. Topple is a three.js chain of 1600 real boards with leaning physics and a picture that only appears as they fall.",
       risks: "Too heavy, so the boards are one instanced rounded box, the physics is one pass of angle limits along the chain, and the scene is drawn at about 2 megapixels. A one-off gimmick, so the run resets itself from the far end and the tap and drag let you start waves anywhere.",
@@ -2816,7 +2816,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       pipeline: [
         "start · a 1600 board Archimedean spiral, each board's back colour from a pinwheel at its position; a studio of softbox cards prefiltered for reflections",
         "cpu · per board: swing under gravity, then from the far end back clamp each angle to where it rests on the next, hand on the swing at a knock; righting under the hand; the idle run and reset",
-        "three.js · one instanced rounded box with clearcoat lacquer and the painted back revealed as it lies down, a concrete floor with trowel roughness, a 2048 shadow map from a low key light, into a half-float MSAA target",
+        "three.js · one instanced rounded box with clearcoat lacquer and the painted back revealed as it lies down, a polished concrete floor with saw cuts that mirrors every board, a 2048 shadow map from a low key light, into a half-float MSAA target",
         "post · depth of field gathered from the depth buffer, a small bloom, ACES tone mapping, sRGB and dither",
       ],
       techniques: ["three.js", "instancing", "constraint physics", "depth of field", "PBR materials", "tone mapping"],
@@ -2842,7 +2842,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     summary:
       "An old cherry tree in full bloom against a pale spring sky, the sun low behind it so the blossom glows. Petals drift off on the breeze. Swipe across the tree to blow a gust and a storm of petals tears loose; tap for a puff.",
     explanation: [
-      { title: "The tree", body: "Grown from one seed: a short trunk splits into wide limbs that divide again and again, reaching out from the crown and drooping at the tips. The trunk flares into roots that run into the ground, every limb grows out of the one before it, and blossom grows the way it does on a real cherry: clusters of flowers on short stalks from spurs along the twigs, about forty thousand of them, the ones deep in the crown in shade." },
+      { title: "The tree", body: "Grown from one seed: a short trunk splits into wide limbs that divide again and again, reaching out from the crown and drooping at the tips. The trunk flares into roots that run into the ground and every limb peels off the one before it. Blossom grows the way it does on a real cherry: in bunches on spurs along the twigs, about thirty thousand bunches of seven flowers. How much light reaches each bunch is counted through the others, so every spray has a sunny top and a shaded underside." },
       { title: "The wind", body: "One bend function moves the bark, the flowers and the point where each petal lets go, so everything hanging on a branch moves with it. Your swipe adds a gust in its direction; petals near your hand tear off and ride in its wake, and the loose ones fall slowly, flutter and tumble on the moving air." },
       { title: "The light", body: "The sun sits low behind the tree. Petals are lit like thin paper: light comes through them, strongest when you look toward the sun, so the crown glows against the sky. Depth of field from the depth buffer softens the hills and the petals that pass close, and everything is tone-mapped once." },
     ],
@@ -2851,15 +2851,15 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       firstSeconds: "A huge crown of pink and white blossom glowing against a pale blue sky with the sun behind it, a dark gnarled trunk, hazy hills and a meadow, and petals already drifting down across the view.",
       interaction: "Everyone has wished they could shake a blossom tree: a swipe is a gust that bends the branches the way you swiped and tears loose a storm of petals that follows your hand, so the scene answers the gesture with something beautiful.",
       headline: "The trunk stands right of centre and the crown fills the top, so the lower left is soft sky over hazy hills and meadow under the title.",
-      nearest: "Meadow lets you run a hand through golden grass in a single shader. Hanami is a three.js tree with real branches, forty thousand flowers on stalks lit from behind, and petals you tear loose with a gust.",
-      risks: "Too heavy, so the flowers are one instanced low-poly mesh, the petals in the air a ring of 2600 instances, there are no shadow maps and the scene is drawn at about 2 megapixels. Too sweet, so the bark is dark and gnarled and the light comes from behind.",
+      nearest: "Meadow lets you run a hand through golden grass in a single shader. Hanami is a three.js tree with real branches, two hundred thousand flowers lit from behind, and petals you tear loose with a gust.",
+      risks: "Too heavy, so the flowers are one instanced low-poly mesh, the petals in the air a ring of 2600 instances, the shadow map is drawn once and the scene is drawn at about 2 megapixels. Too sweet, so the bark is dark and gnarled and the light comes from behind.",
     },
     technical: {
       insight: "If bark, blossom and the petals' starting points share one bend function of position, the whole tree moves as one thing without any skeleton.",
       pipeline: [
-        "start · a recursive cherry grown from a seed: a flared, rooted trunk and tapered Bezier tubes for the bark with knuckles at every fork, blossom spurs with clusters of stalked flowers, one painted 512 px flower texture",
+        "start · a recursive cherry grown from a seed: a flared, rooted trunk and tapered Bezier tubes for the bark that leave along their parent, spurs with bunches of seven flowers, the light through the crown counted in a coarse grid, one painted 512 px flower texture",
         "cpu · breeze plus your gust, petals shed from the swayed flower positions, flight toward the moving air with a slow fall and flutter, the hand's wake, a puff on tap",
-        "three.js · a sky with the low sun, hills and clouds; a meadow with fallen petals in haze; bark and instanced flowers bent by the same function in their vertex shaders; petals lit by light coming through them",
+        "three.js · a sky with the low sun, a snowy range and woods in flower; a meadow of 84000 blades with fallen petals running into the mist; bark and instanced flowers bent by the same function in their vertex shaders; petals lit by light coming through them",
         "post · depth of field gathered from the depth buffer, a small bloom on the sun, ACES tone mapping, sRGB and dither",
       ],
       techniques: ["three.js", "procedural tree", "instancing", "translucency", "depth of field", "tone mapping"],
@@ -2930,7 +2930,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     explanation: [
       { title: "The kite", body: "A swept delta of ripstop nylon in coral, saffron and navy chevrons on carbon spars. It always flies forward; pulling one line more than the other turns it. In the middle of the wind window, low and straight downwind, it is fast and strong; at the edges and overhead it slows to a hover. Let go and it turns up and parks at the top, the way a real one does." },
       { title: "The tails", body: "Three ribbons hang from the trailing edge. Each is a chain of points pulled toward the moving air, so they stream out behind the kite and draw its loops and dives across the sky, twisting and fluttering as they go." },
-      { title: "The beach", body: "An afternoon sun high over the sea, cumulus over the horizon. The sea is shaded per pixel: a long swell and chop that fade out with distance, the sky reflected more at grazing angles, glitter under the sun, teal shallows and lines of surf running up a wet band of sand. Dry sand carries wind ripples and a wrack line; marram grass bends on the dunes and a line of old posts runs out into the water." },
+      { title: "The beach", body: "An afternoon sun high over the sea, cumulus piling up over the horizon. The clouds are marched once into a panorama when the page opens and only looked up after that. The sea is shaded per pixel: a long swell and chop that fade out with distance, the sky reflected more at grazing angles, glitter under the sun, teal shallows and lines of surf running up a wet band of sand. Dry sand carries wind ripples and a wrack line; marram grass bends on the dunes and an old groyne of posts and rails runs out into the water." },
     ],
     rationale: {
       idea: "Standing on a windy beach flying a stunt kite, and actually holding the lines.",
@@ -2943,12 +2943,12 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     technical: {
       insight: "A dual-line kite is just a point on a sphere round your hands with a heading: speed comes from where it is in the wind window, and steering only turns the heading.",
       pipeline: [
-        "start · a sail of ripstop panels painted on a canvas, carbon spars, a rippled beach heightfield, 9000 marram blades in clumps, a groyne, one static shadow map from the sun",
+        "start · a sail of ripstop panels painted on a canvas, carbon spars, a rippled beach heightfield, 7000 marram blades in clumps, a groyne, cumulus ray marched into a panorama, one static shadow map from the sun",
         "cpu · flight in the wind window (speed by window position, gravity on climbs and dives, turning by the line difference, edges and ground avoidance); a figure-of-eight autopilot when idle; verlet ribbon tails dragged into the air; bowed lines",
-        "three.js · a sky with sun and cumulus, an analytic sea with swell, sky reflection, sun glitter and surf, sand with ripples, wet band and wrack line, grass that bends in the wind, a sail that glows with the sun behind it",
+        "three.js · a sky with sun and the cloud panorama, an analytic sea with swell, sky reflection, sun glitter and surf, sand with ripples, wet band and wrack line, grass that bends in the wind, a sail that glows with the sun behind it",
         "post · bloom on the sun and glitter, ACES tone mapping, sRGB and dither",
       ],
-      techniques: ["three.js", "flight model", "verlet ribbons", "procedural sea", "instancing", "tone mapping"],
+      techniques: ["three.js", "flight model", "verlet ribbons", "procedural sea", "baked clouds", "instancing", "tone mapping"],
       notes:
         "The camera picks its own pitch and yaw from the kite, then is pushed just enough to keep the kite inside the middle of the frame, so loops near the edge of the window never leave the picture.",
       source: "src/effects/kite",
@@ -3055,29 +3055,29 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Cloth",
     tagline: "Dip-dyed silks drying in a tall bright hall, glowing where the windows shine through. Take hold of one and pull.",
     summary:
-      "Five long panels of dip-dyed silk hang drying from a rail in a pale hall, the windows glowing through them and a draught keeping them moving. Press on a panel to take hold of the cloth and pull it; let go and it swings back.",
+      "Five long panels of dip-dyed silk hang drying from a rail in an old brick hall, the windows glowing through them and a draught keeping them moving. Press on a panel to take hold of the cloth and pull it; let go and it swings back.",
     explanation: [
       { title: "The cloth", body: "Each panel is a grid of points held together by short links along, across and on the diagonals, with a weak bend so silk folds freely but hardly stretches. The tops are gathered onto six rings, so the cloth falls in folds from them. Air pushes on the cloth through its surface, so it billows and flutters in the draught from the windows rather than simply drifting." },
       { title: "Your hand", body: "Press anywhere on a silk and you take hold of the cloth at that spot. Drag and it follows your hand, pulling the rest of the panel into twists and folds; let go and it drops and swings back under the rail. A quick sweep of the hand without pressing pushes air through the panels." },
-      { title: "The light", body: "The sun stands high behind the silks, beyond tall steel windows. Thin silk lets light through, coloured by its dye, so each panel glows where a window stands behind it and darkens where a pier does. Shafts of dusty sun slant down to bright window patterns on the polished concrete floor." },
+      { title: "The light", body: "The sun stands high behind the silks, beyond tall steel windows. Thin silk lets light through, coloured by its dye, so each panel glows where a window stands behind it and darkens where a pier does. Shafts of dusty sun slant down past the silks to a wet flagstone floor, where the dye colours the light and puddles mirror the windows." },
     ],
     rationale: {
       idea: "Dip-dyed silks drying in a bright hall that you can take hold of and pull.",
       firstSeconds: "Five tall silks in saffron, magenta, teal, indigo and coral sway in a draught in front of tall windows, glowing where the light comes through, with window patterns of sun on the floor.",
       interaction: "You hold real cloth: press on a panel and it comes with your hand, twisting and folding as you pull, and swings back when you let go, which is exactly what anyone wants to do with a curtain of silk.",
-      headline: "The pale concrete floor along the bottom left, under the hems.",
+      headline: "The wet stone floor along the bottom left, under the hems.",
       nearest: "Mobile hangs rigid plates in a gallery and Windwall ripples metal fins; Dye House is soft cloth, simulated, that you grab and pull, lit from behind so its colour glows.",
       risks: "Too heavy, so the cloth is five small grids on the CPU with fixed iterations and long-range tethers instead of more iterations, and the scene draws at about 2 megapixels. Rubbery or plastic cloth, so stretch is stiff and squash soft, the tops are gathered into folds, and the light comes through the dye.",
     },
     technical: {
       insight: "Silk reads as silk from two things: it folds but never stretches, and light comes through it coloured by the dye.",
       pipeline: [
-        "start · a dye atlas painted on a canvas (dip-dye gradients, tide lines, runs, hems), five particle grids gathered onto rings, a hall of steel windows, piers and polished concrete, crossed light ribbons for the sun shafts",
+        "start · five particle grids gathered onto rings, an old hall of flaking limewashed brick with arched steel windows, oak trestles and copper vats",
         "cpu · Verlet steps with gravity and air acting through each point's normal; distance links with stiff stretch and soft squash; long-range tethers to the nearest ring; the grabbed point follows the hand on a plane facing the camera",
-        "three.js · sheen silk with light through the cloth from the sun and from whichever window stands behind each pixel, sun shadows of the cloth and the window bars, dusty shafts",
+        "three.js · the silks as the sun sees them, drawn into a tint map that colours every beam and shadow; silk with wicked dye and slubs, lit through by the sun and by whichever window stands behind each pixel; wet flagstones that mirror the room; dusty shafts walked at a quarter of the size",
         "post · bloom on the windows, ACES tone mapping, vignette, sRGB and dither",
       ],
-      techniques: ["three.js", "cloth simulation", "Verlet", "translucency", "shadow maps", "tone mapping"],
+      techniques: ["three.js", "cloth simulation", "Verlet", "translucency", "tinted shadows", "tone mapping"],
       notes:
         "Long-range tethers keep every point within its rest distance of the nearest ring, which stops the long panels sagging longer under gravity without the cost of many more solver passes.",
       source: "src/effects/dyehouse",
@@ -3145,7 +3145,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     explanation: [
       { title: "The day", body: "The sun follows its real path for 51 degrees north on 21 December: it rises in the south-east, climbs barely fifteen degrees and sets in the south-west after eight hours. The gate on the far side of the ring stands exactly on the line where it sets, so in the last minutes before sunset the sun stands in the gap and a blade of light runs between the stones' shadows across the snow." },
       { title: "Your hand", body: "Drag sideways and you hold time. Dragging right runs the day forward and dragging left runs it back, with a full screen worth about ten hours. The shadows sweep across the snow like the hands of a sundial. Flick and the day coasts on before it settles back to its own pace. Left alone, the day runs by itself and the long night passes quickly under the moon and stars." },
-      { title: "The snow", body: "The snow is lit by the sun, by the blue sky in the shadows and by light thrown back off the snow onto the stones. It carries wind ripples, a line of footprints walking into the ring and single crystals that glint as you move. Dry grass pokes through in clumps, and light flakes drift past." },
+      { title: "The snow", body: "The snow is lit by the sun and by the blue sky in the shadows, and throws light back onto the stones. Wind has cut it into ridges and heaped it against every stone, and a line of footprints walks into the ring. Shadows are sharp at a stone's foot and soften the further they fall, and in the ice mist near sunset the light stands in shafts between the stones." },
     ],
     rationale: {
       idea: "A ring of standing stones on a snowy moor on the shortest day, where you drag the sun along its low winter arc until it sets through the great gate.",
@@ -3153,19 +3153,19 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       interaction: "You hold the day: dragging moves the sun and every shadow sweeps across the snow like a sundial, and the reward is finding the moment the sun sits in the gate and its light runs down the ring toward you.",
       headline: "The snow in the lower left, a calm field of shadow and footprints in front of the ring.",
       nearest: "Daybreak is a dawn valley you steer a balloon over and Raking Light lets the pointer be the sun on a zen garden; Solstice scrubs time itself, on a real sun path, in a winter palette of snow and blue shadow.",
-      risks: "Flat white snow, so it has blue sky shadows, wind ripples, footprints and glints; stones that read as plastic pills, so they are lumpy, tapering, pitted and lichened with snow on their tops; a washed-out milky look, so the sky keeps its blue above a narrow gold band; and cost, so the shadow map is the only moving pass.",
+      risks: "Flat white snow, so it has blue sky shadows, wind-cut ridges, drifts, footprints and glints; stones that read as plastic pills, so they are split along flat planes, weathered and capped with snow; a washed-out milky look, so the sky keeps its blue above a narrow gold band; and cost, so there is one shadow map and the mist is lit at half the size.",
     },
     technical: {
       insight: "The interaction is time, and a low winter sun makes time visible: every minute moves shadows tens of metres across the snow.",
       pipeline: [
-        "start · a moor heightfield on a grid dense near the ring, 22 places of standing, fallen and broken stones shaped on the CPU as weathered superellipsoids, a gate with a lintel on the sunset line, clumped grass and copses on the far hills",
+        "start · a moor heightfield on a grid dense near the ring, a finer patch near the camera, sarsen stones cut on the CPU by splitting planes and then weathered, snow lying on every ledge, a gate with a lintel on the sunset line, bent dry grass and bare winter trees on the far hills",
         "cpu · the solar hour from the drag with momentum, then the sun's elevation and bearing from latitude and declination, its colour through the air it crosses, sky and snow bounce light and an exposure that opens as the light goes",
-        "three.js · one sun shadow map; snow with wind ripples, footprints and mirror-sharp glints in the standard material; stones with grain, lichen and lodged snow; an analytic sky with twilight, moon and stars that also colours the haze on the ground; flakes moved on the GPU",
+        "three.js · one sun shadow map read with a blur that widens with distance from the stone; snow with wind-cut ridges, drifts, footprints and glints; stones with grain, lichen and lodged snow; a sky with cirrus, birds, twilight, moon and stars that also colours the haze; light shafts walked through the ice mist at half size; flakes moved on the GPU",
         "post · bloom on the sun and glints, ACES tone mapping, vignette, sRGB and dither",
       ],
       techniques: ["three.js", "solar position", "shadow maps", "procedural sky", "procedural geometry", "tone mapping"],
       notes:
-        "Glints are single snow crystals: about one cell in a hundred gets a random tilt and near-mirror roughness, so the sun's own specular highlight sparkles in them, shadowed like everything else.",
+        "The shadow edge is as wide as the real sun would make it: the distance from the stone that casts it, found in the shadow map, sets how far the samples spread.",
       source: "src/effects/solstice",
     },
     accent: "#e9a24a",
