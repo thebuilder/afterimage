@@ -94,8 +94,8 @@ function camera(aspect: number, lean: [number, number]): Camera {
   const eye: V3 = [lean[0] * 0.35, 0.42 + lean[1] * 0.15, 3.4]
   // Wide screens hang the piece right of centre, leaving the left wall for the
   // headline; tall ones pull back and keep it under the top.
-  const focal = Math.min(1.62, Math.max(0.8, aspect * 1.45))
-  return { eye, look, focal, shift: [-0.23 * s(1.0, 1.6, aspect), 0.02 * (1 - s(0.8, 1.2, aspect))] }
+  const focal = Math.min(1.62, Math.max(0.68, aspect * 1.45))
+  return { eye, look, focal, shift: [-0.23 * s(1.0, 1.6, aspect) + 0.024 * (1 - s(0.6, 1.0, aspect)), 0.02 * (1 - s(0.8, 1.2, aspect))] }
 }
 
 const norm = (a: V3): V3 => {

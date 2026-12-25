@@ -88,7 +88,7 @@ fn studio(d: vec3f) -> vec3f {
   c += mix(vec3f(6.4, 5.6, 4.6), vec3f(6.4, 7.0, 7.4), smoothstep(0.0, 0.5, el)) * win * bars * pane;
   let strip = smoothstep(1.02, 1.05, a) * smoothstep(1.26, 1.23, a) * smoothstep(-0.55, -0.5, el) * smoothstep(0.80, 0.75, el);
   c += vec3f(3.8, 4.3, 4.8) * strip;
-  c += vec3f(1.3, 1.25, 1.15) * smoothstep(0.80, 0.86, el);
+  c += vec3f(1.3, 1.25, 1.15) * smoothstep(0.50, 0.98, el);
   return c;
 }
 
@@ -162,7 +162,7 @@ fn ground(ro: vec3f, rd: vec3f, bend: vec2f) -> vec3f {
     let e = view.look.x;
     if (length(top.xz) < R) {
       let rr = length(top.xz);
-      let rings = simplex2d(vec2f(rr * 240.0, 1.0));
+      let rings = 0.5 * simplex2d(vec2f(rr * 90.0, 1.0));
       let ang = atan2(top.z, top.x);
       // Turned metal: the lamps smear into a bow tie across it.
       let sweepL = pow(abs(cos(ang + 2.45)), 18.0) + 0.6 * pow(abs(cos(ang - 0.7)), 26.0);
@@ -175,8 +175,8 @@ fn ground(ro: vec3f, rd: vec3f, bend: vec2f) -> vec3f {
     } else if (q.y > -PLATE && q.y < 0.0) {
       let n = vec3f(q.x, 0.0, q.z) / R;
       let groove = smoothstep(0.003, 0.006, abs(q.y + PLATE * 0.45));
-      let knurl = 0.8 + 0.2 * sin((atan2(q.z, q.x) + e) * 150.0) * step(q.y, -PLATE * 0.5);
-      c = brass(n, rd, simplex2d(vec2f(q.y * 700.0, 3.0))) * mix(0.3, 1.0, groove) * knurl;
+      let knurl = 0.8 + 0.2 * sin((atan2(q.z, q.x) + e) * 90.0) * smoothstep(0.1, 0.6, n.z) * step(q.y, -PLATE * 0.5);
+      c = brass(n, rd, 0.4 * simplex2d(vec2f(q.y * 260.0, 3.0))) * mix(0.3, 1.0, groove) * knurl;
       c *= 0.55 + 0.45 * smoothstep(-PLATE, -PLATE * 0.6, q.y);
     }
   }
@@ -231,13 +231,18 @@ fn filmic(x: vec3f) -> vec3f {
         let y = clamp(p.y, 0.0, 1.0);
         let pr = profile(y);
         let rr = max(length(p.xz), 1e-4);
-        var n = normalize(vec3f(p.x / rr, -pr.y, p.z / rr));
-        let outside = dot(n, rd) < 0.0;
+        // Glass flows smooth, so its lights follow the run of the wall, not
+        // every small dent the flame leaves.
+        let run = pr.y * 0.34 + 0.33 * (profile(y - 0.035).y + profile(y + 0.035).y);
+        var n = normalize(vec3f(p.x / rr, -run, p.z / rr));
+        let wall = dot(normalize(vec3f(p.x / rr, -pr.y, p.z / rr)), rd);
+        let outside = wall < 0.0;
         if (!outside) { n = -n; }
-        let facing = max(-dot(n, rd), 0.02);
+        let facing = max(abs(wall), 0.02);
 
         // Seen edge on the wall is thick, so its colour deepens there.
-        let path = min(0.42 / facing, 1.7);
+        // A shoulder seen from above is not an edge, so it stays light.
+        let path = min(0.34 / facing, mix(2.1, 0.9, smoothstep(0.55, 0.9, abs(n.y))));
         let body = pow(dye(y, hue), vec3f(path));
 
         // Reticello: one set of threads leans one way in the outer skin and

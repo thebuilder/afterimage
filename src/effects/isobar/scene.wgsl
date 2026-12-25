@@ -168,8 +168,8 @@ fn deck(p: vec2f, lift: f32) -> vec3f {
     // Air: blue that thickens toward the limb, orange along the evening line.
     let thin = pow(1.0 - face, 3.2);
     let dusk = exp(-pow((mu - 0.03) / 0.11, 2.0));
-    let air = vec3f(0.10, 0.26, 0.62) * day * (0.10 + 1.30 * thin) + vec3f(0.62, 0.20, 0.06) * dusk * (0.03 + 0.35 * thin);
-    col = col * (1.0 - 0.45 * thin) + air;
+    let air = vec3f(0.10, 0.26, 0.62) * day * (0.10 + 1.55 * thin) + vec3f(0.62, 0.20, 0.06) * dusk * (0.03 + 0.35 * thin);
+    col = col * (1.0 - 0.80 * smoothstep(0.0, 0.8, thin)) + air;
 
     // The chart. One pixel in chart units, along the ground.
     let foot = hit.x * 2.0 * LENS * px;

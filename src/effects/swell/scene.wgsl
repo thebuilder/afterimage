@@ -63,6 +63,17 @@ fn folds(p: vec2f) -> f32 {
   return 0.042 * sin(p.x * 3.3 + p.y * 2.1 + t * 0.35 + 1.1 * sin(p.y * 1.7 - t * 0.2)) + 0.020 * sin(p.y * 5.6 - p.x * 2.6 - t * 0.27);
 }
 
+/// Where on the printed board the point p of the screen lies. The print is
+/// carried by the folds: squares widen on the near slopes and narrow on the
+/// far ones.
+fn board(p: vec2f) -> vec2f {
+  let fe = 0.01;
+  let ff = folds(p);
+  var b = p + vec2f(folds(p + vec2f(fe, 0.0)) - ff, folds(p + vec2f(0.0, fe)) - ff) / fe * 0.24;
+  for (var i = 0; i < COUNT; i++) { b = warp(b, view.swell[i]); }
+  return b;
+}
+
 /// Height of the skin at p, in screen heights, with the slack in it.
 fn skin(p: vec2f) -> f32 {
   var h = folds(p);
@@ -88,12 +99,7 @@ fn studio(r: vec3f) -> vec3f {
   let p = vec2f(uv.x * view.aspect, 1.0 - uv.y);
 
   // A slow current runs through the whole board, so it is never quite still.
-  // The print is carried by the folds: squares widen on the near slopes and
-  // narrow on the far ones.
-  let fe = 0.01;
-  let ff = folds(p);
-  var b = p + vec2f(folds(p + vec2f(fe, 0.0)) - ff, folds(p + vec2f(0.0, fe)) - ff) / fe * 0.24;
-  for (var i = 0; i < COUNT; i++) { b = warp(b, view.swell[i]); }
+  let b = board(p);
 
   let N = view.rows;
   let g = b * N;
@@ -103,26 +109,49 @@ fn studio(r: vec3f) -> vec3f {
   let f = fract(g) - 0.5;
   let ground = select(0.0, 1.0, ((i32(cell.x) + i32(cell.y)) & 1) == 1);
 
-  // How much each swelling owns this pixel, and the height there.
-  var w = array<f32, 5>();
-  var z = 0.0;
-  for (var i = 0; i < COUNT; i++) {
-    w[i] = bump(p, view.swell[i]);
-    z += w[i];
+  // Every square is one print of one ink, so its colour is chosen at its own
+  // middle: walk there from this pixel along the slope of the board.
+  let bx = dpdx(b) * view.res.y;
+  let by = dpdy(b) * view.res.y;
+  let det = bx.x * by.y - bx.y * by.x;
+  let mid = (cell + 0.5) / N;
+  var pc = p;
+  if (abs(det) > 1e-4) {
+    var miss = mid - b;
+    for (var i = 0; i < 3; i++) {
+      pc += vec2f(miss.x * by.y - miss.y * by.x, -(bx.x * miss.y - bx.y * miss.x)) / det;
+      miss = mid - board(pc);
+    }
   }
-  let zc = min(z, 1.0);
+  // The swelling that lifts this square most owns it, and the height there.
+  var own = 0;
+  var top = 0.0;
+  var z = 0.0;
+  var zp = 0.0;
+  for (var i = 0; i < COUNT; i++) {
+    let w = bump(pc, view.swell[i]);
+    if (w > top) {
+      top = w;
+      own = i;
+    }
+    z += w;
+    zp += bump(p, view.swell[i]);
+  }
+  let zs = min(z, 1.0);
+  let zc = min(zp, 1.0);
 
   // The square edges, antialiased against the warped grid.
   let edge = min(0.5 - abs(f.x), 0.5 - abs(f.y)) / fw;
   // In every cell a dot of the other colour opens as the paper swells,
   // square at the foot and round at the crown.
-  let size = 0.4 * smoothstep(0.03, 0.55, zc);
-  let e = mix(7.0, 2.0, smoothstep(0.15, 0.85, zc));
+  // It starts big enough to be seen as a square, never as a speck.
+  let size = (0.10 + 0.30 * smoothstep(0.10, 0.55, zs)) * smoothstep(0.10, 0.13, zs);
+  let e = mix(7.0, 2.0, smoothstep(0.15, 0.85, zs));
   let a = pow(abs(f) / max(size, 1e-3), vec2f(e));
   let shapeD = (pow(a.x + a.y, 1.0 / e) - 1.0) * max(size, 1e-3);
   // Screen-printed ink: an edge that wanders by a fraction of a pixel.
   let rough = vnoise(g * 9.0) - 0.5;
-  let spot = smoothstep(fw * 0.7, -fw * 0.7, shapeD + rough * fw * 0.4) * step(0.001, size);
+  let spot = smoothstep(fw * 0.7, -fw * 0.7, shapeD + rough * fw * 0.4) * step(0.02, size);
   // Neighbouring squares meet at an edge: blend across it by a pixel.
   let across = clamp(0.5 + 0.5 * edge, 0.0, 1.0);
   let base = mix(0.5, ground, across);
@@ -131,17 +160,11 @@ fn studio(r: vec3f) -> vec3f {
   // Colour comes in with the swell, each swelling with its own pair of inks.
   var c0 = INK;
   var c1 = PAPER;
-  if (z > 0.001) {
-    var i0 = vec3f(0.0);
-    var i1 = vec3f(0.0);
-    for (var i = 0; i < COUNT; i++) {
-      let pr = inks(i, smoothstep(0.05, 1.0, w[i] / max(view.swell[i].w, 1e-3)));
-      i0 += pr[0] * w[i];
-      i1 += pr[1] * w[i];
-    }
-    let k = smoothstep(0.055, 0.19, zc) * view.colour;
-    c0 = mix(INK, i0 / z, k);
-    c1 = mix(PAPER, i1 / z, k);
+  if (top > 0.001) {
+    let pr = inks(own, smoothstep(0.05, 1.0, top / max(view.swell[own].w, 1e-3)));
+    let k = smoothstep(0.055, 0.075, zs) * view.colour;
+    c0 = mix(INK, pr[0], k);
+    c1 = mix(PAPER, pr[1], k);
   }
   var col = mix(c1, c0, tone);
 

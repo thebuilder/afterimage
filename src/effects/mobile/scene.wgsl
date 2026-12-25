@@ -32,13 +32,13 @@ const THICK = 0.0075;  // the sheet the plates are cut from
 
 // Two spotlights: position, radius of the lamp, aim point, cone (cos inner, cos outer).
 const L1 = vec3f(-1.7, 2.7, 2.3);
-const L1R = 0.018;
+const L1R = 0.045;
 const L1AIM = vec3f(0.2, 0.25, -1.15);
 const L1COL = vec3f(1.0, 0.86, 0.68) * 1.05;
 const L2 = vec3f(1.6, 2.4, 3.0);
-const L2R = 0.1;
+const L2R = 0.07;
 const L2AIM = vec3f(0.35, 0.15, -1.15);
-const L2COL = vec3f(0.7, 0.8, 1.0) * 0.28;
+const L2COL = vec3f(0.62, 0.78, 1.0) * 0.33;
 
 fn sq(x: f32) -> f32 { return x * x; }
 
@@ -111,7 +111,8 @@ fn visible(p: vec3f, lp: vec3f, lr: f32) -> f32 {
     let h = plateHit(p, l, i);
     if (h.x <= 0.0 || h.x >= dl) { continue; }
     // The lamp's disc, seen from p through the plate's plane.
-    let w = lr * h.x / (dl - h.x) + 0.0015;
+    // A plate nearly edge on to the light squeezes the disc across it.
+    let w = (lr * h.x / (dl - h.x) + 0.0015) / max(abs(dot(l, plateN(i))), 0.08);
     let d = plateSd(i, h.yz);
     v *= smoothstep(-w, w, d);
   }
@@ -271,12 +272,13 @@ fn aces(x: vec3f) -> vec3f {
     let turn = view.shape[i].w + 0.5;
     let bq = vec2f(cos(turn) * fa.x + sin(turn) * fa.y, -sin(turn) * fa.x + cos(turn) * fa.y);
     let brush = vnoise(vec2f(bq.x * 7.0, bq.y * 95.0) + f32(i) * 7.0) * 0.6 + vnoise(vec2f(bq.x * 16.0, bq.y * 260.0) + f32(i) * 3.0) * 0.4;
-    let rim = smoothstep(-0.012, -0.001, da);
+    let rim = smoothstep(-0.007, -0.0005, da);
     var alb = pa.rgb * (0.86 + 0.24 * brush) * (1.0 - 0.18 * rim);
-    let chip = smoothstep(0.90, 0.95, vnoise(fa * 55.0 + f32(i) * 11.0) + 0.10 * rim);
+    let chip = smoothstep(0.90, 0.95, vnoise(fa * 130.0 + f32(i) * 11.0) + 0.05 * rim);
     alb = mix(alb, vec3f(0.30, 0.28, 0.26), chip * rim);
-    let tilt = normalize(n + vec3f(0.0, 1.0, 0.0) * (brush - 0.5) * 0.11 + u0 * (vnoise(fa * 9.0) - 0.5) * 0.10);
-    let lit = lightAt(p + n * 0.002, n);
+    let tilt = normalize(n + vec3f(0.0, 1.0, 0.0) * (brush - 0.5) * 0.11 + u0 * (vnoise(fa * 9.0) - 0.5) * 0.10 - u0 * fa.x * 1.5 - vec3f(0.0, 1.0, 0.0) * fa.y * 1.1);
+    // The sheet is dished a little by the hammer, so the light rolls off across it.
+    let lit = lightAt(p + n * 0.002, tilt);
     var c = alb * (vec3f(0.11, 0.105, 0.1) + lit);
     let edgeN = normalize(u0 * sign(dot(u0, -rd)) + vec3f(0.0, 0.35, 0.0));
     var cut = vec3f(0.34, 0.33, 0.32) * (vec3f(0.20) + (L1COL * spot(p, edgeN, L1, L1AIM, 0.94, 0.78) * 1.6 + L2COL * spot(p, edgeN, L2, L2AIM, 0.9, 0.76)) * view.shift.z) + pa.rgb * 0.05;

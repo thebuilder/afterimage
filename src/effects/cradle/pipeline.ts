@@ -61,7 +61,7 @@ function camera(aspect: number, yaw: number, pitch: number): Camera {
   }
   // Wide screens put the cradle right of centre and leave the left for the
   // headline; tall ones pull back and set it low, under the headline.
-  const focal = Math.min(2.0, Math.max(0.82, aspect * 1.6))
+  const focal = Math.min(2.0, Math.max(0.98, aspect * 1.6))
   return { eye, look, focal, shift: [-0.2 * s(1.0, 1.6, aspect) + 0.006 * (1 - s(0.6, 1.0, aspect)), -0.05 * (1 - s(0.8, 1.2, aspect))] }
 }
 
@@ -187,8 +187,12 @@ export function createCradle(setup: EffectSetup, src: CradleSources): EffectInst
     // The pointer leans the camera a little round the cradle, so the
     // reflections slide over the balls; it holds still while a ball is held.
     if (grab < 0) {
-      const wy = live ? 0.44 + (inputs.mouse[0] - 0.5) * 0.5 : 0.44 + Math.sin(t * 0.11) * 0.05
-      const wp = live ? 0.2 + (inputs.mouse[1] - 0.5) * 0.18 : 0.2
+      // A tall screen looks along the row, so the cradle stands larger in it.
+      const tall = Math.min(1, Math.max(0, (1 - aspect) / 0.4))
+      const y0 = 0.44 + tall * 0.42
+      const p0 = 0.25 + tall * 0.06
+      const wy = live ? y0 + (inputs.mouse[0] - 0.5) * 0.5 : y0 + Math.sin(t * 0.11) * 0.05
+      const wp = live ? p0 + (inputs.mouse[1] - 0.5) * 0.18 : p0
       const k = 1 - Math.exp(-dt * (live ? 3 : 0.8))
       yaw += (wy - yaw) * k
       pitch += (wp - pitch) * k

@@ -20,9 +20,10 @@ const PC: V2 = [0.02, 0.11]
 /** Where the movement sits on screen, and how large. */
 export function layout(aspect: number): { view: V2; scale: number } {
   if (aspect >= 1.2) return { view: [0.13 * aspect, -0.13], scale: Math.min(1, aspect / 1.7) }
-  // A tall screen closes in on the escapement and the whole balance, which
-  // is where everything moves.
-  return { view: [-0.27 * Math.min(1, (1.2 - aspect) / 0.74), (0.13 * (1.2 - aspect)) / 0.74], scale: Math.min(1, Math.max(0.62, aspect * 1.4)) }
+  // A tall screen steps back until the barrel, the train and the balance all
+  // stand in it, under the title.
+  const tall = Math.min(1, (1.2 - aspect) / 0.74)
+  return { view: [-0.018 * tall, 0.05 * tall], scale: Math.min(0.7, Math.max(0.41, aspect * 0.9)) }
 }
 
 /** Beats per second are twice this. */

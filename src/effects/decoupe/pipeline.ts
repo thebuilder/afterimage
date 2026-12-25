@@ -93,6 +93,14 @@ function limb(x: number, y: number, ax: number, ay: number, bx: number, by: numb
   return Math.hypot(px - dx * h, py - dy * h) - (r0 + (r1 - r0) * h)
 }
 
+/** The same drawn-out finger as the shader's: full past its middle, a point at its tip. */
+function finger(x: number, y: number, ax: number, ay: number, bx: number, by: number, w: number): number {
+  const dx = bx - ax
+  const dy = by - ay
+  const h = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+  return Math.hypot(x - ax - dx * h, y - ay - dy * h) - w * (0.62 + 1.05 * h - 1.42 * h * h * h)
+}
+
 export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
   const edges = smoothEdges(setup)
@@ -195,18 +203,18 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
     if (p.kind === 1) {
       const th = Math.atan2(qy, qx)
       const wob = Math.sin(th * 2 + p.seed * 31) * 0.5 + Math.sin(th * 3 - p.seed * 17) * 0.35
-      const r = p.body + p.reach * Math.pow(Math.abs(Math.cos(p.lobes * th * 0.5)), 0.75) * (1 + 0.22 * wob)
+      const r = p.body + p.reach * Math.pow(Math.sqrt(Math.cos(p.lobes * th * 0.5) ** 2 + 0.012), 0.75) * (1 + 0.22 * wob)
       return (Math.hypot(qx, qy) - r) * s * 0.62
     }
     const px = qx - 0.1 * Math.sin(qy * 2.2 + p.seed * 20)
-    let d = limb(px, qy, 0, -0.95, 0, 0.72, p.body * 0.55, p.body)
+    let d = Math.min(limb(px, qy, 0, -0.95, 0, 0.62, p.body * 0.5, p.body * 0.9), finger(px, qy, 0, 0.4, 0, 1.02, Math.max(p.body, p.reach)))
     const sg = px > 0 ? 1 : -1
     const gap = 1.45 / p.lobes
     for (let i = 0; i < p.lobes; i++) {
       const y0 = -0.72 + (i + 0.5 + 0.18 * sg) * gap
       const wave = 0.5 + 0.5 * Math.sin(i * 2.4 + sg * 1.7 + p.seed * 37)
       const long = (0.3 + 0.42 * Math.sin(Math.PI * Math.min(1, Math.max(0, (y0 + 0.95) / 1.75)))) * (0.72 + 0.4 * wave)
-      d = Math.min(d, limb(px, qy, 0, y0, sg * long, y0 + long * (0.5 + 0.25 * wave), p.reach * 0.6, p.reach * (0.8 + 0.22 * wave)))
+      d = Math.min(d, finger(px, qy, 0, y0, sg * long, y0 + long * (0.5 + 0.25 * wave), p.reach * (0.95 + 0.25 * wave)))
     }
     return d * s
   }
@@ -237,10 +245,14 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
     // The top piece under the pointer.
     let over: Piece | null = null
     if (live) {
+      const reach = pressed ? 0.05 : 0.008
+      let near = 9
       for (let i = pieces.length - 1; i >= 0; i--) {
-        if (dist(pieces[i], mx, my) < 0.008) {
+        const d = dist(pieces[i], mx, my)
+        if (d < Math.min(reach, near)) {
           over = pieces[i]
-          break
+          near = d
+          if (d < 0.008) break
         }
       }
     }
@@ -314,8 +326,10 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
     const h = dt / STEPS
     for (const p of pieces) {
       const handLift = hand && hand.p === p ? Math.sin(Math.PI * Math.min(1, (t - hand.t0) / 2.2)) * 0.8 : 0
-      const want = p === held ? 1 : p === over && !pressed ? 0.42 : handLift
-      const swing = p === held ? Math.max(-0.35, Math.min(0.35, -vx * 0.25)) : 0
+      // A hand passing close stirs the air: loose paper near it lifts and turns.
+      const air = live && p !== held ? 1 - smooth(0.12, 0.42, Math.hypot(p.x - mx, p.y - my)) : 0
+      const want = p === held ? 1 : p === over && !pressed ? 0.6 : Math.max(handLift, air * 0.26)
+      const swing = p === held ? Math.max(-0.35, Math.min(0.35, -vx * 0.25)) : air * Math.max(-0.16, Math.min(0.16, -vx * 0.2))
       for (let s = 0; s < STEPS; s++) {
         ;[p.lift, p.liftV] = spring(p.lift, p.liftV, want, p === held ? 120 : 70, p === held ? 16 : 9, h)
         ;[p.scale, p.scaleV] = spring(p.scale, p.scaleV, 1, 90, 11, h)

@@ -92,7 +92,9 @@ fn filmic(x: vec3f) -> vec3f {
   let dirn = sd / max(sl, 1e-5);
   let ray = 0.5 + 0.5 * simplex2d(dirn * 2.2 + vec2f(t * 0.03, 0.0)) * 0.7 + 0.3 * simplex2d(dirn * 6.5 - vec2f(0.0, t * 0.05));
   let fall = max(sl - sr * 0.92, 0.0) / sr;
-  col += vec3f(1.0, 0.50, 0.20) * (1.5 * exp(-fall * 2.6) * (0.45 + ray) + 0.30 * exp(-fall * 0.62) * (0.35 + 0.9 * ray) + 0.035 * exp(-fall * 0.14));
+  // The gas behind sinks back a little, so the sun and the comets carry the light.
+  col *= 0.62;
+  col += vec3f(1.0, 0.50, 0.20) * (2.3 * exp(-fall * 2.6) * (0.45 + ray) + 0.30 * exp(-fall * 0.62) * (0.35 + 0.9 * ray) + 0.035 * exp(-fall * 0.14));
 
   // The exposure.
   let L = textureSampleLevel(plate, samp, uv, 0.0).rgb * view.aimOn.y;
@@ -114,14 +116,14 @@ fn filmic(x: vec3f) -> vec3f {
     // Granules, fine and small, that melt into one glow where the ball turns
     // away or the screen is too coarse for them.
     let fine = 1.0 - smoothstep(0.10, 0.40, px / sr * 15.0 / z);
-    let cell = 1.0 - abs(simplex2d(sp * 8.0 + g * 1.4 + vec2f(-t * 0.06, t * 0.09)));
+    let cell = simplex2d(sp * 13.0 + g * 1.4 + vec2f(-t * 0.06, t * 0.09)) * 0.6 + 0.4 * simplex2d(sp * 29.0 - g * 2.0) * fine;
     let grit = simplex2d(sp * 19.0 + g * 2.0 - vec2f(t * 0.12, t * 0.05)) * fine;
     let spot = smoothstep(0.30, 0.55, simplex2d(sp * 2.3 + vec2f(t * 0.02, 4.0)));
     // White hot straight on, orange where we look along the surface.
-    var f = mix(vec3f(1.7, 0.36, 0.035), vec3f(2.7, 1.02, 0.17), smoothstep(0.05, 0.60, z));
-    f = mix(f, vec3f(3.9, 2.35, 0.85), smoothstep(0.45, 1.0, z) * 0.85);
-    f *= 0.80 + 0.22 * cell * cell + 0.10 * g + 0.34 * grit;
-    f = mix(f, f * vec3f(0.62, 0.42, 0.28), spot * spot * 0.7 * smoothstep(0.15, 0.5, z));
+    var f = mix(vec3f(2.4, 1.05, 0.30), vec3f(3.6, 1.9, 0.62), smoothstep(0.02, 0.35, z));
+    f = mix(f, vec3f(9.0, 6.6, 3.7), smoothstep(0.30, 0.92, z));
+    f *= 0.92 + 0.10 * cell + 0.12 * g + 0.16 * grit;
+    f = mix(f, f * vec3f(0.55, 0.36, 0.20), spot * spot * 0.45 * smoothstep(0.15, 0.5, z));
     col = mix(col, f, sEdge);
   }
 
@@ -138,11 +140,11 @@ fn filmic(x: vec3f) -> vec3f {
     // Rings: many fine grooves and one dark gap; the ball's shade crosses them.
     let rw = px / m.w * 2.0;
     var ring = smoothstep(1.32 - rw, 1.32 + rw, rr) * smoothstep(2.22 + rw, 2.22 - rw, rr);
-    ring *= 0.50 + 0.32 * simplex2d(vec2f(rr * 9.0, 2.0)) + 0.18 * simplex2d(vec2f(rr * 26.0, 5.0));
+    ring *= 0.55 + 0.30 * simplex2d(vec2f(rr * 5.0, 2.0)) + 0.18 * simplex2d(vec2f(rr * 14.0, 5.0)) * (1.0 - smoothstep(0.02, 0.06, rw));
     ring *= 1.0 - 0.9 * exp(-pow((rr - 1.86) / 0.045, 2.0));
     let anti = -normalize(sun - m.xy);
     let lane = abs(d.x * anti.y - d.y * anti.x);
-    let shade = 1.0 - 0.92 * smoothstep(m.w * 1.02, m.w * 0.86, lane) * step(0.0, dot(d, anti));
+    let shade = 1.0 - 0.92 * smoothstep(m.w * 1.02, m.w * 0.86, lane) * smoothstep(-0.3, 0.7, dot(d, anti) / m.w);
     let front = step(q.y, 0.0);
     let ringC = vec3f(0.92, 0.74, 0.52) * 0.85 * shade;
     col = mix(col, ringC, clamp(ring, 0.0, 1.0) * 0.86 * (1.0 - front));
@@ -181,11 +183,11 @@ fn filmic(x: vec3f) -> vec3f {
       let n = ball(d, m.w * 1.002);
       let nz = max(n.z, 0.02);
       let s = n.xy / (0.45 + 0.55 * nz) + vec2f(t * 0.03, 0.0);
-      let land = cloud(s * 1.15 + 2.0, 3);
-      let wx = cloud(s * vec2f(1.3, 2.0) + vec2f(t * 0.012, 9.0) + land * 0.35, 3);
+      let land = cloud(s * 1.05 + 2.0, 2);
+      let wx = cloud(s * vec2f(1.3, 2.0) + vec2f(t * 0.012, 9.0) + land * 0.35, 2);
       var c = mix(vec3f(0.010, 0.060, 0.170), vec3f(0.030, 0.19, 0.27), smoothstep(-0.25, 0.05, land));
-      c = mix(c, mix(vec3f(0.10, 0.17, 0.055), vec3f(0.40, 0.27, 0.13), smoothstep(0.08, 0.4, land)), smoothstep(0.0, 0.14, land));
-      c = mix(c, vec3f(0.80, 0.86, 0.90), smoothstep(0.0, 0.42, wx) * 0.92);
+      c = mix(c, mix(vec3f(0.10, 0.17, 0.055), vec3f(0.40, 0.27, 0.13), smoothstep(0.08, 0.4, land)), smoothstep(-0.05, 0.22, land));
+      c = mix(c, vec3f(0.80, 0.86, 0.90), smoothstep(-0.1, 0.7, wx) * 0.8);
       let nn = vec3f(n.xy, nz);
       let nd = dot(nn, toSun);
       c *= smoothstep(-0.06, 0.85, nd) * 2.0 + 0.008;
@@ -202,7 +204,7 @@ fn filmic(x: vec3f) -> vec3f {
     if (h.z <= 0.0) { continue; }
     let d = x - h.xy;
     let l = length(d);
-    if (l > 0.32) { continue; }
+    if (l > 0.55) { continue; }
     let off = h.xy - sun;
     let far = length(off);
     let a = off / max(far, 1e-4);
@@ -210,17 +212,19 @@ fn filmic(x: vec3f) -> vec3f {
     let v = d.x * a.y - d.y * a.x;
     let pc = palette(h.w);
     let heat = clamp(0.24 / (far + 0.06), 0.35, 1.8);
-    let len = 0.085 * heat + 0.02;
+    // Both tails are gone well before the edge of the patch they are drawn in.
+    let len = 0.135 * heat + 0.04;
+    let gone = 1.0 - smoothstep(0.30, 0.54, l);
     if (u > -0.004) {
       let k = max(u, 0.0) / len;
       let wd = 0.0026 + 0.020 * k * heat;
       let fil = 0.72 + 0.28 * simplex2d(vec2f(v / wd * 1.6, k * 1.4 - t * 0.9 + f32(i)));
-      col += pc * exp(-k * 1.9) * exp(-v * v / (wd * wd)) * 0.75 * heat * h.z * fil;
+      col += pc * exp(-k * 1.9) * exp(-v * v / (wd * wd)) * 1.05 * heat * h.z * fil * gone;
       let bow = v - 0.42 * k * k * len * 0.35;
       let wd2 = 0.0016 + 0.0045 * k;
-      col += mix(pc, vec3f(0.8, 0.95, 1.0), 0.6) * exp(-k * 1.2) * exp(-bow * bow / (wd2 * wd2)) * 0.55 * heat * h.z;
+      col += mix(pc, vec3f(0.8, 0.95, 1.0), 0.6) * exp(-k * 1.2) * exp(-bow * bow / (wd2 * wd2)) * 0.95 * heat * h.z * gone;
     }
-    col += (vec3f(4.0) * exp(-d.x * d.x / (px * px * 6.0) - d.y * d.y / (px * px * 6.0)) + mix(pc, vec3f(1.0), 0.45) * (0.95 * exp(-l * l / 0.000030) + 0.24 * exp(-l / 0.010))) * h.z * (0.6 + 0.4 * heat);
+    col += (vec3f(4.0) * exp(-d.x * d.x / (px * px * 6.0) - d.y * d.y / (px * px * 6.0)) + mix(pc, vec3f(1.0), 0.45) * (1.6 * exp(-l * l / 0.000050) + 0.34 * exp(-l / 0.013))) * h.z * (0.6 + 0.4 * heat);
   }
 
   // Aiming: the band from where you pressed to the pointer, and the
@@ -232,10 +236,11 @@ fn filmic(x: vec3f) -> vec3f {
     let along = clamp(dot(x - view.aim.xy, ab) / (al * al), 0.0, 1.0);
     let band = segD(x, view.aim.xy, view.aim.zw);
     // It thins as it stretches.
-    let bw = mix(0.0024, 0.0010, clamp(al / 0.35, 0.0, 1.0)) * mix(0.45, 1.0, along);
-    col = mix(col, mix(vec3f(1.5, 1.35, 1.1), vec3f(1.9, 0.62, 0.22), along), smoothstep(bw + px, bw - px * 0.3, band) * aimK);
+    let bw = mix(0.0024, 0.0012, clamp(al / 0.35, 0.0, 1.0));
+    let beam = mix(vec3f(1.0, 1.1, 1.3), vec3f(1.5, 0.50, 0.16), along) * mix(1.0, 0.35, along);
+    col += beam * (exp(-band * band / (bw * bw)) * 1.3 + exp(-band / 0.007) * 0.35) * aimK;
     let gl = length(x - view.aim.zw);
-    col += vec3f(1.6, 0.6, 0.25) * exp(-pow((gl - 0.011) / 0.0010, 2.0)) * aimK;
+    col += vec3f(1.5, 0.55, 0.20) * (exp(-gl * gl / 0.000030) + 0.4 * exp(-gl / 0.012)) * aimK;
     let ad = length(x - view.aim.xy);
     col += vec3f(3.0) * exp(-ad * ad / 0.000022) * aimK + vec3f(0.5, 0.6, 0.7) * exp(-ad / 0.012) * aimK;
     for (var i = 0; i < 20; i++) {
@@ -243,9 +248,9 @@ fn filmic(x: vec3f) -> vec3f {
       let k = f32(i) / 20.0;
       let d0 = length(x - e.xy);
       let d1 = length(x - e.zw);
-      let r = max(mix(0.0023, 0.0010, k), px * 0.8);
-      let dots = smoothstep(r + px * 0.7, r - px * 0.7, d0) + smoothstep(r + px * 0.7, r - px * 0.7, d1);
-      col += vec3f(1.3, 1.25, 1.1) * dots * (1.0 - k * 0.85) * aimK;
+      let r = max(mix(0.0030, 0.0014, k), px);
+      let dots = exp(-d0 * d0 / (r * r)) + exp(-d1 * d1 / (r * r)) + 0.16 * (exp(-d0 / (r * 2.5)) + exp(-d1 / (r * 2.5)));
+      col += vec3f(1.2, 1.3, 1.5) * dots * (1.0 - k * 0.85) * aimK;
     }
   }
 

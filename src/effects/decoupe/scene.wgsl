@@ -58,12 +58,29 @@ fn limb(p: vec2f, a: vec2f, b: vec2f, r0: f32, r1: f32) -> f32 {
   return length(pa - ba * h) - mix(r0, r1, h);
 }
 
+/// One finger of a leaf: narrow where it leaves the stem, fullest past the
+/// middle and drawn to a point the way scissors leave it.
+fn finger(p: vec2f, a: vec2f, b: vec2f, w: f32) -> f32 {
+  let pa = p - a;
+  let ba = b - a;
+  let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h) - w * (0.62 + 1.05 * h - 1.42 * h * h * h);
+}
+
+/// Paper cut with real scissors runs in short straight snips, so this noise is
+/// left with its corners in.
+fn snip(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  return mix(mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), f.x), mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), f.x), f.y) - 0.5;
+}
+
 /// A weed or an oak leaf: a stem with fingers off both sides, longest in the
-/// middle, each a little fatter at its tip. Kept in step with the hit test.
+/// middle, each drawn to a point. Kept in step with the hit test.
 fn weed(q: vec2f, n: f32, body: f32, fat: f32, seed: f32) -> f32 {
   let bend = 0.10 * sin(q.y * 2.2 + seed * 20.0);
   let p = vec2f(q.x - bend, q.y);
-  var d = limb(p, vec2f(0.0, -0.95), vec2f(0.0, 0.72), body * 0.55, body);
+  var d = min(limb(p, vec2f(0.0, -0.95), vec2f(0.0, 0.62), body * 0.5, body * 0.9), finger(p, vec2f(0.0, 0.40), vec2f(0.0, 1.02), max(body, fat)));
   let sg = select(-1.0, 1.0, p.x > 0.0);
   let gap = 1.45 / n;
   // Fingers rise as they leave the stem, so look lower down for their roots.
@@ -75,7 +92,7 @@ fn weed(q: vec2f, n: f32, body: f32, fat: f32, seed: f32) -> f32 {
     let wave = 0.5 + 0.5 * sin(i * 2.4 + sg * 1.7 + seed * 37.0);
     let long = (0.30 + 0.42 * sin(3.14159 * clamp((y + 0.95) / 1.75, 0.0, 1.0))) * (0.72 + 0.4 * wave);
     let tip = vec2f(sg * long, y + long * (0.50 + 0.25 * wave));
-    d = round2(d, limb(p, vec2f(0.0, y), tip, fat * 0.60, fat * (0.80 + 0.22 * wave)), 0.05);
+    d = round2(d, finger(p, vec2f(0.0, y), tip, fat * (0.95 + 0.25 * wave)), 0.018);
   }
   return d;
 }
@@ -83,7 +100,7 @@ fn weed(q: vec2f, n: f32, body: f32, fat: f32, seed: f32) -> f32 {
 /// A flower or a sun: r(angle) with lobes of uneven length.
 fn bloom(q: vec2f, n: f32, body: f32, deep: f32, seed: f32) -> f32 {
   let th = atan2(q.y, q.x);
-  let lobe = pow(abs(cos(n * th * 0.5)), 0.75);
+  let lobe = pow(sqrt(pow(cos(n * th * 0.5), 2.0) + 0.012), 0.75);
   let wob = sin(th * 2.0 + seed * 31.0) * 0.5 + sin(th * 3.0 - seed * 17.0) * 0.35;
   let r = body + deep * lobe * (1.0 + 0.22 * wob);
   return (length(q) - r) * 0.62;
@@ -100,7 +117,7 @@ fn piece(x: vec2f, i: i32) -> f32 {
   let cs = cos(A.w);
   let sn = sin(A.w);
   let q = vec2f(cs * d.x + sn * d.y, -sn * d.x + cs * d.y) / size;
-  let rag = (vnoise(q * 5.0 + C.y * 50.0) - 0.5) * 0.034 + (vnoise(q * 15.0 + C.y * 90.0) - 0.5) * 0.007;
+  let rag = (vnoise(q * 5.0 + C.y * 50.0) - 0.5) * 0.026 + snip(q * 8.0 + C.y * 90.0) * 0.030;
   if (B.x < 0.5) { return (weed(q, B.y, B.z, C.w, C.y) - rag) * size; }
   return (bloom(q, B.y, B.z, C.w, C.y) - rag) * size;
 }
@@ -212,13 +229,13 @@ fn thrown(sd: f32, blur: f32) -> f32 {
       let own = vec2f(cs * away.x + sn * away.y, -sn * away.x + cs * away.y);
       var p = painted(own, i32(view.b[i].w), C.y, grain);
       let buckle = vnoise(own * 6.0 + C.y * 21.0) - vnoise((own + vec2f(cs * toSun.x + sn * toSun.y, -sn * toSun.x + cs * toSun.y) * 0.03) * 6.0 + C.y * 21.0);
-      p *= 1.0 + 0.30 * buckle;
-      if (d > -0.0075) {
+      p *= 1.0 + 0.18 * buckle;
+      if (d > -0.004) {
         let e = 0.0025;
         let g = normalize(vec2f(piece(x + vec2f(e, 0.0), i) - d, piece(x + vec2f(0.0, e), i) - d) + vec2f(1e-6, 0.0));
         let face = dot(g, toSun);
-        p *= 1.0 - (0.20 + 0.15 * lift) * face * smoothstep(-0.0075, 0.0, d);
-        let core = smoothstep(-max(1.6 * px, 0.0016), -0.2 * px, d);
+        p *= 1.0 - (0.20 + 0.15 * lift) * face * smoothstep(-0.004, 0.0, d);
+        let core = smoothstep(-max(1.3 * px, 0.0011), -0.2 * px, d);
         p = mix(p, vec3f(0.88, 0.85, 0.79) * (0.60 + 0.45 * face), core * (0.35 + 0.45 * max(face, 0.0)));
       }
       p *= 1.0 + 0.10 * lift;

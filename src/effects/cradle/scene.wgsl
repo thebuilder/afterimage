@@ -137,8 +137,7 @@ fn eyelet(i: i32) -> vec3f {
   return b.xyz + up * (RB + RE * 0.35);
 }
 
-/// `rod` is the radius the frame is given: a reflected ray sees it a little
-/// stouter, so a rod far off in a ball stays a line instead of a row of dots.
+/// With `rod` at 0 the frame is left out; see `rods`.
 fn trace(ro: vec3f, rd: vec3f, tmax: f32, rod: f32) -> Hit {
   var h = Hit(tmax, vec3f(0.0), MISS);
   for (var i = 0; i < 5; i++) {
@@ -149,7 +148,7 @@ fn trace(ro: vec3f, rd: vec3f, tmax: f32, rod: f32) -> Hit {
     let te = iSphere(ro, rd, e, RE);
     if (te > 0.0 && te < h.t) { h = Hit(te, normalize(ro + rd * te - e), M_BALL); }
   }
-  for (var i = 0; i < 6; i++) {
+  for (var i = 0; i < select(6, 0, rod <= 0.0); i++) {
     let s = framePart(i);
     let t = iCapsule(ro, rd, s[0], s[1], rod);
     if (t > 1e-3 && t < h.t) { h = Hit(t, capNormal(ro + rd * t, s[0], s[1]), M_FRAME); }
@@ -276,7 +275,7 @@ fn backdrop(ro: vec3f, rd: vec3f) -> vec3f {
   return mix(vec3f(0.045, 0.075, 0.066), vec3f(0.34, 0.34, 0.31), smoothstep(0.15, 0.75, rd.y));
 }
 
-fn env(ro: vec3f, rd: vec3f) -> vec3f {
+fn env(ro: vec3f, rd: vec3f, soft: f32) -> vec3f {
   var c = backdrop(ro, rd);
   // A soft sky light overhead, brighter at its middle.
   if (rd.y > 0.0) {
@@ -289,7 +288,7 @@ fn env(ro: vec3f, rd: vec3f) -> vec3f {
   let w = dot(rd, SUN);
   if (w > 0.2) {
     let q = vec2f(dot(rd, SUN_R), dot(rd, SUN_U)) / w;
-    let k = panes(q / vec2f(0.46, 0.50) * vec2f(1.02, 0.86), 0.012);
+    let k = panes(q / vec2f(0.46, 0.50) * vec2f(1.02, 0.86), max(0.012, soft));
     let garden = mix(vec3f(1.1, 1.0, 0.42), vec3f(4.6, 4.5, 4.2), smoothstep(-0.32, -0.02, q.y + 0.1 * vnoise(q * 9.0)));
     c = mix(c, garden, k);
     c += vec3f(16.0, 12.0, 7.5) * exp(-dot(q, q) * 300.0) * k;
@@ -414,16 +413,47 @@ fn chrome(p: vec3f, r: vec3f, n: vec3f, c: f32) -> vec3f {
   return e * foot * (0.72 + 0.28 * pow(1.0 - c, 3.0)) * view.shift.z;
 }
 
+/// The frame as a ball mirrors it: thinner than a pixel, so no ray can be sure
+/// of meeting it. Each rod is laid over what the ray found by how much of the
+/// pixel it covers, `spread` being how fast the pixel widens off the ball.
+fn rods(ro: vec3f, rd: vec3f, tmax: f32, col: vec3f, spread: f32) -> vec3f {
+  var c = col;
+  for (var i = 0; i < 6; i++) {
+    let s = framePart(i);
+    let ba = s[1] - s[0];
+    let oa = ro - s[0];
+    let rb = dot(rd, ba);
+    let k = clamp((dot(oa, ba) - rb * dot(rd, oa)) / max(dot(ba, ba) - rb * rb, 1e-6), 0.0, 1.0);
+    let q = s[0] + ba * k;
+    let t = dot(q - ro, rd);
+    if (t <= 0.02 || t > tmax) { continue; }
+    let w = max(t * spread, 1e-4);
+    let d = length(ro + rd * t - q);
+    let part = clamp(2.0 * RF / w, 0.0, 1.0) * smoothstep(RF + w, max(RF - w, 0.0), d);
+    let up = clamp((ro + rd * t - q).y / RF, -1.0, 1.0);
+    c = mix(c, vec3f(0.30, 0.32, 0.30) + KEY_COL * 0.7 * smoothstep(0.0, 0.8, up) * view.shift.z, part * 0.85);
+  }
+  return c;
+}
+
 fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
   var ro = ro0;
   var rd = rd0;
   var thr = vec3f(1.0);
   var col = vec3f(0.0);
+  var spread = 0.0;       // how fast the pixel widens, once a ball has bent it
   for (var b = 0; b < 5; b++) {
-    let h = trace(ro, rd, 40.0, select(RF, RF * 1.45, b > 0));
+    let h = trace(ro, rd, 40.0, select(RF, 0.0, spread > 0.0));
+    if (spread > 0.0) {
+      // Work out how much the rods hide, and what they show instead.
+      let over = rods(ro, rd, h.t, vec3f(0.0), spread);
+      let kept = rods(ro, rd, h.t, vec3f(1.0), spread) - over;
+      col += thr * over;
+      thr *= kept;
+    }
     if (h.m == MISS || (h.m == M_DESK && ro.z + rd.z * h.t < WALL)) {
       // The lights only show in the steel, never straight on.
-      col += thr * select(backdrop(ro, rd), env(ro, rd), b > 0);
+      col += thr * select(backdrop(ro, rd), env(ro, rd, spread * 1.4), b > 0);
       break;
     }
     let p = ro + rd * h.t;
@@ -441,6 +471,7 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
       thr *= f;
       ro = p + n * 3e-3;
       rd = reflect(rd, n);
+      spread = (spread + 2.0 * pxa * h.t / (RB * max(c, 0.15))) * (1.0 + 2.0 * h.t * select(0.0, 1.0, b > 0));
       continue;
     }
     if (h.m == M_WOOD) {
@@ -448,7 +479,7 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
       let alb = walnut(p, h.n);
       let ao = ambientOcclusion(p, n);
       // The bevel may lean away from the eye; it must not turn into a mirror.
-      let c = max(max(-dot(rd, n), -dot(rd, h.n)), 0.10);
+      let c = max(max(-dot(rd, n), -dot(rd, h.n)), select(0.16, 0.42, abs(h.n.x) > 0.5));
       let f = fresnel(vec3f(0.04), c);
       let lit = keyLight(p, n) + sunLight(p, n) + vec3f(0.17, 0.18, 0.165) * (0.4 + 0.6 * max(n.y, 0.0)) * ao;
       col += thr * alb * lit * (1.0 - f);

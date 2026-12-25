@@ -245,11 +245,13 @@ fn face(t: Tile, ab: vec2f, p: vec2f, h: f32, px: f32) -> Face {
 
 /// The room over the floor: a tall window of eight panes, a lamp-lit wall
 /// across from it, and a ceiling that is never quite dark.
-fn room(r: vec3f) -> vec3f {
+/// `soft` blurs its edges, for a curve too tight to carry them.
+fn room(r: vec3f, soft: f32) -> vec3f {
   let q = r.xy / max(r.z, 0.15);
   let w = (rot2(0.35) * (q - vec2f(-0.34, 0.42))) / vec2f(0.30, 0.46);
-  let inside = smoothstep(1.0, 0.93, abs(w.x)) * smoothstep(1.0, 0.95, abs(w.y));
-  let bars = smoothstep(0.03, 0.07, abs(w.x)) * smoothstep(0.03, 0.06, abs(abs(w.y) - 0.5)) * smoothstep(0.03, 0.06, abs(w.y));
+  let inside = smoothstep(1.0 + soft, 0.93 - soft * 0.8, abs(w.x)) * smoothstep(1.0 + soft, 0.95 - soft * 0.8, abs(w.y));
+  let panes = smoothstep(0.03, 0.07, abs(w.x)) * smoothstep(0.03, 0.06, abs(abs(w.y) - 0.5)) * smoothstep(0.03, 0.06, abs(w.y));
+  let bars = mix(panes, 0.85, min(soft * 2.0, 1.0));
   var c = vec3f(0.17, 0.17, 0.18) + vec3f(0.10, 0.08, 0.05) * q.x;
   c += vec3f(4.2, 4.5, 4.9) * inside * bars * (0.65 + 0.35 * w.y);
   c += vec3f(1.6, 1.0, 0.5) * smoothstep(0.55, 0.0, length((q - vec2f(0.75, -0.35)) * vec2f(1.0, 1.6)));
@@ -313,9 +315,14 @@ fn shade(t: Tile, p: vec2f, view_: vec2f, px: f32, hand: f32, turn: f32, gilt: f
   let V = normalize(vec3f(-view_, 1.7));
   let dif = max(dot(n, L), 0.0);
   let fres = 0.045 + 0.955 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-  let mirror = room(reflect(-V, n));
+  let mirror = room(reflect(-V, n), 0.9 * exp(-max(f.edge - JOINT, 0.0) / 0.030));
   var lit = col * (dif * vec3f(1.42, 1.33, 1.18) + vec3f(0.30, 0.33, 0.38)) + mirror * fres;
-  let leaf = gold * (mirror * 0.8 + dif * 0.55 + 0.10) * (0.92 + 0.10 * mottle);
+  // The gilded underside is beaten sheet: bowed along its length, so the
+  // window slides over it from bright to nearly black, with a lit raw edge.
+  let bow = normalize(vec3f(n.xy + axis * dot(d, axis) * 1.5 + across * dot(d, across) / ct * 1.1 + 0.025 * vec2f(mottle, -mottle), n.z));
+  let shine = room(reflect(-V, bow), 0.45);
+  let rimLit = smoothstep(JOINT + 0.055, JOINT + 0.012, f.edge) * (0.35 + 0.9 * max(dot(f.out, L.xy), 0.0));
+  let leaf = gold * (shine * 0.95 + pow(max(dot(bow, normalize(L + V)), 0.0), 40.0) * 2.2 + max(dot(bow, L), 0.0) * 0.18 + rimLit) + vec3f(0.02, 0.008, 0.0);
   lit = mix(lit, leaf, gilt);
   return vec4f(lit, cover);
 }
@@ -360,6 +367,11 @@ fn bed(t: Tile, p: vec2f, px: f32, open: f32) -> vec3f {
     }
   }
   let top = shade(now, p, eye, px, hand, turn, gilt);
+  // A tile in the air throws its shade on what it is coming down over.
+  if (turn > 0.01) {
+    let cast_ = shade(now, p + vec2f(-0.62, 0.70) * 0.16 * turn, eye, px * 6.0, hand, turn, 0.0).w;
+    ground *= 1.0 - 0.62 * cast_;
+  }
   var col = mix(ground, top.rgb, top.w);
 
   // A faint warm sheen rides each ring front, so a wave reads even where

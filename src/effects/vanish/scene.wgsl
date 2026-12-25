@@ -49,6 +49,13 @@ fn door(p: vec2f, n: f32) -> f32 {
 
 /// 24 walls of each shape, the last 8 easing into the next one's.
 fn opening(p: vec2f, i: f32) -> f32 {
+  // A narrow slot below every door carries the pool through, so no sill ever
+  // stands out of the water.
+  let slot = max(abs(p.x) - 0.30, p.y + 0.46);
+  return min(shape(p, i), slot);
+}
+
+fn shape(p: vec2f, i: f32) -> f32 {
   let room = floor(i / 24.0);
   let f = smoothstep(15.0, 24.0, i - room * 24.0);
   let seq = array<f32, 4>(12.0, 6.0, 4.0, 3.0);
@@ -140,7 +147,7 @@ fn filmic(x: vec3f) -> vec3f {
       let g = vec2f(hit.x + view.pool.z, zWater + view.cam.z);
       let calm = 1.0 / (1.0 + 0.5 * zWater);
       let e = 0.02 + 0.01 * zWater;
-      let amp = (0.0060 + 0.0100 * speed) * calm;
+      let amp = (0.0042 + 0.0100 * speed) * calm;
       let r0 = simplex2d(g * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d(g * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
       let rx = simplex2d((g + vec2f(e, 0.0)) * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(e, 0.0)) * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
       let rz = simplex2d((g + vec2f(0.0, e)) * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(0.0, e)) * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
@@ -161,7 +168,7 @@ fn filmic(x: vec3f) -> vec3f {
       let clear = exp(-zWater * 0.55);
       let tone = (0.86 + 0.28 * hash21(slab + 3.0)) * (1.0 + 0.12 * simplex2d(floor_ * 9.0));
       let stone = mix(1.0, tone * mix(1.0, 0.66, smoothstep(0.44, 0.49, joint)), clear);
-      deep = mix(vec3f(0.012, 0.085, 0.100), vec3f(0.05, 0.27, 0.27), exp(-zWater * 0.5)) * (0.42 + 1.05 * bed) * stone;
+      deep = mix(vec3f(0.006, 0.075, 0.105), vec3f(0.03, 0.30, 0.33), exp(-zWater * 0.5)) * (0.42 + 1.05 * bed) * stone;
       at = hit;
       from_ = zWater;
       dir = vec2f(dir.x + slope.x * 1.4, -dir.y + slope.y * 1.4);
@@ -184,17 +191,18 @@ fn filmic(x: vec3f) -> vec3f {
     // The painted face: a soft fall of skylight, the wall behind it bouncing
     // its own colour back, and the crescent of sun.
     let fine = 1.0 / (1.0 + 0.35 * z * z);
-    let trowel = simplex2d(p0 * vec2f(5.0, 9.0) + w.w * 3.7) * 0.55 + simplex2d(p0 * 23.0 + w.w * 1.9) * 0.25 * fine + simplex2d(p0 * 160.0) * 0.20 * fine;
+    let trowel = simplex2d(p0 * vec2f(5.0, 9.0) + w.w * 3.7) * 0.55 + simplex2d(p0 * 23.0 + w.w * 1.9) * 0.25 * fine + simplex2d(p0 * 160.0) * 0.34 * fine + simplex2d(p0 * 61.0 + 7.0) * 0.22 * fine;
     // Limewash: broad clouds of thicker and thinner coats, brushed grain on top.
     let wash_ = simplex2d(p0 * 1.1 + w.w * 5.3) * 0.6 + simplex2d(p0 * 2.7 - w.w * 2.1) * 0.4;
     let plaster = (1.0 + 0.13 * trowel) * (1.0 + 0.15 * wash_);
-    let sky = mix(0.16, 0.50, smoothstep(-0.1, 1.5, up)) * mix(0.55, 1.0, smoothstep(0.0, 0.30, d0));
+    let sky = mix(0.16, 0.50, smoothstep(-0.1, 1.5, up)) * mix(0.55, 1.0, smoothstep(0.0, 0.30, d0))
+      * mix(1.35, 0.42, smoothstep(0.0, 1.9, length(p0 - vec2f(0.5, 0.1)) - 0.4));
     var lit = 0.0;
     if (face > 0.0) { lit = sunAt(p0, i, 0.0); }
-    let wave = net(vec2f(p0.x + w.x + view.pool.z, up * 1.5 + w.w) * 1.6, t) * exp(-max(up, 0.0) * 5.0);
+    let wave = net(vec2f(p0.x + w.x + view.pool.z, up * 1.5 + w.w) * 1.6, t) * exp(-max(up, 0.0) * 2.4);
     let sunc = vec3f(1.0, 0.86, 0.66) * 2.0 * view.look.w;
     var fc = base * plaster * (vec3f(0.62, 0.78, 1.0) * sky + next * 0.16 + sunc * lit * (0.90 + 0.10 * trowel));
-    fc += base * vec3f(0.95, 1.0, 0.85) * wave * (0.22 + 0.45 * lit);
+    fc += base * vec3f(0.95, 1.0, 0.85) * wave * (0.50 + 0.45 * lit);
     // The tide line: wet plaster, darker and ragged at its top, and a dark
     // hairline where the water stands against it.
     let tide = 0.050 + 0.016 * simplex2d(vec2f((p0.x + w.x) * 7.0, w.w));
@@ -221,7 +229,7 @@ fn filmic(x: vec3f) -> vec3f {
     var c = mix(sc, fc, face / max(cover, 1e-3));
     // The arris catches a thread of light.
     let edge = exp(-pow(d0 / (0.004 + 0.8 * px * z), 2.0));
-    c += base * edge * (0.16 + 0.7 * lit);
+    c += base * edge * (0.16 + 0.7 * lit) * (1.0 - 0.9 * wet);
 
     // Warm air between here and there.
     let far = z + 0.0;
@@ -242,7 +250,7 @@ fn filmic(x: vec3f) -> vec3f {
   let dv = x - view.cam.xy;
   let end = dv - rot2(roll) * (view.walls[24].xy / view.walls[24].z) / k;
   let glow = dot(end, end);
-  col += HAZE * (0.07 + 0.08 * speed) * exp(-glow / 0.045) + vec3f(1.5, 1.15, 0.80) * exp(-glow / 0.0030) * 0.9;
+  col += HAZE * (0.07 + 0.08 * speed) * exp(-glow / 0.045) + vec3f(1.5, 1.15, 0.80) * (exp(-glow / 0.0036) * 1.5 + exp(-glow / 0.014) * 0.25);
 
   // Droplets thrown up as you speed along the water.
   if (speed > 0.02) {
