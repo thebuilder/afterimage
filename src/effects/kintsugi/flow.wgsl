@@ -3,7 +3,7 @@
 // where gold has just arrived and still molten. Each step gold moves one
 // texel along the fracture, losing a little, so a pour runs a fair way and
 // then stops; set gold slowly sinks back over half a minute.
-import { fracture } from "./cracks.wgsl";
+import { fracture, bowl } from "./cracks.wgsl";
 
 struct Flow {
   pour: vec4f,     // pointer: x, y, radius, strength
@@ -31,8 +31,11 @@ fn rnd(p: vec2f) -> f32 {
   var c = textureLoad(state, ip, 0);
   var mask = c.g;
   if (flow.init > 0.5) {
-    mask = select(0.0, 1.0, fracture(p) < flow.texel * 1.25);
-    c = vec4f(0.0);
+    let b = bowl(flow.aspect);
+    mask = select(0.0, 1.0, fracture(p).d < flow.texel * 1.25 && length(p - b.xy) < b.z * 0.985);
+    // Half the mends are old ones, already set.
+    let old = sin(p.x * 5.1 + 1.0) * sin(p.y * 6.3 + 0.4) + 0.6 * sin(p.x * 9.0 - p.y * 7.0);
+    c = vec4f(smoothstep(-0.15, 0.25, old), 0.0, 0.0, 0.0);
   }
   if (mask < 0.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
 
@@ -66,6 +69,6 @@ fn rnd(p: vec2f) -> f32 {
     heat = max(heat, flow.drip.w);
   }
   // Set gold slowly sinks back, so the bowl never fills for good.
-  gold = max(gold - flow.dt / 45.0 * smoothstep(0.3, 0.0, heat), 0.0);
+  gold = max(gold - flow.dt / 60.0 * smoothstep(0.3, 0.0, heat), 0.0);
   return vec4f(gold, 1.0, heat, 1.0);
 }

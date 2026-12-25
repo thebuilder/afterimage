@@ -56,9 +56,9 @@ fn water(p: vec2f, t: f32) -> f32 {
   for (var i = 0; i < 4; i++) {
     let k = t * (0.55 - 0.09 * f32(i));
     q += vec2f(cos(k - q.x * 1.1) + sin(k * 0.8 + q.y), sin(k - q.y * 1.1) + cos(k * 0.9 + q.x)) * 0.55;
-    c += 1.0 / (0.04 + abs(sin(q.x + k) * cos(q.y * 0.9 - k)) * 5.0 + 0.5 * abs(sin(q.x * 0.5 - q.y * 0.5)));
+    c += 1.0 / (0.13 + abs(sin(q.x + k) * cos(q.y * 0.9 - k)) * 5.0 + 0.5 * abs(sin(q.x * 0.5 - q.y * 0.5)));
   }
-  return clamp(c * 0.115, 0.0, 3.0);
+  return clamp(c * 0.150, 0.0, 2.2);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -67,7 +67,8 @@ fn water(p: vec2f, t: f32) -> f32 {
   let from1 = (uv - present.hand) * asp * 2.0;
   let near = exp(-dot(from1, from1) * 9.0) * present.shy;
 
-  let t = present.texel;
+  // Lengths below are in units of a ridge's own scale, not of the grid.
+  let t = present.texel * 1.42;
   let e = 0.75;
   let hc = ridge(chem(uv));
   let hx = ridge(chem(uv + vec2f(t.x * e, 0.0))) - ridge(chem(uv - vec2f(t.x * e, 0.0)));
@@ -84,11 +85,11 @@ fn water(p: vec2f, t: f32) -> f32 {
   let steep = clamp(length(g) * 1.6, 0.0, 1.0);
   // Open floor: where no ridge stands anywhere near.
   var around = 0.0;
-  for (var i = 0; i < 6; i++) {
-    let a = f32(i) * 1.0471976 + 0.2;
-    around = max(around, quick(uv + vec2f(cos(a), sin(a)) * t * 5.0));
+  for (var i = 0; i < 14; i++) {
+    let a = f32(i) * 2.399963 + 0.2;
+    around += quick(uv + vec2f(cos(a), sin(a)) * t * (3.0 + 6.5 * sqrt((f32(i) + 0.5) / 14.0)));
   }
-  let bare = (1.0 - smoothstep(0.10, 0.75, around)) * (1.0 - smoothstep(0.10, 0.45, hc));
+  let bare = (1.0 - smoothstep(0.24, 0.54, around / 14.0)) * (1.0 - smoothstep(0.05, 0.40, hc));
   let px = uv / t;
   let grain = vec2f(simplex2d(px * 0.62), simplex2d(px * 0.62 + 31.0));
 
@@ -131,8 +132,10 @@ fn water(p: vec2f, t: f32) -> f32 {
   skin *= 0.86 + 0.22 * grain.x * steep + 0.14 * simplex2d(px * 0.09);
   // The floor is pale sand over old skeleton: grains, pores and a few shells.
   let grit = simplex2d(px * 1.35) * 0.5 + simplex2d(px * 0.42 + 7.0) * 0.5;
-  let pore = smoothstep(0.50, 0.78, simplex2d(px * 0.30 + 60.0)) * 0.55;
-  let sand = vec3f(0.34, 0.46, 0.42) * (0.86 + 0.26 * grit) * (1.0 - pore) + vec3f(0.30, 0.22, 0.14) * smoothstep(0.62, 0.80, simplex2d(px * 0.55 + 90.0)) * 0.6;
+  let pore = smoothstep(0.62, 0.86, simplex2d(px * 0.40 + 60.0)) * 0.30;
+  // Swell has combed it into small ripples.
+  let comb = sin((p.x * 0.55 + p.y) * 46.0 + simplex2d(p * 2.6) * 2.6 + simplex2d(p * 7.0) * 0.6);
+  let sand = vec3f(0.50, 0.50, 0.40) * (0.92 + 0.16 * grit + 0.17 * comb) * (1.0 - pore) + vec3f(0.30, 0.22, 0.14) * smoothstep(0.62, 0.80, simplex2d(px * 0.55 + 90.0)) * 0.6;
   skin = mix(skin, sand, bare);
   // Touched flesh blanches as it draws in.
   skin = mix(skin, vec3f(0.80, 0.62, 0.50), near * 0.45 * crest);
@@ -144,7 +147,7 @@ fn water(p: vec2f, t: f32) -> f32 {
   // Grooves fluoresce: they give light back that never fell on them as green.
   col += cup * (1.0 - crest) * (1.0 - bare) * (0.34 + 0.30 * caust) * (0.15 + 0.85 * open);
   // Pools hold clear water, blue-green with depth.
-  col = mix(col, col * vec3f(0.42, 0.98, 1.02) + vec3f(0.0, 0.030, 0.036), bare * 0.75);
+  col = mix(col, col * vec3f(0.50, 0.98, 0.98) + vec3f(0.0, 0.020, 0.026), bare * 0.70);
 
   // Wet skin: one tight highlight, broken up by the pebbling.
   let hv = normalize(key + view);
@@ -154,7 +157,7 @@ fn water(p: vec2f, t: f32) -> f32 {
   col += vec3f(0.16, 0.42, 0.52) * fres * 0.35 * open;
 
   // The head falls away into blue water at the hollows and the frame's edge.
-  let depth = smoothstep(0.05, -0.70, sw) * 0.42 + smoothstep(0.75, 1.75, length(p * vec2f(1.0 / max(present.aspect, 0.8), 0.85))) * 0.45;
+  let depth = smoothstep(0.05, -0.70, sw) * 0.26 + smoothstep(0.75, 1.75, length(p * vec2f(1.0 / max(present.aspect, 0.8), 0.85))) * 0.45;
   col = mix(col, vec3f(0.006, 0.045, 0.070), clamp(depth, 0.0, 0.88));
   // Calmer and deeper toward the lower left, where the name sits.
   col *= 1.0 - 0.45 * smoothstep(0.95, 0.20, length((uv - vec2f(0.0, 1.0)) / vec2f(0.62, 0.62)));

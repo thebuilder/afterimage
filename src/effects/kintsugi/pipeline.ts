@@ -58,7 +58,7 @@ export function createKintsugi(setup: EffectSetup, src: KintsugiSources): Effect
     if (t >= nextDrip) {
       drips++
       // Away from the lower left, where the title sits.
-      dripAt = [(0.3 + 0.65 * hash(drips * 3.1)) * aspect, 0.25 + 0.65 * hash(drips * 7.7)]
+      dripAt = [(0.35 + 0.55 * hash(drips * 3.1)) * aspect, 0.22 + 0.62 * hash(drips * 7.7)]
       dripUntil = t + 0.35
       nextDrip = t + (drips < 3 ? 0.8 : live ? 9 : 4.5)
     }

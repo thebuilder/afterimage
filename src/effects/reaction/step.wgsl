@@ -36,14 +36,16 @@ fn laplacian(uv: vec2f) -> vec2f {
 }
 
 /// Standing pools, at fixed places right of the middle. Shared with present.wgsl
-/// by value: the same three circles, bent out of round.
+/// by value: the same few circles, bent out of round.
 fn hollow(g: vec2f) -> f32 {
   let w = g + 0.018 * vec2f(sin(g.y * 31.0), sin(g.x * 27.0 + 1.0));
   let narrow = select(0.0, 1.0, sim.aspect < 0.8);
   let a = length((w - mix(vec2f(0.34, -0.13), vec2f(0.07, -0.20), narrow)) * vec2f(0.82, 1.15)) - 0.088;
   let b = length((w - mix(vec2f(0.52, 0.22), vec2f(-0.13, 0.12), narrow)) * vec2f(1.2, 0.9)) - 0.050;
   let c = length(w - mix(vec2f(0.04, 0.33), vec2f(0.15, 0.36), narrow)) - 0.036;
-  return smoothstep(0.010, -0.010, min(a, min(b, c)));
+  // The widest lies lower left, under the name.
+  let e = length((w - mix(vec2f(-0.56, 0.33), vec2f(-0.06, 0.44), narrow)) * mix(vec2f(0.72, 1.35), vec2f(0.95, 1.5), narrow)) - mix(0.205, 0.150, narrow);
+  return smoothstep(0.010, -0.010, min(min(a, e), min(b, c)));
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -74,8 +76,8 @@ fn hollow(g: vec2f) -> f32 {
   let b = s.g;
   let reaction = a * b * b;
 
-  let na = a + (0.21 * lap.r - reaction + feed * (1.0 - a));
-  let nb = b + (0.105 * lap.g + reaction - (feed + kill) * b) - (bite * 0.045 + well * 0.05) * b;
+  let na = a + (0.42 * lap.r - reaction + feed * (1.0 - a));
+  let nb = b + (0.21 * lap.g + reaction - (feed + kill) * b) - (bite * 0.045 + well * 0.05) * b;
 
   return vec4f(clamp(na, 0.0, 1.0), clamp(nb, 0.0, 1.0), 0.0, 1.0);
 }

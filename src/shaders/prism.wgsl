@@ -334,7 +334,7 @@ fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
     var path = 0.0;
     var turns = 0.0;
     for (var i = 0; i < 6; i++) {
-      let k = (f32(i) + 0.5 + (grainAt - 0.5) * 0.9) / 6.0;
+      let k = (f32(i) + 0.5 + (grainAt - 0.5) * 0.22) / 6.0;
       let ior = 1.0 + params.refraction * 1.35 * (1.0 + (k - 0.5) * 0.36 * params.chroma);
       let hit = follow(start, refract(view, n, 1.0 / ior), ior, q - s.arm - drift, scale, t);
       seen += hit.col * slice(k);

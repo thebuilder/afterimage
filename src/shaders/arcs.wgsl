@@ -70,6 +70,9 @@ fn lightning(p: vec2f, t: f32, soft: f32, last: i32) -> vec3f {
     let k = bolts[i];
     if (k.power < 0.004) { continue; }
     var l = channel(p, k.a, k.b, k.seed, t, 0.7 + max(k.power - 1.0, 0.0) * 0.9, soft);
+    // A strike that reaches nothing thins out and dies in the air.
+    let full = k.b - k.a;
+    if (k.b.y > 0.05 && k.power < 1.05 * params.energy) { l *= mix(0.04, 1.0, smoothstep(1.04, 0.62, dot(p - k.a, full) / max(dot(full, full), 1e-3))); }
     // Two forks leave the main channel and die in the air.
     let dir = k.b - k.a;
     let nrm = vec2f(-dir.y, dir.x) / max(length(dir), 1e-3);
@@ -157,7 +160,8 @@ fn wash(pos: vec3f, n: vec3f) -> f32 {
 
 /// One bay of brick wall: `u` runs along it, `v` up. A tall arched window with
 /// iron bars sits between two piers.
-fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, px: f32) -> vec3f {
+/// `slope` is how far the view slides along and up for each step into the wall.
+fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, slope: vec2f, px: f32) -> vec3f {
   let bay = 2.7;
   let x = (fract(u / bay + 0.5) - 0.5) * bay;
   let ax = abs(x);
@@ -183,7 +187,16 @@ fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, px: f32) -> vec3f {
   skin *= mix(0.55, 1.0, smoothstep(0.0, 1.0, v + 0.5 * fbm(vec2f(u * 0.9, 3.0)))) * (1.0 - 0.35 * smoothstep(3.2, 4.8, v));
   skin *= 1.0 + 0.25 * onPier;
 
-  let light = wash(pos, n);
+  // Every brick has worn, rounded edges and a face of its own that is not
+  // quite flat, so a strike rakes across the wall and picks them out.
+  let c0 = fract(b) - 0.5;
+  let lip = vec2f(sign(c0.x) * smoothstep(0.34, 0.47, f.x), sign(c0.y) * smoothstep(0.26, 0.46, f.y)) * 0.75;
+  let sit = vec2f(hash21(cell + 3.7), hash21(cell + 8.1)) - 0.5;
+  let pit = vec2f(vnoise(vec2f(u, v) * 42.0) - vnoise(vec2f(u + 0.012, v) * 42.0), vnoise(vec2f(u, v) * 42.0) - vnoise(vec2f(u, v + 0.012) * 42.0));
+  let relief = (lip + sit * 0.34 + pit * 0.9) * keep;
+  let nb = normalize(n + along * relief.x + vec3f(0.0, relief.y, 0.0));
+  skin *= 0.80 + 0.40 * mix(0.5, vnoise(vec2f(u, v) * 30.0), keep);
+  let light = wash(pos, nb) * 1.9;
   let rake = wash(pos, normalize(n * 0.4 + along * select(-1.0, 1.0, x > 0.0) * -1.0));
   var col = skin * (LAMP * light + vec3f(0.034, 0.042, 0.066));
   col += skin * LAMP * pier * rake * 0.12;
@@ -195,14 +208,31 @@ fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, px: f32) -> vec3f {
     let stone = smoothstep(0.16, 0.16 - px - 0.004, win);
     col = mix(col, vec3f(0.42, 0.40, 0.40) * (0.75 + 0.4 * fbm(vec2f(u, v) * 5.0)) * (LAMP * light + vec3f(0.022, 0.028, 0.048)), stone);
     let deep = smoothstep(px + 0.004, 0.0, win);
-    let bars = min(abs(fract(x / 0.31) - 0.5) * 0.31, abs(fract(v / 0.42) - 0.5) * 0.42);
+    // The panes sit a brick and a half back, so the reveal shows on one side.
+    let gx = x + slope.x * 0.26;
+    let gv = v + slope.y * 0.26;
+    let gax = abs(gx);
+    let glass = select(max(gax - half + 0.03, 1.05 - gv), length(vec2f(gax, gv - head)) - half + 0.03, gv > head);
+    let inward = normalize(vec3f(0.0, 0.25, 0.0) - along * sign(gx) * step(1.05, gv) + vec3f(0.0, 1.0, 0.0) * step(gv, 1.05));
+    let reveal = skin * 0.4 + vec3f(0.20, 0.19, 0.19);
+    col = mix(col, reveal * (LAMP * wash(pos, inward) * 1.6 + vec3f(0.050, 0.070, 0.110) * max(dot(inward, vec3f(0.6, 0.5, 0.0)), 0.2)) * (0.7 + 0.5 * fbm(vec2f(u, v) * 7.0)), deep);
+    let open = smoothstep(px + 0.004, -px, glass) * deep;
+    let bars = min(abs(fract(gx / 0.31) - 0.5) * 0.31, abs(fract(gv / 0.42) - 0.5) * 0.42);
     let iron = smoothstep(0.013 + px, 0.013 - px * 0.5, bars);
-    let pane = floor(vec2f(x / 0.31 + 0.5, v / 0.42 + 0.5));
-    let sky = mix(vec3f(0.030, 0.085, 0.110), vec3f(0.010, 0.030, 0.055), smoothstep(1.0, 3.4, v)) * (0.55 + 0.9 * hash21(pane + floor(u / bay) * 7.0)) * (0.6 + 0.8 * fbm(vec2f(u, v) * 1.6 + 9.0));
+    let pane = floor(vec2f(gx / 0.31 + 0.5, gv / 0.42 + 0.5));
+    // Old rolled glass, no two panes alike and grimy at the edges, with a moon
+    // somewhere behind the mist outside.
+    let old = hash21(pane + floor(u / bay) * 7.0);
+    let bow = vnoise(vec2f(gx, gv) * vec2f(5.0, 3.0) + old * 9.0);
+    let moonAt = length(vec2f(u + slope.x * 6.0 + 2.2, (v + slope.y * 6.0 - 3.3) * 1.1));
+    let mist = fbm(vec2f(u + slope.x * 3.0, v + slope.y * 3.0) * 0.9 + 9.0 + bow * 0.35);
+    let grime = smoothstep(0.0, 0.07, bars) * (0.65 + 0.35 * fbm(vec2f(gx, gv) * 9.0 + old * 5.0));
+    let sky = (mix(vec3f(0.040, 0.090, 0.125), vec3f(0.012, 0.030, 0.062), smoothstep(1.0, 3.4, v)) * (0.5 + 0.9 * mist) + vec3f(0.20, 0.27, 0.36) * exp(-moonAt * 1.1) * (0.5 + mist)) * (0.72 + 0.42 * old) * (0.80 + 0.4 * bow) * grime;
     let flash = vec3f(0.45, 0.45, 1.0) * total * 0.022 * (0.5 + hash21(pane + 3.0));
-    col = mix(col, mix(sky + flash, vec3f(0.004), iron), deep);
-    // The reveal's own shade.
-    col *= 1.0 - 0.6 * smoothstep(0.045, 0.0, abs(win)) * deep;
+    let lead = vec3f(0.05) * (LAMP * light * 0.6 + vec3f(0.05, 0.06, 0.09)) * (0.4 + 1.2 * smoothstep(0.0, 0.012, bars));
+    col = mix(col, mix(sky + flash, lead, iron), open);
+    // The frame's shade on the glass, and the reveal's on the frame.
+    col *= 1.0 - 0.55 * smoothstep(0.07, 0.0, -glass) * open;
   }
   // An iron crane rail runs round the hall above the windows.
   let rail = abs(v - 3.92);
@@ -234,9 +264,9 @@ fn hall(ro: vec3f, rd: vec3f, sharp: f32) -> vec3f {
     let steel = max(smoothstep(0.10 + px, 0.10 - px, beam), 0.6 * smoothstep(0.035 + px, 0.035 - px, purlin));
     col = mix(vec3f(0.035), vec3f(0.16, 0.16, 0.18), steel) * (LAMP * wash(pos, vec3f(0.0, -1.0, 0.0)) + vec3f(0.01, 0.012, 0.022));
   } else if (d == tb) {
-    col = brick(pos.x - 1.35, pos.y, pos, vec3f(0.0, 0.0, -1.0), vec3f(1.0, 0.0, 0.0), px);
+    col = brick(pos.x - 1.35, pos.y, pos, vec3f(0.0, 0.0, -1.0), vec3f(1.0, 0.0, 0.0), rd.xy / max(rd.z, 0.1), px);
   } else {
-    col = brick(pos.z - 3.65, pos.y, pos, vec3f(-hand, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), px / max(abs(rd.x), 0.2));
+    col = brick(pos.z - 3.65, pos.y, pos, vec3f(-hand, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), rd.zy / max(abs(rd.x), 0.1), px / max(abs(rd.x), 0.2));
   }
   // The air holds some of the light: distance goes blue and soft.
   let haze = 1.0 - exp(-d * 0.050);
@@ -302,7 +332,7 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
     let y = pos.y * 62.0;
     let wire = mix(0.5 + 0.5 * cos(y * TAU), 0.5, smoothstep(0.25, 0.7, px * 62.0));
     var c = vec3f(0.95, 0.36, 0.13) * (lit(pos, n, r, 14.0) * vec3f(1.6, 1.3, 1.0) + sky + moon * 2.6 + vec3f(0.05, 0.03, 0.02) * total) * (0.18 + 1.02 * wire) * roof;
-    c += vec3f(0.9, 0.45, 0.25) * fres * 0.10;
+    c += vec3f(0.9, 0.45, 0.25) * fres * 0.10 * fine;
     // Two bands of black tape hold the ends of the winding.
     let tape = smoothstep(0.022 + px, 0.022 - px, min(abs(pos.y - 0.47), abs(pos.y - 1.57)));
     return mix(c, vec3f(0.02) * (lit(pos, n, r, 30.0) + sky * 6.0), tape);
@@ -310,7 +340,7 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
   if (part < 3.5) {
     // The plinth: black enamel over cast iron, a brass plate and a ring of bolts.
     let ang = atan2(pos.z, pos.x);
-    let enamel = hall(pos, r, 6.0) * (0.06 + 0.94 * fres) * step(0.0, r.y) + lit(pos, n, r, 60.0) * 0.40;
+    let enamel = hall(pos, vec3f(r.x, abs(r.y) + 0.02, r.z), 6.0) * (0.22 + 0.78 * fres) + lit(pos, n, r, 60.0) * 0.55 + lit(pos, n, r, 9.0) * 0.05;
     var c = vec3f(0.050, 0.052, 0.062) * (lit(pos, n, r, 6.0) * 2.0 + (sky + moon) * 5.0) + enamel;
     c *= 1.0 - 0.7 * (1.0 - smoothstep(0.004, 0.010 + px, abs(pos.y - 0.255)));
     c *= 1.0 - 0.7 * (1.0 - smoothstep(0.004, 0.010 + px, abs(pos.y - 0.055)));
@@ -415,7 +445,7 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
 
     // The mirror: the coil itself, the bolts, and the hall behind them.
     let ripple = (vec2f(vnoise(pos.xz * 9.0), vnoise(pos.xz * 9.0 + 31.0)) - 0.5) * mix(0.075, 0.006, wet) +
-      (vec2f(vnoise(pos.xz * 46.0), vnoise(pos.xz * 46.0 + 9.0)) - 0.5) * mix(0.060, 0.0, wet);
+      (vec2f(vnoise(pos.xz * 46.0), vnoise(pos.xz * 46.0 + 9.0)) - 0.5) * mix(0.060, 0.0, wet) * smoothstep(0.55, 0.25, -rd.y);
     let mr = normalize(vec3f(rd.x + ripple.x, -rd.y + abs(ripple.y), rd.z));
     let fres = 0.06 + 0.94 * pow(1.0 - max(-rd.y, 0.0), 4.0);
     var seen = hall(pos, mr, mix(8.0, 1.5, wet));
@@ -426,6 +456,8 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
         let m = seek(pos, mr, max(-pos.z - 0.9, 0.02), -pos.z + 1.2, 44);
         if (m.part > 0.0) {
           seen = shade(pos + mr * m.dist, mr, m.part, (floorAt + m.dist) / (focal * params.res.y), 0.0);
+          // Grazing glints would come out as scribbles in the ripples.
+          seen = min(seen, vec3f(0.42));
           clear = select(0.0, 1.0, m.part < 1.5 && pos.z < -0.6) * 0.0;
         }
       }

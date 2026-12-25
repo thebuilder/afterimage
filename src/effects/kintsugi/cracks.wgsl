@@ -5,6 +5,17 @@
 
 export const SCALE: f32 = 3.6;
 
+/// Where the bowl stands, seen from straight above: middle and radius, in screen
+/// heights. It runs off the right on a wide screen and off both sides on a tall one.
+export fn bowl(aspect: f32) -> vec3f {
+  let wide = smoothstep(0.7, 1.4, aspect);
+  return vec3f(aspect * mix(0.52, 0.655, wide), mix(0.60, 0.50, wide), mix(0.335, 0.60, wide));
+}
+
+/// A break: how far to the nearest one, and a pair of numbers that belong to
+/// the shard this point lies on.
+export struct Break { d: f32, shard: vec2f }
+
 fn h22(p: vec2f) -> vec2f {
   let q = vec2f(dot(p, vec2f(127.1, 311.7)), dot(p, vec2f(269.5, 183.3)));
   return fract(sin(q) * 43758.5453);
@@ -28,8 +39,9 @@ fn warp(p: vec2f) -> vec2f {
   return p * SCALE + (vec2f(a, b) - 0.5) * 1.1;
 }
 
-/// Distance from p to the nearest main fracture, in screen heights.
-export fn fracture(p: vec2f) -> f32 {
+/// Nearest main fracture, in screen heights. Where breaks meet the distance is
+/// rounded off, so gold pools there the way a liquid does.
+export fn fracture(p: vec2f) -> Break {
   let q = warp(p);
   let n = floor(q);
   let f = fract(q);
@@ -55,13 +67,15 @@ export fn fracture(p: vec2f) -> f32 {
         let a = n + mg;
         let b = n + g;
         let keep = h21(a + b + 0.37) * 0.5 + h21(abs(a - b) + 1.9) * 0.5;
-        if (keep > 0.3) {
-          ed = min(ed, dot(0.5 * (mr + r), normalize(dr)));
+        if (keep > 0.2) {
+          let e = dot(0.5 * (mr + r), normalize(dr));
+          let k = clamp(0.5 + 0.5 * (ed - e) / 0.030, 0.0, 1.0);
+          ed = mix(ed, e, k) - 0.030 * k * (1.0 - k);
         }
       }
     }
   }
-  return ed / SCALE;
+  return Break(max(ed, 0.0) / SCALE, h22(n + mg + 90.0) - 0.5);
 }
 
 /// Distance to the fine crazing in the glaze (never carries gold).

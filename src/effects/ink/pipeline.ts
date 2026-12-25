@@ -21,7 +21,7 @@ const JACOBI = 16
 /** Seconds between drops when nobody is touching the tank. */
 const DRIP = 1.9
 /** The opening: a handful of drops close together, so the tank is never seen empty. */
-const OPENING = [0, 0.18, 0.55, 1.0]
+const OPENING = [0, 0, 0.12, 0.35, 0.9, 1.3]
 /** Sources the shaders take per frame: two from the hand, the rest falling. */
 const DROPS = 6
 /** How long one drop goes on streaming behind its own head. */
@@ -133,12 +133,25 @@ export function createInk(setup: EffectSetup, src: InkSources): EffectInstance {
     for (const d of falling) {
       const h = hash(d.n)
       // Spread by the golden ratio, so two in a row never land together.
-      const x = 0.34 + 0.56 * ((d.n * 0.618 + 0.22) % 1)
-      const y = d.n <= OPENING.length ? 0.05 + 0.16 * hash(d.n + 9) : 0.04 + 0.05 * h
+      const spread = (d.n * 0.618 + 0.22) % 1
+      let x = 0.34 + 0.56 * spread
+      let y = 0.04 + 0.05 * h
       const f = 1 - d.age / POUR
+      let vx = (h - 0.5) * 0.7
+      let vy = 0.46 * f + 0.14
+      if (d.n <= OPENING.length) {
+        // The first few go in as jets round one middle, all turning the same
+        // way, so the three inks are folded together within a second.
+        const a = d.n * 2.4 + 0.5
+        const reach = 0.15 + 0.07 * h
+        x = 0.62 + (Math.cos(a) * reach) / Math.max(aspect, 0.75)
+        y = 0.40 + Math.sin(a) * reach
+        vx = (-Math.sin(a) * 0.62 - Math.cos(a) * 0.36) * (0.35 + 0.65 * f)
+        vy = (Math.cos(a) * 0.62 - Math.sin(a) * 0.36) * (0.35 + 0.65 * f)
+      }
       drops.push({
         at: [x + Math.sin(d.age * 9 + h * 6) * 0.004, y],
-        vel: [(h - 0.5) * 0.22, 0.46 * f + 0.14],
+        vel: [vx, vy],
         ink: BOTTLES[(d.n + bottle) % 3].map((v) => v * (2.6 + 4.2 * f)) as [number, number, number],
         r: 0.030 + (0.026 + 0.022 * h) * f,
       })

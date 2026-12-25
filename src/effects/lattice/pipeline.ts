@@ -164,8 +164,8 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
     // of the headline; the camera steps back until it fits a narrow one.
     const aspect = lastDims[0] / Math.max(lastDims[1], 1)
     const wide = Math.min(1, Math.max(0, (aspect - 0.8) / 0.7))
-    const dist = 4.6 / Math.min(1, 0.30 + aspect * 0.56)
-    const shift = [0.34 * wide, 0.05 + 0.2 * (1 - wide)]
+    const dist = 4.6 / Math.min(1, 0.34 + aspect * 0.56)
+    const shift = [0.34 * wide, 0.05 + 0.13 * (1 - wide)]
 
     // The camera is a scene node: `position` is a live Float32Array, so it is
     // moved through set() and re-aimed with lookAt() rather than reassigned.
@@ -201,7 +201,7 @@ export function createLattice(setup: EffectSetup, src: LatticeSources): EffectIn
     const pz = Math.sqrt(Math.max(0, 1 - px * px - py * py))
     const aim = [0, 1, 2].map((i) => right[i] * px + up[i] * py + back[i] * pz)
     const near = 1 - Math.min(1, Math.max(0, (off - 1.5) / 1.2)) * 0.6
-    const want = (0.24 + 0.76 * Math.min(1, inputs.pointer * 2)) * near + (inputs.pressed ? 0.5 : 0)
+    const want = (0.40 + 0.60 * Math.min(1, inputs.pointer * 2)) * near + (inputs.pressed ? 0.5 : 0)
     open += (want - open) * Math.min(1, inputs.dt * 5)
     tap += inputs.dt
     if (inputs.pressed && !held) {

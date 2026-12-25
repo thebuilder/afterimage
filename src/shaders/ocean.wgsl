@@ -57,7 +57,7 @@ fn waves(xz: vec2f, t: f32, swell: f32, octaves: i32, lod: f32) -> vec4f {
     let x = dot(p, dir) * freq + t * speed;
     let w = exp(sin(x) - 1.0);
     let dw = w * cos(x);
-    let keep = 1.0 - smoothstep(0.18, 0.75, lod * freq);
+    let keep = 1.0 - smoothstep(0.10, 0.52, lod * freq);
     h += w * amp * keep;
     g += dir * dw * amp * freq * keep;
     norm += amp;
@@ -188,9 +188,10 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let paw = (vec2f(fbm(rp) - fbm(rp + vec2f(0.22, 0.0)), fbm(rp + 9.0) - fbm(rp + vec2f(9.0, 9.22))) * 2.6 +
       vec2f(vnoise(sp) - vnoise(sp + vec2f(0.4, 0.0)), vnoise(sp + 4.0) - vnoise(sp + vec2f(4.0, 4.4))) * 0.60 +
       vec2f(vnoise(sq) - vnoise(sq + vec2f(0.4, 0.0)), vnoise(sq + 4.0) - vnoise(sq + vec2f(4.0, 4.4))) * 0.45 * exp(-d * 0.25)) *
-      near * params.wind * (0.30 + 0.70 * gust);
+      near * params.wind * (0.30 + 0.45 * gust);
     // Far water shows only the faces turned to you, so its slopes flatten out.
-    let calm = 1.0 / (1.0 + d * 0.012);
+    // Close by, where you look down on it, the water lies flatter than it seems.
+    let calm = (0.58 + 0.42 * smoothstep(1.5, 9.0, d)) / (1.0 + d * 0.012);
     var n = normalize(vec3f(-w.y * calm + paw.x, 1.0, -w.z * calm + paw.y));
     // A face turned just past edge-on is really the crest in front of it.
     let facing = dot(n, -rd);
@@ -241,7 +242,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     col = mix(col, vec3f(0.66, 0.50, 0.46) * (0.40 + 0.85 * through) * bubbles, foam * 0.75);
 
     // Distance pulls the far water up into the haze, all the way at the edge.
-    let haze = 1.0 - exp(-max(d - 8.0, 0.0) * 0.0062);
+    let haze = 1.0 - exp(-max(d - 8.0, 0.0) * 0.0115);
     col = mix(col, air(normalize(vec3f(rd.x, 0.010, rd.z)), s) * 0.97, haze);
     col = mix(col, above, smoothstep(-line, 0.0, rd.y));
   }

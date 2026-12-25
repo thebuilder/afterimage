@@ -23,7 +23,7 @@ export function createReaction(
   const substeps = opts.substeps ?? 12
   // The first moments run faster, so the coral has closed over the frame before
   // anyone has read the title. The grid is small enough to afford it.
-  const EAGER = 44
+  const EAGER = 40
   const EAGER_FOR = 1.6
 
   // Gray-Scott has no intrinsic scale: its features are a fixed number of
@@ -31,7 +31,7 @@ export function createReaction(
   // hair-fine filigree while the same code on a small canvas produces fat
   // blobs. Capping the long edge fixes the pattern scale on screen, and makes
   // the steps affordable at any canvas size.
-  const MAX_EDGE = 450
+  const MAX_EDGE = 640
   const dims = (w: number, h: number): [number, number] => {
     const scale = Math.min(quality, MAX_EDGE / Math.max(w, h, 1))
     return [Math.max(8, Math.round(w * scale)), Math.max(8, Math.round(h * scale))]

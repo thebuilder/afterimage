@@ -40,25 +40,25 @@ fn starField(dir: vec3f) -> vec3f {
     let s = 34.0 * pow(1.9, f32(i));
     let cell = floor(dir * s);
     let h = hash21(cell.xy + cell.z * 71.0);
-    if (h > 0.930 - 0.020 * f32(i)) {
+    if (h > 0.915 - 0.030 * f32(i)) {
       // Keep the star inside its cell, off the walls, or it is cut in half.
       let j = vec3f(hash21(cell.yz + 3.1), hash21(cell.zx + 9.7), hash21(cell.xy + 5.3)) * 0.4 + 0.3;
       let d = length(fract(dir * s) - j);
       let mag = pow(fract(h * 137.0), 5.0);
-      let core = smoothstep(0.10 + 0.10 * mag, 0.0, d);
-      col += core * core * (0.18 + 2.6 * mag) * mix(vec3f(0.62, 0.76, 1.0), vec3f(1.0, 0.82, 0.62), fract(h * 53.0));
+      let core = smoothstep(0.10 + 0.16 * mag, 0.0, d);
+      col += core * core * (0.16 + 4.2 * mag) * mix(vec3f(0.62, 0.76, 1.0), vec3f(1.0, 0.82, 0.62), fract(h * 53.0));
     }
   }
   // The galaxy: a dusty band with dark lanes through it.
   let axis = normalize(vec3f(0.62, 0.72, 0.30));
   let lat = dot(dir, axis);
-  let cloud = vnoise(dir * 5.0) * 0.55 + vnoise(dir * 11.0) * 0.26 + abs(vnoise(dir * 27.0 + 3.0) - 0.5) * 0.34 + abs(vnoise(dir * 61.0) - 0.5) * 0.22;
+  let cloud = vnoise(dir * 5.0) * 0.55 + vnoise(dir * 11.0) * 0.27 + vnoise(dir * 23.0 + 3.0) * 0.12 + vnoise(dir * 47.0) * 0.06;
   let band = exp(-pow(lat * 2.2 + (cloud - 0.5) * 0.8, 2.0));
-  let lane = smoothstep(0.30, 0.62, cloud);
-  col += band * lane * mix(vec3f(0.030, 0.050, 0.135), vec3f(0.150, 0.095, 0.110), band * lane) * (0.55 + 1.1 * smoothstep(0.50, 0.75, cloud));
+  let lane = smoothstep(0.34, 0.74, cloud);
+  col += band * lane * mix(vec3f(0.030, 0.050, 0.135), vec3f(0.150, 0.095, 0.110), band * lane) * (0.35 + 0.8 * smoothstep(0.45, 0.80, cloud));
   // A far emission nebula, rose and teal, off to one side of it.
   let far = vnoise(dir * 3.1 + 7.0) * 0.6 + vnoise(dir * 8.3 + 2.0) * 0.4;
-  col += smoothstep(0.52, 0.86, far) * mix(vec3f(0.020, 0.075, 0.095), vec3f(0.130, 0.030, 0.070), cloud) * 1.7;
+  col += smoothstep(0.52, 0.86, far) * mix(vec3f(0.020, 0.075, 0.095), vec3f(0.130, 0.030, 0.070), cloud) * 0.9;
   return col;
 }
 
@@ -118,7 +118,7 @@ fn diskColor(pos: vec3f, t: f32, beam: f32, foot: f32) -> vec4f {
   hot = mix(hot, vec3f(1.0, 0.80, 0.52), smoothstep(0.38, 1.05, temp));
   hot = mix(hot, vec3f(0.80, 0.90, 1.12), smoothstep(1.15, 1.9, temp));
   let glow = hot * radial * (gas + flare) * (0.16 + pow(temp, 1.4) * 1.35) * beam;
-  return vec4f(glow, clamp(smoothstep(DISK_IN, DISK_IN + 0.35, r) * (1.0 - smoothstep(DISK_OUT * 0.72, DISK_OUT, r)) * (0.80 + gas * 0.8 + flare), 0.0, 0.985));
+  return vec4f(glow, clamp(smoothstep(DISK_IN, DISK_IN + 0.35, r) * (1.0 - smoothstep(DISK_OUT * 0.72, DISK_OUT, r)) * (1.05 + gas * 0.8 + flare), 0.0, 1.0));
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {

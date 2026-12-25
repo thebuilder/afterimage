@@ -12,7 +12,7 @@ struct Seed {
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = uv * seed.res;
-  let n = simplex2d(p / 9.0 + seed.time) + 0.35 * simplex2d(p / 5.0 + 40.0);
+  let n = simplex2d(p / 12.7 + seed.time) + 0.35 * simplex2d(p / 7.1 + 40.0);
   let b = smoothstep(0.05, 0.45, n) * 0.42;
   return vec4f(1.0 - b * 1.2, b + hash21(p) * 0.02, 0.0, 1.0);
 }

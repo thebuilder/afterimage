@@ -3,14 +3,17 @@
 export const LAYERS: i32 = 6;
 
 /// Row l, back (0) to front (5): ground height, blade height, spacing, width,
-/// all in screen heights with y up from the bottom edge.
+/// all in screen heights with y up from the bottom edge. The last row stands
+/// right in front of the lens.
 export fn row(l: i32) -> vec4f {
-  let f = f32(l) / 5.0;
-  let ground = mix(0.34, -0.02, pow(f, 0.8));
-  let height = mix(0.07, 0.62, f * f);
-  let spacing = mix(0.0042, 0.021, f * f);
-  let width = mix(0.0016, 0.0115, f * f);
-  return vec4f(ground, height, spacing, width);
+  switch l {
+    case 0: { return vec4f(0.322, 0.050, 0.0040, 0.0011); }
+    case 1: { return vec4f(0.272, 0.100, 0.0056, 0.0015); }
+    case 2: { return vec4f(0.200, 0.185, 0.0076, 0.0021); }
+    case 3: { return vec4f(0.095, 0.320, 0.0104, 0.0030); }
+    case 4: { return vec4f(-0.045, 0.530, 0.0150, 0.0044); }
+    default: { return vec4f(-0.230, 0.600, 0.0620, 0.0105); }
+  }
 }
 
 /// The wind's bend at x: a steady lean, slow swells and gust fronts that roll

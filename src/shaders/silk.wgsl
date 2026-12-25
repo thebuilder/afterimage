@@ -56,10 +56,14 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   if (grip > 0.001) {
     let r = sqrt(r2);
     let a = atan2(v.y, v.x);
-    let twist = a + 0.22 * r + 0.16 * sin(a * 2.0 + 1.0) + 0.09 * sin(a * 3.0 + r * 3.0);
-    let star = 0.5 * sin(twist * 7.0 + 0.8 * sin(a * 2.0)) + 0.28 * sin(twist * 12.0 + 2.0);
+    // Five or six creases, no two alike: some deep, some that give out halfway.
+    let turn = v / max(r, 1e-3);
+    let uneven = vnoise(turn * 1.3 + vec2f(3.0, 8.0) + r * 0.5);
+    let twist = a + 0.18 * r + 0.55 * uneven;
+    let deep = 0.25 + 1.1 * vnoise(turn * 1.7 + vec2f(12.0, 4.0) + r * 0.9);
+    let star = (pleat(twist * 5.0 + 1.0) - 0.62) * deep + (pleat(twist * 11.0 + 2.0) - 0.62) * 0.35 * (1.2 - deep);
     let reach = grip * exp(-r2 * 1.1) * smoothstep(0.06, 0.62, r);
-    h = mix(h, 0.42, 0.98 * (1.0 - exp(-grip * exp(-r2 * 1.3) * 4.5))) + star * reach * 0.30;
+    h = mix(h, 0.42, 0.98 * (1.0 - exp(-grip * exp(-r2 * 1.3) * 4.5))) + star * reach * 0.42;
     h += grip * exp(-r2 * 16.0) * 0.22;
   }
   return h;
@@ -119,10 +123,10 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
 
   // The weave: a fine twill that lies in the sheet, so it bunches up where the
   // cloth climbs, and is gone before it can shimmer.
-  let q = rot2(-0.62) * p + vec2f(h * 0.85, h * 0.30);
+  let q = rot2(-0.62) * p + vec2f(h * 0.95, h * 0.62);
   let cycles = 135.0;
   let steepness = 1.0 + length(g) * 0.55;
-  let tooSmall = smoothstep(0.22, 0.46, cycles * steepness * zoom * 2.55 / params.res.y);
+  let tooSmall = smoothstep(0.13, 0.30, cycles * steepness * zoom * 2.55 / params.res.y);
   // Four-over-one satin: long floats of weft, each a tiny barrel of light, with
   // the tie-downs stepped along from thread to thread.
   let row = q.y * cycles;
@@ -131,7 +135,7 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
   let tie = smoothstep(0.0, 0.16, fract(col0)) * smoothstep(1.0, 0.84, fract(col0));
   let own = hash21(vec2f(floor(row), floor(col0))) - 0.5;
   let twill = ((barrel * (0.35 + 0.65 * tie)) * 1.9 - 1.0 + own * 0.9) * (1.0 - tooSmall);
-  let slub = (vnoise(q * vec2f(4.0, 210.0)) - 0.5) * (1.0 - 0.6 * tooSmall) + (vnoise(q * vec2f(1.6, 46.0)) - 0.5) * 0.8;
+  let slub = (vnoise(q * vec2f(4.0, 210.0)) - 0.5) * (1.0 - 0.6 * tooSmall) + (vnoise(q * vec2f(1.6, 46.0)) - 0.5) * 0.45;
   n = normalize(n + vec3f(0.0, (fract(row) - 0.5) * 0.07 * (1.0 - tooSmall) + slub * 0.030, 0.0));
 
   // Thread direction follows the sheet over the folds.

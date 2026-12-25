@@ -46,10 +46,14 @@ fn curtain(p: vec2f, t: f32, storm: f32, wide: f32) -> f32 {
   return sheet * (0.10 + 3.3 * pow(ray, 3.0)) * (0.14 + 0.86 * patchy) * (1.0 + 1.5 * storm);
 }
 
+fn narrow() -> f32 {
+  return 1.0 - smoothstep(0.6, 1.3, params.res.x / params.res.y);
+}
+
 /// Where the hand points, in the map of the high air.
 fn aim() -> vec2f {
   let mp = centered(params.mouse, params.res);
-  let md = normalize(vec3f(mp.x, max(mp.y - SHORE, 0.03), 0.92));
+  let md = normalize(vec3f(mp.x, max(mp.y - SHORE, 0.03), 0.92)) + vec3f(0.40 * narrow() * 0.8, 0.0, 0.0);
   return md.xz * (1.18 / (md.y + 0.16));
 }
 
@@ -58,12 +62,15 @@ fn aurora(rd: vec3f, jitter: f32, t: f32) -> vec3f {
   var acc = vec3f(0.0);
   if (rd.y < 0.02) { return acc; }
   let at = aim();
+  // A tall screen turns a little to the right, where a curtain comes down
+  // behind the peak.
+  let turn = 0.40 * narrow();
   let low = mix(0.10, 0.34, params.fringe);
   let reach = length(rd.xz) / (rd.y + 0.16);
   for (var i = 0; i < LAYERS; i++) {
     let k = (f32(i) + jitter) / f32(LAYERS);
     let h = 1.0 + k * k * 0.78;
-    let p = rd.xz * (h / (rd.y + 0.16));
+    let p = vec2f(rd.x + turn * rd.z, rd.z) * (h / (rd.y + 0.16));
     let d = p - at;
     let storm = params.hand.x * exp(-dot(d, d) * 1.3) * (0.70 + 0.80 * params.hand.y);
     let wide = reach * 1.56 * k / f32(LAYERS) + 0.004;
@@ -89,16 +96,15 @@ fn stars(rd: vec3f, t: f32) -> vec3f {
   let at = 0.3 + 0.4 * vec2f(hash21(cell + 5.1), hash21(cell + 9.3));
   let mag = pow(fract(h * 91.7), 9.0);
   let twinkle = 0.8 + 0.2 * sin(t * (1.5 + h * 3.0) + h * 90.0);
-  let core = smoothstep(0.10 + 0.14 * mag, 0.0, length(fract(q) - at));
-  return core * core * (0.14 + 1.5 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
+  let core = smoothstep(0.17 + 0.16 * mag, 0.0, length(fract(q) - at));
+  return core * core * (0.07 + 1.8 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
 }
 
 /// Height of the far range over the lake: ridges that branch and sharpen
 /// toward the tops, held down to a valley floor on the left. `octaves` drops
 /// with distance and in the reflection.
 fn alps(p: vec2f, octaves: i32) -> f32 {
-  let narrow = 1.0 - smoothstep(0.6, 1.3, params.res.x / params.res.y);
-  let q = p + vec2f(narrow * 3.9, 0.0);
+  let q = p + vec2f(narrow() * 3.9, 0.0);
   let massif = 0.30 + 1.05 * exp(-pow((q.x - 3.9) * 0.34, 2.0)) + 0.55 * exp(-pow((q.x + 6.6) * 0.40, 2.0));
   let rise = smoothstep(6.2, 10.4, p.y);
   var h = 0.0;
@@ -157,12 +163,16 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
 
   // Snow holds where it is not too steep; wind strips the ribs.
   let face3 = vec2f(p.x * 0.8 + p.y * 0.6, h);
-  let grit = vnoise(face3 * vec2f(14.0, 11.0)) * 0.45 + vnoise(face3 * vec2f(39.0, 31.0)) * 0.35 + vnoise(face3 * vec2f(96.0, 74.0)) * 0.20;
+  // Gullies run down the face, so what breaks up the snow is longer than wide.
+  let fine = select(1.0, 0.0, wet);
+  let warp = (vnoise(face3 * 5.0) - 0.5) * 0.22;
+  let grit = vnoise(face3 * vec2f(6.0, 3.2) + warp * 6.0) * 0.36 + vnoise((face3 + warp) * vec2f(21.0, 6.5)) * 0.32 +
+    mix(0.5, vnoise((face3 + warp * 0.6) * vec2f(57.0, 21.0)), fine) * 0.20 + mix(0.5, vnoise(face3 * vec2f(130.0, 78.0)), fine) * 0.12;
   // Ledges run level across the cliffs and each holds a little snow.
   let bed = h * 15.0 + vnoise(p * 2.2) * 2.6 + grit * 1.4;
-  let ledge = smoothstep(0.55, 0.95, fract(bed)) * 0.13;
+  let ledge = smoothstep(0.55, 0.95, fract(bed)) * 0.035;
   let hold = 0.62 * n.y + 0.38 * nb.y;
-  let snow = smoothstep(0.375, 0.435, hold + (grit - 0.5) * 0.34 + ledge);
+  let snow = smoothstep(select(0.375, 0.32, wet), select(0.440, 0.50, wet), hold + (grit - 0.5) * 0.46 + ledge);
   let rock = mix(vec3f(0.105, 0.105, 0.120), vec3f(0.165, 0.150, 0.145), fract(floor(bed) * 0.37)) * (0.35 + 1.25 * grit);
   let skin = mix(rock, vec3f(0.60, 0.68, 0.80), snow);
   // A thin moon from the left, and the whole sky burning above.
@@ -171,6 +181,9 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
   let under = exp(-pow((dir.x - (centered(params.mouse, params.res).x) / 0.92) * 1.7, 2.0)) * params.hand.x;
   let wash = 0.65 + 0.6 * vnoise(vec2f(dir.x * 1.6 - t * 0.08, 2.0));
   var col = skin * (vec3f(0.34, 0.42, 0.60) * moon + glow * sky * wash * (1.0 + 1.5 * under * (1.0 + params.hand.y)) * 0.34);
+  // The sky burning behind the range catches the edges that turn from us.
+  let edge = pow(1.0 - clamp(dot(nb, -normalize(vec3f(dir.x, dir.y, 1.0))), 0.0, 1.0), 4.0);
+  col += skin * glow * edge * (0.7 + 1.6 * under);
   // Cold air pools over the lake and between the ridges.
   let haze = 1.0 - exp(-max(z - 6.0, 0.0) * 0.075);
   col = mix(col, vec3f(0.006, 0.018, 0.030) + glow * 0.055, haze * 0.7);
@@ -188,8 +201,8 @@ fn spruce(x: f32, y: f32, dense: f32, size: f32, seed: f32, px: f32) -> f32 {
     let c = c0 + f32(j);
     let r = hash21(vec2f(c, seed));
     let r2 = hash21(vec2f(c, seed + 31.0));
-    let stand = smoothstep(0.34, 0.62, vnoise(vec2f(c / dense * 7.0, seed + 2.0)));
-    let tall = size * (0.24 + 0.86 * r * r) * (0.10 + 1.10 * stand);
+    let stand = smoothstep(0.34, 0.62, vnoise(vec2f(c / dense * (4.0 + seed * 0.35), seed + 2.0)));
+    let tall = size * (0.24 + 0.86 * r * r) * (0.06 + 1.10 * stand);
     let at = (c + 0.5 + (r2 - 0.5) * 0.9) / dense;
     let k = y / tall;
     if (k > 1.0) { continue; }
@@ -250,8 +263,13 @@ fn spruce(x: f32, y: f32, dense: f32, size: f32, seed: f32, px: f32) -> f32 {
   let sx = x + pan * 0.35;
   let back = spruce(sx, y - 0.004, 118.0, 0.040, 7.0, soft);
   col = mix(col, vec3f(0.006, 0.014, 0.020) + glow * 0.030, back);
-  let front = spruce(sx + pan * 0.2, y - 0.002, 62.0, 0.080, 3.0, soft);
-  col = mix(col, vec3f(0.0022, 0.0045, 0.0070) + glow * 0.004, front);
+  let mid = spruce(sx + pan * 0.1, y - 0.003, 86.0, 0.060, 11.0, soft);
+  col = mix(col, vec3f(0.004, 0.009, 0.013) + glow * 0.014, mid);
+  // The nearest trees stand in a few dark groups, with snow on the boughs that
+  // the light overhead just picks out.
+  let front = spruce(sx + pan * 0.2, y - 0.002, 47.0, 0.128, 3.0, soft);
+  let boughs = smoothstep(0.52, 0.86, vnoise(vec2f(sx * 260.0, y * 430.0 + sx * 90.0))) * smoothstep(0.002, 0.03, y);
+  col = mix(col, vec3f(0.0022, 0.0045, 0.0070) + glow * (0.004 + 0.11 * boughs), front);
   let bank = 0.0010 + 0.0170 * pow(vnoise(vec2f(sx * 3.4, 2.0)), 2.0) + 0.0040 * vnoise(vec2f(sx * 17.0, 4.0)) + 0.0012 * vnoise(vec2f(sx * 90.0, 6.0));
   let ground = smoothstep(bank + soft, bank - soft, y);
   col = mix(col, vec3f(0.020, 0.030, 0.042) + glow * 0.10 * (0.6 + 0.8 * vnoise(vec2f(sx * 60.0, y * 500.0))), ground);

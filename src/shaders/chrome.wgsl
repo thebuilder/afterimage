@@ -70,7 +70,7 @@ fn softbox(ro: vec3f, rd: vec3f, y: f32, c: vec2f, half: vec2f) -> f32 {
   if (rd.y < 0.02) { return 0.0; }
   let hit = ro + rd * ((y - ro.y) / rd.y);
   let q = abs(hit.xz - c) - half;
-  let edge = 0.05 + 0.02 / rd.y;
+  let edge = 0.13 + 0.03 / rd.y;
   let inside = (1.0 - smoothstep(-edge, edge, q.x)) * (1.0 - smoothstep(-edge, edge, q.y));
   // Light spills past the frame a little, as it does through any real lens.
   let out = max(q, vec2f(0.0));
@@ -105,7 +105,8 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
   for (var i = 0; i < steps; i++) {
     let p = ro + rd * d;
     let h = map(p, t);
-    if (h < 0.0006 * (1.0 + d)) { return d + h; }
+    // A pixel's own width counts as a hit, or the rims come out ragged.
+    if (h < 0.0004 + 0.0008 * d) { return d + h; }
     d += h * 0.80;
     if (d > FAR || (p.y > 4.0 && rd.y > 0.0)) { break; }
   }
@@ -169,16 +170,17 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
     // Only the open pool shows the room this wide, so its overhead light fades
     // toward the lens instead of being cut off by the edge of the frame.
     let open = 1.0 - smoothstep(0.90, 0.99, n.y) * smoothstep(-1.6 * away, -3.0 * away, pos.z);
-    var seen: vec3f;
+    var seen = room(pos, vec3f(r.x, abs(r.y), r.z), open);
     if (d2 > 0.0) {
       let p2 = start + r * d2;
       let n2 = normalAt(p2, t, 0.004);
       let r2 = reflect(r, n2);
       // A third look would find the pool again, which only shows the room upside
       // down, so a downward ray is folded back up and dimmed.
-      seen = room(p2, vec3f(r2.x, abs(r2.y), r2.z), 1.0) * mix(0.55, 0.82, smoothstep(-0.2, 0.1, r2.y));
-    } else {
-      seen = room(pos, vec3f(r.x, abs(r.y), r.z), open);
+      let twice = room(p2, vec3f(r2.x, abs(r2.y), r2.z), 1.0) * mix(0.55, 0.82, smoothstep(-0.2, 0.1, r2.y));
+      // A skimming ray that lands right beside where it left has not really
+      // seen anything else, so it eases over from the open room.
+      seen = mix(seen, twice, smoothstep(0.06, 0.45, d2));
     }
     col = seen * tint;
     // The far pool dissolves into the glow on the wall.

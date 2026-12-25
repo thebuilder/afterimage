@@ -70,7 +70,7 @@ fn sky(x: f32, h: f32) -> vec3f {
 /// tall poplars, thinning to bare twigs at the top, with gaps between copses.
 /// Returns how much of the sky it hides.
 fn wood(x: f32, h: f32, seed: f32, size: f32, freq: f32, thin: f32) -> f32 {
-  if (h > size * 1.35 || size < 0.045) { return 0.0; }
+  if (h > size * 1.35 || size < 0.062) { return 0.0; }
   let lie = vnoise(vec2f(x * 0.55 + seed, seed));
   let copse = smoothstep(0.30, 0.62, vnoise(vec2f(x * 1.3 + seed * 3.0, seed)));
   var top = size * 0.10 * (0.6 + 0.8 * vnoise(vec2f(x * freq * 1.7, seed)));
@@ -91,7 +91,7 @@ fn wood(x: f32, h: f32, seed: f32, size: f32, freq: f32, thin: f32) -> f32 {
   // Twigs: the edge breaks up before it ends.
   let twig = fbm(vec2f(x * freq * 7.0, h * freq * 9.0) + seed, 4) - 0.47;
   let soft = size * 0.055 + present.texel.y * 0.8;
-  return smoothstep(-soft, soft * 1.6, top - h + twig * size * 0.62) * thin;
+  return smoothstep(-soft, soft * 1.6, top - h + twig * size * 0.44) * thin * smoothstep(0.04, 0.22, copse);
 }
 
 fn land(base: vec3f, x: f32, h: f32) -> vec3f {
@@ -166,24 +166,28 @@ fn reeds(p: vec2f, density: f32, tall: f32, seed: f32, thick: f32, blur: f32) ->
 }
 
 fn cross2(a: vec2f, b: vec2f) -> f32 { return a.x * b.y - a.y * b.x; }
-fn tri(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {
-  let s = sign(cross2(b - a, c - a));
-  let d1 = cross2(normalize(b - a), p - a) * s;
-  let d2 = cross2(normalize(c - b), p - b) * s;
-  let d3 = cross2(normalize(a - c), p - c) * s;
-  return -min(d1, min(d2, d3));
-}
-/// Peregrine silhouette, nose along +x: anchor wings that fold back in a stoop.
+
+/// Peregrine silhouette, nose along +x: long curved wings with the wrist well
+/// forward and fingers at the tip, which sweep back against the body in a stoop.
 fn peregrine(q: vec2f, tuck: f32) -> f32 {
-  let p = vec2f(q.x, abs(q.y));
-  let fold = 0.62 * tuck;
-  let body = length(vec2f(p.x * 0.24, p.y)) - 0.105 * smoothstep(-1.0, -0.1, -abs(p.x) * 0.95);
-  let wrist = mix(vec2f(0.34, 0.52), vec2f(0.12, 0.30), fold);
-  let tip = mix(vec2f(-0.36, 1.18), vec2f(-0.86, 0.34), fold);
-  let arm = min(tri(p, vec2f(0.24, 0.0), wrist, vec2f(-0.20, 0.0)), tri(p, wrist, vec2f(-0.20, 0.0), mix(vec2f(-0.10, 0.50), vec2f(-0.35, 0.20), fold)));
-  let hand = tri(p, wrist, tip, mix(vec2f(-0.13, 0.46), vec2f(-0.34, 0.18), fold));
-  let tail = tri(p, vec2f(-0.25, 0.0), vec2f(-0.82, 0.12), vec2f(-0.82, -0.12));
-  return min(min(body, tail), min(arm, hand)) - 0.022;
+  let y = abs(q.y);
+  let s = clamp(y / mix(1.20, 0.50, tuck), 0.0, 1.0);
+  // Leading edge: out and forward to the wrist, then one long curve back.
+  let hand = max(s - 0.36, 0.0) / 0.64;
+  let lead = 0.20 + 0.17 * sin(min(s / 0.36, 1.0) * 1.5708) - (0.62 + 0.24 * tuck) * pow(hand, 1.55);
+  // Trailing edge: full secondaries, a notch at the wrist, then the hand.
+  let chord = mix(0.50, 0.36, smoothstep(0.0, 0.40, s)) * pow(max(1.0 - pow(hand, 2.6), 0.0), 0.75);
+  let finger = 0.035 * abs(fract(s * 13.0) - 0.5) * smoothstep(0.55, 0.80, s) + 0.012 * abs(fract(s * 22.0) - 0.5);
+  let trail = lead - chord + finger;
+  let wing = max(max(q.x - lead, trail - q.x) * 0.80, (s - 0.995) * 1.2);
+  // Body: blunt head, deep chest, tapering into the tail.
+  let along = (q.x + 0.42) / 0.98;
+  let girth = 0.118 * pow(max(sin(clamp(along, 0.0, 1.0) * 3.14159265 * 0.86 + 0.28), 0.0), 0.8);
+  let body = max(y - girth, max(q.x - 0.555, -0.45 - q.x));
+  // Tail: a half opened fan with a rounded end.
+  let back = clamp((-0.22 - q.x) / 0.62, 0.0, 1.0);
+  let fan = max(y - mix(0.075, mix(0.165, 0.085, tuck), back), max(q.x + 0.20, length(vec2f(q.x + 0.20, y * 0.75)) - 0.66));
+  return min(min(body, fan), wing);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -250,13 +254,13 @@ fn peregrine(q: vec2f, tuck: f32) -> f32 {
   let floorY = (1.0 - uv.y) * 2.0;
   let side = smoothstep(0.15, 1.0, abs(x + 0.15) / max(present.aspect, 0.6));
   let ember = vec3f(0.98, 0.58, 0.30);
-  let back = reeds(vec2f(x, floorY), 62.0, 0.10 + 0.17 * side, 21.0, 0.62, 0.0);
+  let back = reeds(vec2f(x, floorY), 62.0, 0.02 + 0.27 * side, 21.0, 0.62, 0.0);
   col = mix(col, vec3f(0.26, 0.165, 0.165) + ember * back.lit * 0.30, back.cover * 0.86);
-  let front = reeds(vec2f(x, floorY), 34.0, 0.10 + 0.40 * side, 4.0, 1.15, 0.0);
+  let front = reeds(vec2f(x, floorY), 34.0, 0.03 + 0.47 * side, 4.0, 1.15, 0.0);
   col = mix(col, vec3f(0.070, 0.046, 0.058) + ember * front.lit * 0.24, front.cover * 0.97);
   // A few right in front of the lens, far out of focus.
   let lens = reeds(vec2f(x * 0.92 + 3.0, floorY + 0.10), 7.0, 0.16 + 0.80 * smoothstep(0.45, 1.05, abs(x) / present.aspect), 33.0, 3.6, 0.022);
-  col = mix(col, vec3f(0.060, 0.038, 0.050) + ember * lens.lit * 0.10, lens.cover * 0.80 * smoothstep(0.30, 0.85, abs(x) / present.aspect));
+  col = mix(col, vec3f(0.060, 0.038, 0.050) + ember * lens.lit * 0.10, lens.cover * 0.80 * smoothstep(0.8, 1.3, present.aspect) * smoothstep(0.30, 0.85, abs(x) / present.aspect));
 
   let r = length((uv - vec2f(0.52, 0.55)) * vec2f(1.0, 0.9));
   col *= 1.0 - 0.24 * smoothstep(0.45, 0.95, r);

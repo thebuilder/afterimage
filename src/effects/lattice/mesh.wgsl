@@ -63,21 +63,21 @@ fn studio(r: vec3f) -> vec3f {
 }
 
 /// How much of the window reaches this point past the other plates. The map
-/// holds each plate's distance along the light; sixteen taps soften the edge.
+/// holds each plate's distance along the light; two dozen taps soften the edge.
 fn lit(world: vec3f, n: vec3f, px: vec2f) -> f32 {
   let p = sun.viewProjection * vec4f(world + n * 0.012, 1.0);
   let size = vec2f(textureDimensions(shadow));
   let at = (vec2f(p.x, -p.y) * 0.5 + 0.5) * size;
   let turn = fract(52.9829189 * fract(dot(px, vec2f(0.06711056, 0.00583715)))) * 6.2832;
   var sum = 0.0;
-  for (var i = 0; i < 16; i++) {
+  for (var i = 0; i < 24; i++) {
     let a = f32(i) * 2.39996 + turn;
-    let o = vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 16.0) * 9.0;
+    let o = vec2f(cos(a), sin(a)) * sqrt((f32(i) + 0.5) / 24.0) * 6.5;
     let q = clamp(vec2i(at + o), vec2i(0), vec2i(size) - 1);
     let d = textureLoad(shadow, q, 0).r;
     sum += smoothstep(-0.055, -0.010, d - p.z * SPAN);
   }
-  return sum / 16.0;
+  return sum / 24.0;
 }
 
 @fragment
@@ -119,7 +119,7 @@ fn fs_main(in: Out) -> @location(0) vec4f {
   base *= 1.0 - 0.45 * speck;
 
   // Open shade on the far side is lit back by the room, never dead.
-  let shade = mix(vec3f(0.17, 0.125, 0.105), vec3f(0.26, 0.31, 0.37), sky);
+  let shade = mix(vec3f(0.30, 0.185, 0.130), vec3f(0.26, 0.31, 0.37), sky);
   let sun3 = vec3f(1.0, 0.93, 0.82) * dif * 2.1 * (1.0 - 0.35 * sunk);
   var col = base * (sun3 + shade * (1.0 - 0.55 * sunk));
 

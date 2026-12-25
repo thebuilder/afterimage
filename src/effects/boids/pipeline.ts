@@ -104,7 +104,7 @@ export function createBoids(
     const room = (aspect * 0.54) / zoom
     const roost = [
       room * (0.02 + 0.32 * Math.sin(t * 0.13 + 0.6)) * Math.min(1, aspect),
-      0.05 + 0.10 * Math.sin(t * 0.19 + 1.0),
+      -0.09 + 0.10 * Math.sin(t * 0.19 + 1.0),
       0.3 * Math.sin(t * 0.11),
       room,
     ]

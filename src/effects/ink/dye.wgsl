@@ -14,6 +14,14 @@ struct Carry {
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> carry: Carry;
 
+/// The current, averaged over a cell. Cells that take turns running fast and
+/// slow cancel out, or they would cut the edge of the ink into a comb.
+fn current(uv: vec2f) -> vec2f {
+  let h = 0.5 / vec2f(textureDimensions(vel));
+  return 0.25 * (textureSampleLevel(vel, samp, uv + h, 0.0).xy + textureSampleLevel(vel, samp, uv - h, 0.0).xy +
+    textureSampleLevel(vel, samp, uv + vec2f(h.x, -h.y), 0.0).xy + textureSampleLevel(vel, samp, uv + vec2f(-h.x, h.y), 0.0).xy);
+}
+
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
   let f = fract(p);
@@ -47,8 +55,8 @@ fn sharp(uv: vec2f) -> vec3f {
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let k = vec2f(1.0 / carry.aspect, 1.0);
-  let v0 = textureSampleLevel(vel, samp, uv, 0.0).xy;
-  let v1 = textureSampleLevel(vel, samp, uv - v0 * k * carry.dt * 0.5, 0.0).xy;
+  let v0 = current(uv);
+  let v1 = current(uv - v0 * k * carry.dt * 0.5);
   var c = sharp(uv - v1 * k * carry.dt);
   // Thin ink fades sooner than thick, which keeps the clear water clear.
   let sum = dot(c, vec3f(1.0));
@@ -66,7 +74,8 @@ fn sharp(uv: vec2f) -> vec3f {
     let r = s.r * (0.80 + 0.40 * vnoise(vec2f(across * 2.0 + 7.0, carry.time * 3.4)));
     c += s.ink * thread * smoothstep(r, r * 0.20, length(q)) * carry.dt;
   }
-  // Ink that reaches the bottom of the tank leaves the picture.
-  c *= 1.0 - smoothstep(0.985, 1.0, uv.y) * 0.2;
+  // Ink that reaches a wall of the tank thins away instead of piling up on it.
+  let wall = min(min(uv.x, 1.0 - uv.x) * carry.aspect, 1.0 - uv.y);
+  c *= 1.0 - smoothstep(0.045, 0.0, wall) * 0.10;
   return vec4f(min(c, vec3f(1.5)), 1.0);
 }

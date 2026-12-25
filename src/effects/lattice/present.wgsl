@@ -63,8 +63,9 @@ fn spill(uv: vec2f, r: f32) -> vec3f {
   let shell = at(uv);
   let root = shell.rgb / max(shell.a, 0.001);
   let ball = untone(root * root);
-  var col = mix(wall, ball, clamp(shell.a, 0.0, 1.0));
-  col += spill(uv, 0.030 * present.size / 0.27) * 0.20 + spill(uv, 0.11 * present.size / 0.27) * 0.26;
-  col = filmic(col * 1.12);
+  let haze = spill(uv, 0.030 * present.size / 0.27) * 0.20 + spill(uv, 0.11 * present.size / 0.27) * 0.26;
+  // Each side of the outline is exposed before they are blended: a blend of raw
+  // light burns out and leaves the edge in steps.
+  let col = mix(filmic((wall + haze) * 1.12), filmic((ball + haze) * 1.12), clamp(shell.a, 0.0, 1.0));
   return vec4f(col + dither(uv, 1.0 / present.texel), 1.0);
 }

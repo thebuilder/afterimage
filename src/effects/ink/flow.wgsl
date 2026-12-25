@@ -44,7 +44,7 @@ fn curl(uv: vec2f) -> f32 {
   let g = vec2f(abs(curl(uv + vec2f(t.x, 0.0))) - abs(curl(uv - vec2f(t.x, 0.0))),
     abs(curl(uv + vec2f(0.0, t.y))) - abs(curl(uv - vec2f(0.0, t.y))));
   let n = g / (length(g) + 1e-4);
-  u += vec2f(n.y, -n.x) * c * flow.swirl * 0.16;
+  u += vec2f(n.y, -n.x) * c * flow.swirl * 0.11;
 
   // Ink is heavier than water, so it sinks and mushrooms as it goes.
   let d = textureSampleLevel(dye, samp, uv, 0.0).rgb;
