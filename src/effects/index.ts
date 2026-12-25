@@ -2693,7 +2693,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ],
       techniques: ["analytic ray tracing", "soft shadows", "ambient occlusion", "ray traced reflection", "angular momentum"],
       notes:
-        "Spheres shrink from 0.128 to 0.056 up the mast and sit about half a radian apart, flaring by up to 0.48 at the top at full speed. The arms are thinner than a pixel can trace, so each is measured against the ray and blended by coverage. Spin is capped at 16 radians per second and friction has a three second time constant. The penumbra widens with distance from each sphere.",
+        "Spheres shrink from 0.116 to 0.056 up the mast and sit about 0.6 radians apart, flaring by up to 0.48 at the top at full speed. The arms are thinner than a pixel can trace, so each is measured against the ray and blended by coverage. Spin is capped at 16 radians per second and friction has a three second time constant. The penumbra widens with distance from each sphere.",
       source: "src/effects/whirl",
     },
     accent: "#f0805a",
