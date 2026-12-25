@@ -6,7 +6,7 @@ import { TEETH } from "./tune"
  */
 export const R = 2 // cylinder
 export const HALF = 7.7 // half its length
-export const PIN = 0.15 // how far a pin stands out
+export const PIN = 0.18 // how far a pin stands out
 export const COMB_Y = 0.24 // top of the teeth
 export const TIP_Z = R + 0.05
 export const PITCH = 15 / TEETH.length

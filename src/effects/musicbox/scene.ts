@@ -275,8 +275,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       // A tall screen looks along the cylinder, so all of it fits.
       const az = (tall ? 1.08 : 0.66) + sway.x * 0.05
       const el = (tall ? 0.53 : 0.47) - sway.y * 0.035
-      const dist = tall ? 74 : 33 * Math.max(1, 1.5 / camera.aspect)
+      const dist = tall ? 78 : 33 * Math.max(1, 1.5 / camera.aspect)
       look.set(tall ? 3.5 : 2.1, tall ? -1.4 : -0.75, tall ? 2.0 : 1.5)
+      // From there the steel looks straight into the window.
+      machine.gleam = tall ? 0.62 : 0.9
       bokeh.rotation.y = tall ? 0.42 : 0
       camera.position.set(look.x + Math.sin(az) * Math.cos(el) * dist, look.y + Math.sin(el) * dist, look.z + Math.cos(az) * Math.cos(el) * dist)
       camera.lookAt(look)
@@ -302,7 +304,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       renderer.clear()
       renderer.render(scene, camera)
       shown += dt
-      const focus = camera.position.distanceTo(hit.set(tall ? 5 : 2.2, 0.5, TIP_Z + 0.4))
+      const focus = camera.position.distanceTo(hit.set(tall ? 5 : 2.2, 0.5, TIP_Z + 1.5))
       lens.finish(focus, 0.62 * (focus / 30), t, THREE.MathUtils.smoothstep(shown, 0.02, 0.6))
     },
     dispose() {
