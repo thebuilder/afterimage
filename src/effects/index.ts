@@ -45,6 +45,8 @@ import latticePresent from "./lattice/present.wgsl"
 import latticeShadow from "./lattice/shadow.wgsl"
 
 import { createMisted } from "./misted/pipeline"
+import mistedStreet from "./misted/street.wgsl"
+import mistedBlur from "./misted/blur.wgsl"
 import mistedStep from "./misted/step.wgsl"
 import mistedPresent from "./misted/present.wgsl"
 
@@ -908,7 +910,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     },
     accent: "#ff7338",
     controls: [
-      ctl("size", "Type size", 30, 96, 1, 52),
+      ctl("size", "Type size", 48, 140, 1, 96),
       ctl("lamp", "Lamp", 0.4, 1.8, 0.01, 1),
       ctl("spin", "Spin", 0, 3, 0.01, 1),
     ],
@@ -1005,7 +1007,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("refog", "Refog", 0.2, 3, 0.01, 1),
       ctl("drips", "Drips", 0, 2.5, 0.01, 1),
     ],
-    create: (setup) => createMisted(setup, { step: mistedStep, present: mistedPresent }),
+    create: (setup) => createMisted(setup, { street: mistedStreet, blur: mistedBlur, step: mistedStep, present: mistedPresent }),
   },
   {
     id: "raking",

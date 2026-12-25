@@ -50,6 +50,8 @@ export function multipassSpecs(gpu, tgt) {
     misted: async () => {
       const { createMisted } = await import(path.join(root, "src/effects/misted/pipeline.ts"))
       return createMisted({ gpu, target: tgt, quality: 1 }, {
+        street: await load("src/effects/misted/street.wgsl"),
+        blur: await load("src/effects/misted/blur.wgsl"),
         step: await load("src/effects/misted/step.wgsl"),
         present: await load("src/effects/misted/present.wgsl"),
       })
