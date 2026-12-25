@@ -1,12 +1,15 @@
-// Lowlight Harbor: a pixel-art harbour at dusk. The lighthouse beams turn on
-// their own, the water mirrors everything above it, and every pixel is dithered
-// onto a sixteen-colour palette that can be swapped by index.
+// Lowlight Harbor: a pixel-art harbour at dusk. A town climbs the hill behind
+// the quay, the lighthouse turns on its rock, the water mirrors all of it, and
+// every pixel is dithered onto a sixteen-colour palette that can be swapped by
+// index.
 import { hash11 } from "./common.wgsl";
 
 struct Params {
   res: vec2f,
   mouse: vec2f,
   time: f32,
+  hand: vec4f,
+  tap: vec4f,
   palette: f32,
   rows: f32,
   beam: f32,
@@ -104,14 +107,70 @@ fn fbm(x0: f32) -> f32 {
 }
 
 fn layerH(i: i32, x: f32) -> f32 {
-  if (i == 0) { return H + 0.05 + 0.30 * pow(fbm(x * 1.9 + 3.0), 1.4); }
-  if (i == 1) { return H + 0.02 + 0.17 * fbm(x * 3.4 + 19.0); }
-  return H - 0.002 + 0.08 * fbm(x * 6.5 + 41.0);
+  if (i == 0) { return H + 0.05 + 0.34 * pow(fbm(x * 1.7 + 3.0), 1.5); }
+  if (i == 1) { return H + 0.02 + 0.19 * fbm(x * 3.0 + 19.0); }
+  return H - 0.002 + 0.09 * fbm(x * 6.5 + 41.0);
 }
 
-fn islandH(x: f32) -> f32 {
-  let m = max(0.0, 1.0 - abs(x - LX) / 0.16);
-  return H - 0.01 + 0.095 * pow(m, 1.3) + 0.012 * n1(x * 70.0) * m;
+/// The rock the lighthouse stands on: ledges, not a cone.
+fn rockH(x: f32) -> f32 {
+  let u = (x - LX) / 0.135;
+  let m = max(0.0, 1.0 - abs(u));
+  let step1 = floor(m * 5.0 + 0.9 * n1(x * 46.0)) / 5.0;
+  return H - 0.012 + 0.072 * smoothstep(0.0, 0.62, m) * mix(1.0, clamp(step1, 0.0, 1.0), 0.45) + 0.014 * n1(x * 95.0) * smoothstep(0.0, 0.2, m);
+}
+
+/// Height of the hill the town is built on.
+fn hillH(x: f32) -> f32 {
+  let u = (x - A * 0.80) / 0.42;
+  return H + 0.030 + 0.150 * exp(-u * u * 2.0) + 0.006 * n1(x * 40.0);
+}
+
+/// One row of houses standing on `foot`. Returns the colour and whether it is
+/// there. `dim` pushes the row back into the evening.
+fn houses(q: vec2f, foot: f32, w: f32, tall: f32, seed: f32, dim: i32) -> vec4f {
+  let k = floor(q.x / w);
+  let h = hash11(k * 3.7 + seed);
+  let h2 = hash11(k * 7.9 + seed + 5.0);
+  // Some plots are left empty, for trees and stairs.
+  if (h2 < 0.10) { return vec4f(0.0); }
+  let u = (fract(q.x / w) - 0.5) * w;
+  let half = w * (0.36 + 0.13 * h2);
+  let y = q.y - foot;
+  let wall = tall * (0.55 + 0.65 * h);
+  let roof = half * (0.75 + 0.6 * h2);
+  // Gable to the water, or eaves to it.
+  let gable = h2 > 0.45;
+  let top = wall + select(roof * 0.62 * step(abs(u), half * 1.05), roof * clamp(1.0 - abs(u) / half, 0.0, 1.0), gable);
+  // A chimney.
+  let cu = abs(u - half * (0.45 - 0.9 * fract(h * 9.0)));
+  if (y >= top && y < wall + roof * 0.85 && cu < PU * 1.6 && y > 0.0) { return vec4f(DUSK[1 + dim], 1.0); }
+  if (y < -0.04 || y >= top || abs(u) > half * select(1.05, 1.0, y < wall)) { return vec4f(0.0); }
+  if (y > wall) {
+    // The roof: two slopes, the one toward the moon a step lighter, tiled.
+    let lit = select(0, 1, u * sign(MOON.x - q.x) > 0.0 || !gable);
+    let tile = select(0, 1, (floor(y / PU) % 3.0) < 1.0);
+    return vec4f(DUSK[1 + dim + lit * (1 - tile * lit)], 1.0);
+  }
+  var c = mix(DUSK[3 + dim], DUSK[4 + dim], step(0.55, h));
+  if (h > 0.80) { c = DUSK[5]; }
+  // The side away from the moon, and the shade under the eaves.
+  if (u * sign(MOON.x - q.x) < -half * 0.45) { c = mix(c, DUSK[2], 0.6); }
+  if (wall - y < PU * 1.5) { c = DUSK[2]; }
+  // Windows, two or three to a floor, most of them lit.
+  let cols = floor(half * 2.0 / (PU * 6.0));
+  let gx = (u + half) / (half * 2.0) * max(cols, 2.0);
+  let gy = y / (PU * 9.0);
+  let fx = abs(fract(gx) - 0.5) * half * 2.0 / max(cols, 2.0);
+  let fy = abs(fract(gy) - 0.5) * PU * 9.0;
+  if (fx < PU * 1.3 && fy < PU * 2.1 && gy > 0.15 && gy < floor(wall / (PU * 9.0))) {
+    let room1 = hash11(k * 31.0 + floor(gx) * 7.0 + floor(gy) * 13.0 + seed);
+    // Now and then somebody turns a light on or off.
+    let day = step(0.30, fract(room1 * 17.0 + floor(T * 0.05 + room1 * 9.0) * 0.37));
+    c = mix(DUSK[1], select(DUSK[9], DUSK[15], room1 > 0.5), day);
+    if (fx > PU * 0.4 && day < 0.5) { c = DUSK[2]; }
+  }
+  return vec4f(c, 1.0);
 }
 
 /// Everything above the waterline. The water calls this again at a mirrored point.
@@ -124,27 +183,52 @@ fn above(q: vec2f) -> vec3f {
 
   // Stars: one hash per art pixel, each on its own twinkle clock.
   let s = h2(floor(q / PU));
-  if (s > 0.992) {
+  if (s > 0.9945) {
     let tw = 0.5 + 0.5 * sin(T * (1.5 + fract(s * 91.0) * 5.0) + s * 300.0);
-    col = mix(col, DUSK[10], tw * smoothstep(H + 0.12, H + 0.5, q.y));
+    col = mix(col, DUSK[10], tw * smoothstep(H + 0.16, H + 0.5, q.y));
   }
 
-  // Moon, with craters drawn as coarse 3x3-pixel blocks.
+  // Moon, with its seas drawn as a few coarse pixels.
   let md = length(q - MOON);
   col += DUSK[9] * exp(-md * 7.0) * 0.22 + DUSK[10] * exp(-md * 22.0) * 0.25;
   if (md < 0.062) {
     var mc = DUSK[10];
-    if (h2(floor((q - MOON) / (PU * 3.0)) + 7.0) > 0.78) { mc = DUSK[9]; }
-    if (dot(q - MOON, normalize(vec2f(-1.0, -0.6))) > 0.042) { mc = DUSK[9]; }
+    let mq = (q - MOON) / 0.062;
+    let sea = min(min(length(mq - vec2f(-0.30, 0.22)) - 0.30, length(mq - vec2f(0.12, 0.42)) - 0.20), min(length(mq - vec2f(0.28, -0.10)) - 0.24, length(mq - vec2f(-0.12, -0.42)) - 0.17));
+    if (sea < 0.0) { mc = DUSK[9]; }
+    if (dot(q - MOON, normalize(vec2f(-1.0, -0.6))) > 0.044) { mc = mix(DUSK[9], DUSK[8], 0.5); }
     col = mc;
   }
 
-  // A shooting star every seven seconds, from a hashed start and heading.
-  let cyc = floor(T / 7.0);
-  let age = T - cyc * 7.0;
-  if (age < 1.4) {
-    let st = vec2f(A * (0.3 + 0.6 * hash11(cyc * 3.1)), 0.8 + 0.15 * hash11(cyc * 5.7));
-    let ang = select(-0.45 - 0.3 * hash11(cyc), 3.14159 + 0.45 + 0.3 * hash11(cyc), hash11(cyc * 9.3) < 0.5);
+  // Long clouds, lit from below by what is left of the day and above by the moon.
+  let cx = q.x + T * 0.004;
+  for (var k = 0; k < 3; k++) {
+    let fk = f32(k);
+    let mid = H + 0.235 + 0.085 * fk + 0.02 * n1(cx * 1.1 + fk * 9.0);
+    let thick = 0.062 * smoothstep(0.50, 0.76, fbm(cx * (1.3 + 0.4 * fk) + fk * 17.0 + 3.0)) * (0.7 + 0.6 * n1(cx * 13.0 + fk));
+    let d = q.y - mid;
+    if (thick > PU * 2.0 && d > -thick * 0.30 && d < thick) {
+      let v = d / max(thick, 1e-4);
+      col = mix(mix(DUSK[7], DUSK[8], 0.35 - 0.2 * fk), mix(DUSK[4], DUSK[5], 0.6 - 0.25 * fk), smoothstep(-0.40, 0.35, v));
+      if (v > 0.72 && md < 0.45) { col = mix(col, DUSK[8], 0.5); }
+    }
+  }
+
+  // A shooting star every nine seconds, from a hashed start and heading, and
+  // one from wherever you touch the sky.
+  for (var k = 0; k < 2; k++) {
+    let cyc = floor(T / 9.0);
+    var age = T - cyc * 9.0;
+    var st = vec2f(A * (0.3 + 0.6 * hash11(cyc * 3.1)), 0.8 + 0.15 * hash11(cyc * 5.7));
+    var seed = cyc;
+    if (k == 1) {
+      age = params.tap.z;
+      st = vec2f(params.tap.x * A, 1.0 - params.tap.y);
+      seed = params.tap.w + 40.0;
+      if (st.y < H + 0.12) { continue; }
+    }
+    if (age > 1.4) { continue; }
+    let ang = select(-0.45 - 0.3 * hash11(seed), 3.14159 + 0.45 + 0.3 * hash11(seed), hash11(seed * 9.3) < 0.5);
     let d = vec2f(cos(ang), sin(ang));
     let head = st + d * age * 0.75;
     let tail = head - d * min(age, 0.35) * 0.75;
@@ -152,28 +236,31 @@ fn above(q: vec2f) -> vec3f {
     let ba = head - tail;
     let hh = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
     if (length(pa - ba * hh) < PU * 0.95) {
-      col = mix(col, DUSK[10], clamp(hh * (1.0 - age / 1.4) * 1.3, 0.0, 1.0));
+      col = mix(col, DUSK[10], clamp(hh * (1.0 - age / 1.4) * 1.6, 0.0, 1.0));
     }
   }
 
-  // Three ridgelines, far to near, rim-lit on the slopes that face the moon.
+  // Three ridgelines, far to near. Their flanks are cut by gullies that run
+  // down from the crest, so one side of each catches the moon.
   for (var i = 0; i < 3; i++) {
     let fi = f32(i);
     let x = q.x + PAR * (0.015 + 0.035 * fi);
     let hy = layerH(i, x);
     if (q.y < hy) {
-      var lc = DUSK[2];
-      var rim = DUSK[4];
-      var rimW = 1.5;
-      var fogA = 0.15;
-      if (i == 0) { lc = mix(DUSK[4], DUSK[5], 0.5); rim = DUSK[8]; rimW = 2.5; fogA = 0.55; }
-      if (i == 1) { lc = DUSK[3]; rim = DUSK[5]; fogA = 0.35; }
-      let e = PU * 1.5;
-      let dh = (layerH(i, x + e) - layerH(i, x - e)) / (2.0 * e);
-      let lit = dot(normalize(vec2f(-dh, 1.0)), normalize(MOON - q));
-      if (hy - q.y < PU * rimW && lit > 0.55) { lc = rim; }
-      if (i == 0 && q.y > H + 0.27) { lc = mix(lc, DUSK[9], 0.55); }
-      let fog = (1.0 - smoothstep(H, H + 0.09 + 0.05 * (2.0 - fi), q.y)) * fogA;
+      let down = hy - q.y;
+      let run = 1.0 - 0.45 * n1(x * 9.0 + fi * 5.0);
+      let a = layerH(i, x + down * run);
+      let b = layerH(i, x - down * run);
+      let face = (a - b) / max(down, PU * 2.0) * sign(MOON.x - q.x) * -1.0;
+      var dark = DUSK[2];
+      var light = DUSK[3];
+      var fogA = 0.20;
+      if (i == 0) { dark = DUSK[4]; light = mix(DUSK[5], DUSK[6], 0.35); fogA = 0.60; }
+      if (i == 1) { dark = DUSK[3]; light = DUSK[4]; fogA = 0.38; }
+      var lc = mix(dark, light, smoothstep(-0.25, 0.55, face + 0.5 * (n1(x * 60.0 + down * 30.0) - 0.5)));
+      // The last of the snow on the far tops.
+      if (i == 0) { lc = mix(lc, DUSK[8], 0.75 * smoothstep(0.17, 0.27, q.y - H + 0.05 * (n1(x * 38.0) - 0.5)) * smoothstep(-0.1, 0.35, face)); }
+      let fog = (1.0 - smoothstep(H, H + 0.10 + 0.05 * (2.0 - fi), q.y)) * fogA;
       col = mix(lc, DUSK[7], fog);
     }
   }
@@ -197,45 +284,143 @@ fn above(q: vec2f) -> vec3f {
     let gain = (0.65 + 0.45 * facing) * params.beam;
     let beam = smoothstep(cone, cone * 0.45, perp) * fwd * exp(-along * 0.85) * gain;
     let core = smoothstep(cone * 0.3, 0.0, perp) * fwd * exp(-along * 1.6) * gain;
-    light += beam * 0.6 + core * 0.5 + step(0.988, h2(floor((q + vec2f(T * 0.01, T * 0.004)) / PU))) * beam;
+    light += beam * 0.42 + core * 0.45 + step(0.990, h2(floor((q + vec2f(T * 0.01, T * 0.004)) / PU))) * beam * 0.6;
   }
   col = mix(col, DUSK[15], clamp(light, 0.0, 1.0));
-  // Flash when a beam points straight out of the screen.
-  let flash = pow(max(cos(ROT), cos(ROT + 3.14159265)), 24.0) * params.beam;
-  col += DUSK[15] * exp(-length(v) * mix(34.0, 15.0, flash)) * (0.9 + 0.5 * flash);
 
-  // Island.
-  if (q.y < islandH(q.x)) {
-    var ic = DUSK[1];
-    let e = PU * 1.5;
-    let dh = (islandH(q.x + e) - islandH(q.x - e)) / (2.0 * e);
-    if (islandH(q.x) - q.y < PU * 1.5 && dot(normalize(vec2f(-dh, 1.0)), normalize(MOON - q)) > 0.5) { ic = DUSK[3]; }
+  // The town: a wooded hill, two rows of houses up it, a church, and the quay.
+  let tx = q.x + PAR * 0.10;
+  let tq = vec2f(tx, q.y);
+  let hill = hillH(tx);
+  if (tx > A * 0.80 - 0.62) {
+    if (q.y < hill + 0.010 * n1(tx * 60.0)) {
+      col = mix(DUSK[1], DUSK[2], step(0.62, n1(tx * 70.0 + q.y * 190.0)) * step(0.0, hill - q.y));
+    }
+    // The church: a square tower with a clock, and a spire.
+    let ch = (tx - (A * 0.80 - 0.155)) / 1.45;
+    let cb = hillH(A * 0.80 - 0.155) - 0.01;
+    let cyy = (q.y - cb) / 1.35;
+    if (abs(ch) < 0.0125 && cyy > 0.0 && cyy < 0.088) {
+      col = select(DUSK[4], DUSK[5], ch * sign(MOON.x - q.x) > 0.0);
+      if (length(vec2f(ch, cyy - 0.070)) < 0.0062) { col = DUSK[9]; }
+      if (abs(ch) < PU * 0.9 && cyy > 0.030 && cyy < 0.045) { col = DUSK[15]; }
+      if (cyy > 0.084) { col = DUSK[2]; }
+    }
+    if (cyy >= 0.088 && abs(ch) < 0.0145 * (1.0 - (cyy - 0.088) / 0.085)) { col = select(DUSK[1], DUSK[3], ch * sign(MOON.x - q.x) > 0.0); }
+    if (cyy >= 0.165 && cyy < 0.186 && abs(ch) < PU * 0.5) { col = DUSK[9]; }
+    let span = smoothstep(0.40, 0.36, abs(tx - A * 0.80));
+    if (span > 0.5) {
+      let up1 = houses(tq + vec2f(0.013, 0.0), H + 0.082 + 0.052 * exp(-pow((tx - A * 0.80) / 0.20, 2.0)), 0.064, 0.050, 3.0, 1);
+      if (up1.a > 0.5 && q.y > H + 0.03) { col = mix(up1.rgb, DUSK[5], 0.10); }
+    }
+    if (abs(tx - A * 0.80) < 0.50) {
+      let down1 = houses(tq, H + 0.016, 0.082, 0.078, 11.0, 0);
+      if (down1.a > 0.5) { col = down1.rgb; }
+    }
+    // The quay wall, its lamps, and what is moored there.
+    if (q.y < H + 0.017 && abs(tx - A * 0.80) < 0.56) {
+      col = mix(DUSK[2], DUSK[1], step(0.5, fract(q.y / PU * 0.25 + floor(tx / (PU * 7.0)) * 0.5)));
+      if (q.y > H + 0.0135) { col = DUSK[4]; }
+    }
+    let lk = round(tx / 0.115);
+    let lx = tx - lk * 0.115;
+    if (abs(lk * 0.115 - A * 0.80) < 0.56) {
+      if (abs(lx) < PU * 0.55 && q.y > H + 0.017 && q.y < H + 0.050) { col = DUSK[0]; }
+      let bulb = length(vec2f(lx, q.y - H - 0.053));
+      if (bulb < PU * 1.6) { col = DUSK[10]; }
+      col += DUSK[15] * exp(-bulb * 85.0) * 0.32;
+    }
+    // Fishing boats: hull, wheelhouse, mast and stays, riding the swell.
+    let bk = round((tx - 0.03) / 0.150);
+    let bh = hash11(bk * 5.3 + 2.0);
+    let bxx = tx - 0.03 - bk * 0.150 - (bh - 0.5) * 0.05;
+    let sway = floor(sin(T * 1.1 + bk * 2.0) * 1.2) * PU;
+    let by2 = q.y - H - sway;
+    if (abs(bk * 0.150 + 0.03 - A * 0.80) < 0.47) {
+      if (by2 < 0.017 && by2 > -0.01 && abs(bxx) < 0.031 + by2 * 0.6) {
+        col = select(DUSK[0], select(DUSK[6], DUSK[13], bh > 0.5), by2 > 0.006);
+        if (by2 > 0.0135) { col = DUSK[9]; }
+      }
+      if (by2 >= 0.017 && by2 < 0.033 && abs(bxx + 0.012) < 0.0085) {
+        col = DUSK[8];
+        if (by2 > 0.022 && by2 < 0.028) { col = DUSK[1]; }
+        if (by2 > 0.030) { col = DUSK[5]; }
+      }
+      let mast = 0.075 + 0.03 * bh;
+      if (by2 >= 0.017 && by2 < mast && abs(bxx - 0.006) < PU * 0.55) { col = DUSK[0]; }
+      let stay = abs(abs(bxx - 0.006) - (mast - by2) * 0.40);
+      if (by2 >= 0.017 && by2 < mast && stay < PU * 0.45 && abs(bxx) < 0.031) { col = mix(col, DUSK[1], 0.55); }
+    }
+  }
+
+  // The rock, in ledges, lit along each edge that faces the moon.
+  let rock = rockH(q.x);
+  if (q.y < rock && abs(q.x - LX) < 0.135) {
+    let grain = n1(q.x * 62.0 + floor(q.y / (PU * 3.0)) * 3.1);
+    var ic = select(DUSK[0], DUSK[1], grain > 0.42);
+    if (grain > 0.74 && q.x > LX - 0.02) { ic = DUSK[2]; }
+    let edge = rockH(q.x + PU * 1.5);
+    if (rock - q.y < PU * 1.6 && edge < rock + PU) { ic = select(DUSK[3], DUSK[5], q.x > LX); }
+    // Weed, and white water where the swell breaks on it.
+    let wash = H + 0.002 + 0.0035 * sin(T * 1.2 + q.x * 60.0) + 0.005 * n1(q.x * 90.0 + T * 0.7);
+    if (q.y < wash) { ic = select(DUSK[14], DUSK[9], n1(q.x * 70.0 + T) > 0.62); }
     col = ic;
   }
 
-  // Lighthouse: striped tapering tower, gallery, lantern room, roof.
-  let ax = q.x - LX;
+  // The keeper's cottage beside the tower.
   let side = sign(MOON.x - LX);
-  if (q.y > Y0 - 0.01 && q.y < Y1) {
+  let hq = vec2f(q.x - LX - 0.046, q.y - Y0 + 0.012);
+  if (hq.y > -0.02 && hq.y < 0.020 && abs(hq.x) < 0.021) {
+    col = select(DUSK[5], DUSK[7], hq.x * side > -0.008);
+    if (abs(hq.x + 0.009) < PU * 1.4 && abs(hq.y - 0.009) < PU * 1.6) { col = DUSK[15]; }
+    if (abs(hq.x - 0.007) < PU * 1.5 && hq.y < 0.013) { col = DUSK[1]; }
+  }
+  if (hq.y >= 0.020 && hq.y < 0.035 && abs(hq.x) < 0.024 - (hq.y - 0.020) * 0.75) { col = select(DUSK[1], DUSK[3], hq.x * side > 0.0 || (floor(hq.y / PU) % 2.0) < 1.0); }
+  if (abs(hq.x - 0.012) < PU * 1.4 && hq.y >= 0.026 && hq.y < 0.043) { col = DUSK[2]; }
+
+  // The lighthouse: a tapering tower in bands, rounded by four tones, with its
+  // gallery, lantern room and dome.
+  let ax = q.x - LX;
+  if (q.y > Y0 - 0.02 && q.y < Y1) {
     let f = (q.y - Y0) / (Y1 - Y0);
-    let hw = mix(0.017, 0.011, f);
+    // It flares toward its foot, like the trunk of a tree.
+    let hw = mix(0.0165, 0.0115, smoothstep(0.0, 0.8, f)) + 0.0085 * exp(-max(f, 0.0) * 7.0);
     if (abs(ax) < hw) {
-      let red = (floor((q.y - Y0) / 0.032) % 2.0) < 1.0;
-      var tc = select(DUSK[9], DUSK[6], red);
-      if (ax * side < -hw * 0.25) { tc = select(DUSK[5], DUSK[4], red); }
-      if (abs(ax) < PU * 1.2 && (abs(f - 0.35) < 0.025 || abs(f - 0.68) < 0.025)) { tc = DUSK[15]; }
+      let red = (floor((q.y - Y0 + 0.02) / 0.042) % 2.0) < 1.0;
+      let turn = ax * side / hw + (bayer4(floor(q / PU)) - 0.5) * 0.35;
+      var ramp4 = array<vec3f, 4>(DUSK[5], DUSK[8], DUSK[9], DUSK[10]);
+      if (red) { ramp4 = array<vec3f, 4>(DUSK[3], DUSK[5], DUSK[6], DUSK[7]); }
+      let step2 = i32(clamp((turn + 1.0) * 2.0 - 0.25 - 0.9 * smoothstep(0.75, 1.0, turn), 0.0, 3.0));
+      var tc = ramp4[step2];
+      if (abs(ax + 0.002) < PU * 1.2 && (abs(f - 0.30) < 0.020 || abs(f - 0.56) < 0.018 || abs(f - 0.82) < 0.016)) { tc = DUSK[15]; }
+      if (abs(ax) < PU * 2.1 && f > -0.05 && f < 0.085) { tc = DUSK[1]; }
+      // The gallery's shade.
+      if (Y1 - q.y < PU * 2.5) { tc = DUSK[2]; }
       col = tc;
     }
   }
-  if (q.y >= Y1 && q.y < Y1 + 0.007 && abs(ax) < 0.017) { col = DUSK[1]; }
-  if (q.y >= Y1 + 0.007 && q.y < Y1 + 0.033 && abs(ax) < 0.0105) {
+  if (q.y >= Y1 - PU && q.y < Y1 + 0.006 && abs(ax) < 0.0205) { col = select(DUSK[1], DUSK[4], q.y > Y1 + 0.006 - PU * 1.1); }
+  if (q.y >= Y1 + 0.006 && q.y < Y1 + 0.019 && abs(ax) < 0.0205) {
+    let post = abs(fract(ax / (PU * 4.0) + 0.5) - 0.5) * 4.0;
+    if (post < 0.5 || q.y > Y1 + 0.019 - PU * 1.05) { col = DUSK[1]; }
+  }
+  if (q.y >= Y1 + 0.006 && q.y < Y1 + 0.038 && abs(ax) < 0.0118) {
     let fl = 0.85 + 0.15 * sin(T * 9.0) * sin(T * 3.7);
     col = mix(DUSK[9], DUSK[15], fl);
+    if (length(vec2f(ax, q.y - LAMP.y)) < 0.0062) { col = DUSK[10]; }
+    let bar = abs(fract(ax / 0.0079 + 0.5) - 0.5) * 0.0079;
+    if (bar < PU * 0.45 && abs(ax) > PU) { col = DUSK[2]; }
   }
-  let ry = q.y - (Y1 + 0.033);
-  if (ry >= 0.0 && ry < 0.02 && abs(ax) < 0.0135 * (1.0 - ry / 0.02) + PU * 0.5) {
-    col = select(DUSK[4], DUSK[1], ax * side < 0.0);
+  let ry = q.y - (Y1 + 0.038);
+  if (ry >= 0.0 && ry < 0.019 && abs(ax) < 0.0148 * sqrt(max(1.0 - ry * ry / (0.019 * 0.019), 0.0)) + PU * 0.3) {
+    col = select(DUSK[3], DUSK[5], ax * side > 0.003);
+    if (ax * side < -0.005) { col = DUSK[1]; }
   }
+  if (ry >= 0.018 && ry < 0.032 && abs(ax) < PU * 0.55) { col = DUSK[1]; }
+
+  // The lamp's glare lies over tower and dome when a beam points at you.
+  let flash = pow(max(cos(ROT), cos(ROT + 3.14159265)), 24.0) * params.beam;
+  col += DUSK[15] * exp(-length(v) * mix(40.0, 17.0, flash)) * (0.62 + 0.6 * flash);
   return col;
 }
 
@@ -264,14 +449,14 @@ fn bayer4(a: vec2f) -> f32 { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
   T = params.time;
   let q = (cell + 0.5) / R.y;
 
-  LX = select(A * 0.4, A * 0.24, A < 1.0);
-  Y0 = H + 0.085;
-  Y1 = Y0 + 0.17;
-  LAMP = vec2f(LX, Y1 + 0.02);
+  LX = select(A * 0.36, A * 0.25, A < 1.0);
+  Y0 = H + 0.062;
+  Y1 = Y0 + 0.215;
+  LAMP = vec2f(LX, Y1 + 0.021);
 
   let m = vec2f(params.mouse.x * A, 1.0 - params.mouse.y);
   PAR = params.mouse.x - 0.5;
-  MOON = vec2f(A * 0.77 + sin(T * 0.04) * 0.015 - PAR * 0.008, 0.76);
+  MOON = vec2f(A * select(0.77, 0.66, A < 1.0) + sin(T * 0.04) * 0.015 - PAR * 0.008, select(0.76, 0.815, A < 1.0));
   // One full turn of the lamp every twelve seconds.
   ROT = T * 0.5236;
 
@@ -296,19 +481,35 @@ fn bayer4(a: vec2f) -> f32 { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
       off += w * 0.012;
       rb += w;
     }
-    // The pointer disturbs the water it hovers over.
-    if (m.y < H) {
+    // The hand stirs the water it hovers over, and a tap drops a stone in it.
+    if (m.y < H && params.hand.x > 0.01) {
       for (var j = 0; j < 2; j++) {
         let age = fract(T * 0.8 + f32(j) * 0.5) * 2.5;
-        let w = ring(q, m, age, 1.0);
+        let w = ring(q, m, age, 0.8) * params.hand.x;
         off += w * 0.012;
+        rb += w;
+      }
+    }
+    let stone = vec2f(params.tap.x * A, 1.0 - params.tap.y);
+    if (stone.y < H && params.tap.z < 5.0) {
+      for (var j = 0; j < 3; j++) {
+        let w = ring(q, stone, max(params.tap.z - f32(j) * 0.28, 0.0), 1.5) * step(f32(j) * 0.28, params.tap.z);
+        off += w * 0.016;
         rb += w;
       }
     }
 
     let rq = vec2f(q.x + off, H + d * 1.12 + PU * 0.5);
-    col = above(rq) * vec3f(0.6, 0.64, 0.92);
+    col = above(rq) * vec3f(0.74, 0.62, 0.86);
     col = mix(col, DUSK[11], smoothstep(0.0, 1.0, pr) * 0.6);
+    // Swell: short dashes, longer and further apart toward you, light on the
+    // side that leans to the sky and dark behind.
+    let lineN = n1(q.x / PU * mix(0.16, 0.045, pr) + row * 5.7 + T * (0.35 + 0.3 * hash11(row)));
+    let thisRow = hash11(row * 1.7 + 3.0);
+    if (thisRow > 0.45) {
+      col = mix(col, mix(DUSK[5], DUSK[12], smoothstep(0.1, 0.8, pr)), 0.55 * smoothstep(0.66, 0.78, lineN));
+      col = mix(col, DUSK[1], 0.45 * smoothstep(0.30, 0.20, lineN));
+    }
     if (d < PU * 1.2) { col = mix(col, DUSK[8], 0.45); }
 
     // Moon glitter: a column of sparks that breaks up with distance.
@@ -316,7 +517,7 @@ fn bayer4(a: vec2f) -> f32 { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
     let gw = 0.016 + pr * 0.06;
     let g = step(0.66, n1(q.x / PU * 0.9 + row * 7.3 + T * 3.5)) * smoothstep(gw, gw * 0.25, gx);
     if (g > 0.45) { col = select(DUSK[9], DUSK[10], h2(vec2f(row, floor(q.x / PU))) > 0.55); }
-    col = mix(col, DUSK[14], clamp(rb * 0.35, 0.0, 0.6));
+    col = mix(col, DUSK[8], clamp(rb * 0.55, 0.0, 0.75));
 
     // A boat crossing on the swell, lantern lit.
     let bx = (T * 0.014) % (A + 0.3) - 0.15 + PAR * 0.06;

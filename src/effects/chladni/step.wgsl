@@ -5,9 +5,9 @@
 import { hash21 } from "../../shaders/common.wgsl";
 import { plateMode } from "./mode.wgsl";
 
-
 struct Sim {
   mode: vec4f, // n, m, sign, how close to resonance
+  strike: vec4f, // a blow on the plate: where in u, its age, its strength
   dt: f32,
   time: f32,
   bow: f32,
@@ -26,7 +26,12 @@ fn motion(u: vec2f) -> vec3f {
   // spacing so a fine pattern forms as quickly as a coarse one.
   let v = -0.9 * drive * g.x * g.yz / (3.14159265 * k);
   let a = g.x * 0.5;
-  return vec3f(v, 0.026 + 0.1 * clamp(drive, 0.0, 1.5) * a * a);
+  // A blow runs out from where it landed and carries the sand along with it.
+  let away = u - sim.strike.xy;
+  let front = length(away) - sim.strike.z * 1.3;
+  let blow = sim.strike.w * exp(-sim.strike.z * 3.0) * exp(-front * front * 90.0);
+  let push = away / max(length(away), 0.01) * blow * 0.55;
+  return vec3f(v + push, 0.020 + 0.1 * clamp(drive, 0.0, 1.5) * a * a + 0.06 * blow);
 }
 
 fn rho(c: vec2i, n: vec2i) -> f32 {

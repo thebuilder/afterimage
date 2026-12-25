@@ -1,171 +1,238 @@
-// Raking Light: a raked gravel garden lit by a sun you hold. The relief is
-// fixed; only the light moves. High light flattens it to a pale field, low
-// raking light pulls every groove and stone shadow out of the surface.
-import { simplex2d } from "@vgpu/wgsl-std/noise/simplex";
-import { hash21 } from "../../shaders/common.wgsl";
+// Raking Light: a dry garden late in the day. Pale gravel raked into furrows,
+// four split boulders in collars of moss, a few maple leaves come down from
+// somewhere, and a sun low enough to draw every line.
+import { hash21, filmic, dither } from "../../shaders/common.wgsl";
+import { stones, footprint, noise3 } from "./stones.wgsl";
 
-struct Params {
-  light: vec4f,
-  sun: vec4f,
+struct View {
   res: vec2f,
   time: f32,
-  rake: f32,
-  depth: f32,
-  drift: f32,
-  _p0: f32,
-  _p1: f32,
+  wide: f32,
+  eye: vec4f,     // the camera, and its focal length in screen heights
+  fwd: vec4f,     // where it looks, and where that lands across the screen
+  sun: vec4f,     // toward the sun, and where the look lands down the screen
+  tone: vec4f,    // the sun's colour
+  size: vec2f,    // the patch of ground that is kept
+  middle: vec2f,
 }
-@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(0) var bed: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> view: View;
 
-const TAU: f32 = 6.2831853;
-const SAND = vec3f(0.95, 0.9, 0.82);
-const STONE = vec3f(0.44, 0.43, 0.41);
-const MOSS = vec3f(0.34, 0.36, 0.26);
-
-struct Garden {
-  h: f32,
-  stone: f32,
-  moss: f32,
-  ridge: f32,
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x), mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x), u.y);
 }
+fn h22(p: vec2f) -> vec2f { return vec2f(hash21(p + 3.1), hash21(p + 17.7)); }
 
-fn stoneAt(i: i32, hw: f32) -> vec3f {
-  // x as a fraction of the half-width so the composition survives any aspect;
-  // portrait screens get a taller, tighter arrangement with smaller stones.
-  let wide = smoothstep(0.8, 1.4, 2.0 * hw);
-  var land = vec3f(0.44 * hw, 0.31, 0.04);
-  var tall = vec3f(-0.4 * hw, 0.38, 0.032);
-  if (i == 0) {
-    land = vec3f(0.12 * hw, 0.07, 0.092);
-    tall = vec3f(0.18 * hw, 0.12, 0.066);
-  } else if (i == 1) {
-    land = vec3f(0.56 * hw, -0.18, 0.058);
-    tall = vec3f(0.45 * hw, -0.16, 0.042);
+fn ground(p: vec2f) -> vec3f { return textureSampleLevel(bed, samp, (p - view.middle) / view.size + 0.5, 0.0).rgb; }
+fn high(p: vec2f) -> f32 { return ground(p).r; }
+
+/// How much of the sun the stones let through to a point.
+fn cast1(p: vec3f, l: vec3f) -> f32 {
+  var s = 1.0;
+  var t = 0.012;
+  for (var i = 0; i < 26; i++) {
+    let q = p + l * t;
+    if (q.y > 0.34) { break; }
+    let d = stones(q, view.wide);
+    s = min(s, 0.5 + 0.5 * d / (0.045 * t + 0.002));
+    if (s < 0.01) { return 0.0; }
+    t += clamp(d * 0.85, 0.010, 0.20);
+    if (t > 1.7) { break; }
   }
-  return mix(tall, land, wide);
+  return smoothstep(0.0, 1.0, s);
 }
 
-/// Polynomial smooth minimum, so the rings of neighbouring stones merge into
-/// one shape instead of meeting at a seam.
-fn smin(a: f32, b: f32, k: f32) -> f32 {
-  let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
-  return mix(b, a, h) - k * h * (1.0 - h);
+/// The branches of a tree out of sight, on the wall of air between it and here:
+/// broad soft patches of shade that stir now and then.
+fn boughs(p: vec2f) -> f32 {
+  let q = p * 1.5 + vec2f(0.05 * sin(view.time * 0.5), 0.04 * cos(view.time * 0.37));
+  let big = vnoise(q * 1.3 + 4.0) * 0.6 + vnoise(q * 3.1 + 1.0) * 0.4;
+  let leaf = vnoise(q * 9.0 + vec2f(view.time * 0.05, 0.0)) * 0.55 + vnoise(q * 21.0) * 0.45;
+  return smoothstep(0.50, 0.66, big + (leaf - 0.5) * 0.34);
 }
 
-/// A raked ridge: rounded crest, flatter trough, from a phase in rake widths.
-fn ridgeOf(phase: f32) -> f32 {
-  let c = 0.5 + 0.5 * cos(phase * TAU);
-  return c * c * (3.0 - 2.0 * c);
+/// A Japanese maple leaf, tip up, one unit from stalk to point: distance-like,
+/// negative inside. y holds how near the pixel is to a vein.
+fn maple(p: vec2f) -> vec2f {
+  let a = atan2(p.x, p.y);
+  let r = length(p);
+  let k = a / 0.80;
+  let id = clamp(round(k), -3.0, 3.0);
+  let m = (a - id * 0.80);
+  let long = 1.0 - 0.10 * id * id + 0.018 * abs(id * id * id);
+  // Each finger is a narrow blade that meets its neighbours in the palm.
+  let x = abs(sin(m)) * r;
+  let y = cos(m) * r / long;
+  let saw = 0.012 * abs(fract(y * 15.0) - 0.5);
+  let blade = x - 0.400 * pow(clamp(y, 0.0, 1.0), 0.70) * pow(clamp(1.0 - y, 0.0, 1.0), 0.92) - saw * step(0.25, y);
+  let d = max(blade, y - 1.0);
+  let stalk = max(abs(p.x + 0.12 * p.y * p.y) - 0.014, max(p.y, -p.y - 0.75));
+  return vec2f(min(min(d, r - 0.33), stalk), x);
 }
 
-fn garden(p: vec2f) -> Garden {
-  let hw = 0.5 * params.res.x / max(params.res.y, 1.0);
-  let wide = smoothstep(0.8, 1.4, 2.0 * hw);
-  let s = 0.026 * params.rake;
-  let warp = simplex2d(p * vec2f(1.6, 2.4) + 3.0);
-  // Hand-raked: the depth of the cut wanders a little along the rows.
-  let amp = 0.0027 * params.depth * (0.88 + 0.12 * warp);
-
-  var g = Garden(0.0, 0.0, 0.0, 0.0);
-  var hs = 0.0;
-  var field = 1e3;
-  for (var i = 0; i < 3; i++) {
-    let st = stoneAt(i, hw);
-    let q = (p - st.xy) * vec2f(1.0, 1.18);
-    // Stones are not circles: a slow wobble in their outline.
-    let a = atan2(q.y, q.x);
-    let d = length(q) * (1.0 + 0.09 * sin(a * 3.0 + f32(i) * 2.1) + 0.05 * sin(a * 5.0 + f32(i)));
-    let r = st.z;
-    let k = clamp(1.0 - (d * d) / (r * r), 0.0, 1.0);
-    if (k > 0.0) {
-      // Weathered faces: low lumps across the dome.
-      let lumps = 1.0 + 0.05 * sin(q.x * 70.0 + f32(i)) * sin(q.y * 64.0 - f32(i) * 2.0);
-      hs = max(hs, 0.8 * r * sqrt(k) * lumps);
-    }
-    g.stone = max(g.stone, smoothstep(r * 1.005, r * 0.97, d));
-    g.moss = max(g.moss, smoothstep(r * 1.14, r * 1.02, d) * smoothstep(r * 0.94, r * 1.0, d));
-    // Distance out from the stone's edge, merged smoothly with the others.
-    field = smin(field, d - r, 0.05);
+const LEAVES: i32 = 8;
+fn leafAt(i: i32) -> vec4f {
+  let f = f32(i);
+  let h = h22(vec2f(f * 3.7, 1.0));
+  if (view.wide > 0.5) {
+    let at = array<vec2f, 8>(vec2f(0.10, 0.12), vec2f(0.74, 0.19), vec2f(-0.36, -0.44), vec2f(0.80, -0.30), vec2f(0.27, 0.46), vec2f(-0.72, -0.02), vec2f(1.22, 0.02), vec2f(0.58, -0.66))[i];
+    return vec4f(at, h.x * 6.28, 0.050 + 0.022 * h.y);
   }
-
-  // The rake circles each stone a whole number of times, so the outermost
-  // ring sits exactly on the border of its zone.
-  let rings = floor(mix(4.0, 6.0, wide));
-  let zone = rings * s;
-  let ring = ridgeOf(field / s) * (1.0 - smoothstep(zone + 0.25 * s, zone + 0.55 * s, field));
-  // The straight rows stop short of that border, as the rake lifts before
-  // the last ring, so the two patterns never cut across each other.
-  let rows = ridgeOf((p.y + 0.014 * warp) / s) * smoothstep(zone + 0.45 * s, zone + 1.1 * s, field);
-  g.ridge = ring + rows;
-  g.h = max(amp * g.ridge, hs);
-  return g;
-}
-
-fn heightAt(p: vec2f) -> f32 {
-  return garden(p).h;
+  let at = array<vec2f, 8>(vec2f(-0.22, -0.12), vec2f(0.02, 0.10), vec2f(0.33, -0.66), vec2f(-0.36, -0.52), vec2f(0.38, 0.02), vec2f(-0.12, 0.52), vec2f(0.05, -1.05), vec2f(0.20, 0.62))[i];
+  return vec4f(at, h.x * 6.28, 0.050 + 0.022 * h.y);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let aspect = params.res.x / max(params.res.y, 1.0);
-  let p = vec2f((uv.x - 0.5) * aspect, 0.5 - uv.y);
-  let L = normalize(params.light.xyz);
+  let aspect = view.res.x / max(view.res.y, 1.0);
+  let fwd = view.fwd.xyz;
+  let right = vec3f(1.0, 0.0, 0.0);
+  let up = cross(right, fwd);
+  let rd = normalize(fwd * view.eye.w + right * (uv.x - view.fwd.w) * aspect + up * (view.sun.w - uv.y));
+  let ro = view.eye.xyz;
+  let L = view.sun.xyz;
+  let flatL = normalize(L.xz);
+  let steep = L.y / max(length(L.xz), 1e-3);
+  let sky = vec3f(0.33, 0.41, 0.55);
 
-  let g = garden(p);
-  let e = 1.25 / params.res.y;
-  let hx = heightAt(p + vec2f(e, 0.0));
-  let hy = heightAt(p + vec2f(0.0, e));
-  // Gravel grain: every few pixels a grain tilts its own way, so the surface
-  // glitters faintly instead of reading as smooth plastic.
-  let gc = floor(p * params.res.y * 0.55);
-  let tilt = vec2f(hash21(gc), hash21(gc + 31.7)) - 0.5;
-  var n = normalize(vec3f(-(hx - g.h) / e + tilt.x * 0.22 * (1.0 - g.stone), -(hy - g.h) / e + tilt.y * 0.22 * (1.0 - g.stone), 1.0));
-  // Rock is rough at every scale: pits, chips and a gritty crystalline grain
-  // bend the normal so light breaks up across the stone instead of sliding.
-  var rough = 0.0;
-  if (g.stone > 0.0) {
-    let rq = p * 90.0;
-    let b1 = vec2f(simplex2d(rq), simplex2d(rq + 17.3));
-    let b2 = vec2f(simplex2d(rq * 3.1 + 5.0), simplex2d(rq * 3.1 + 41.0));
-    rough = simplex2d(p * 34.0 + 9.0);
-    n = normalize(n + vec3f(b1 * 0.2 + b2 * 0.12 + tilt * 0.2, 0.0) * g.stone);
+  let tg = -ro.y / rd.y;
+  let px = tg / (view.res.y * view.eye.w);
+
+  // The stones, looked for between their tops and the ground.
+  var t = (0.30 - ro.y) / rd.y;
+  var hit = false;
+  for (var i = 0; i < 44; i++) {
+    let d = stones(ro + rd * t, view.wide);
+    if (d < 0.0008) { hit = true; break; }
+    t += d * 0.92;
+    if (t > tg) { break; }
   }
 
-  // Soft shadow: march toward the sun over the height field.
-  let horiz = max(length(L.xy), 1e-3);
-  let dir = L.xy / horiz;
-  let slope = L.z / horiz;
-  var shadow = 1.0;
-  var t = 0.0012;
-  for (var i = 0; i < 16; i++) {
-    let ray = g.h + t * slope + 0.0004;
-    let dh = ray - heightAt(p + dir * t);
-    shadow = min(shadow, clamp(6.0 * dh / t + 0.5, 0.0, 1.0));
-    if (shadow < 0.01 || ray > 0.07) { break; }
-    t = t * 1.33 + 0.0008;
+  var col = vec3f(0.0);
+  if (hit) {
+    let p = ro + rd * t;
+    let e = vec2f(1.0, -1.0) * 0.0014;
+    var n = normalize(e.xyy * stones(p + e.xyy, view.wide) + e.yyx * stones(p + e.yyx, view.wide) + e.yxy * stones(p + e.yxy, view.wide) + e.xxx * stones(p + e.xxx, view.wide));
+    let g1 = noise3(p * 90.0);
+    let g2 = noise3(p * 210.0 + 7.0);
+    n = normalize(n + (vec3f(g1, noise3(p * 90.0 + 31.0), noise3(p * 90.0 + 57.0)) - 0.5) * 0.42 + (vec3f(g2, noise3(p * 210.0 + 3.0), noise3(p * 210.0 + 91.0)) - 0.5) * 0.34);
+    // Blue-grey granite: darker in the beds of the stone, salt and pepper close to.
+    let bedding = noise3(vec3f(p.x * 5.0, p.y * 24.0 + p.x * 6.0, p.z * 5.0));
+    var a = mix(vec3f(0.115, 0.125, 0.140), vec3f(0.245, 0.240, 0.235), bedding * 0.7 + 0.3 * noise3(p * 12.0));
+    a *= 0.72 + 0.55 * g2;
+    // Lichen in pale rosettes, moss where the wet sits.
+    let ros = noise3(p * 26.0 + 5.0) + 0.42 * noise3(p * 74.0) + 0.34 * noise3(p * 230.0) - 0.20;
+    a = mix(a, vec3f(0.46, 0.47, 0.36) * (0.75 + 0.4 * g1), smoothstep(0.90, 1.02, ros) * smoothstep(-0.1, 0.5, n.y) * 0.8);
+    let wetness = noise3(p * 9.0 + 2.0) * 0.8 + 0.30 * n.y - p.y * 4.2;
+    let moss = smoothstep(0.18, 0.40, wetness + 0.25 * (g1 - 0.5));
+    a = mix(a, mix(vec3f(0.050, 0.080, 0.016), vec3f(0.180, 0.220, 0.045), g1 * 0.6 + g2 * 0.4), moss);
+    let open = clamp(stones(p + n * 0.05, view.wide) / 0.05, 0.0, 1.0) * mix(0.35, 1.0, smoothstep(0.0, 0.09, p.y));
+    let lit = max(dot(n, L), 0.0) * cast1(p + n * 0.004, L) * (1.0 - 0.55 * boughs(p.xz - flatL * p.y / max(steep, 0.1)));
+    let back = 0.5 - 0.5 * n.y;
+    col = a * (view.tone.rgb * lit * 3.4 + sky * (0.55 + 0.45 * n.y) * 0.75 * open + view.tone.rgb * vec3f(0.42, 0.36, 0.28) * back * open * 0.8);
+    let hv = normalize(L - rd);
+    col += view.tone.rgb * pow(max(dot(n, hv), 0.0), 24.0) * 0.14 * lit * (1.0 - moss);
+  } else {
+    // The gravel stands a little above the plane, so look again at its height.
+    var p = ro.xz + rd.xz * tg;
+    for (var i = 0; i < 2; i++) { p = ro.xz + rd.xz * ((high(p) - ro.y) / rd.y); }
+    let here = ground(p);
+    let e = max(view.size.x / f32(textureDimensions(bed).x) * 1.2, px);
+    let grad = vec2f(high(p + vec2f(e, 0.0)) - high(p - vec2f(e, 0.0)), high(p + vec2f(0.0, e)) - high(p - vec2f(0.0, e))) / (2.0 * e);
+
+    // Every pebble: a rounded chip lying its own way, in its own grey.
+    let size = 0.0056;
+    let q = mat2x2f(0.81, 0.59, -0.59, 0.81) * p / size;
+    let c = floor(q);
+    var d1 = 9.0;
+    var d2 = 9.0;
+    var who = vec2f(0.0);
+    var to = vec2f(0.0);
+    for (var j = -1; j <= 1; j++) {
+      for (var i = -1; i <= 1; i++) {
+        let id = c + vec2f(f32(i), f32(j));
+        let o = id + h22(id) - q;
+        let d = dot(o, o);
+        if (d < d1) { d2 = d1; d1 = d; who = id; to = o; } else if (d < d2) { d2 = d; }
+      }
+    }
+    to = mat2x2f(0.81, -0.59, 0.59, 0.81) * to;
+    let seen = clamp(1.6 - px / size * 3.2, 0.0, 1.0);
+    let h = hash21(who + 71.0);
+    let tilt = h22(who + 40.0) - 0.5;
+    let gap = sqrt(d2) - sqrt(d1);
+    let moss = here.b;
+    var n = normalize(vec3f(-grad.x, 1.0, -grad.y) + vec3f(-to.x * 0.75 + tilt.x * 0.55, 0.0, -to.y * 0.75 + tilt.y * 0.55) * seen * (1.0 - moss));
+    var a = mix(vec3f(0.50, 0.485, 0.46), vec3f(0.70, 0.675, 0.63), h);
+    a = mix(a, vec3f(0.30, 0.30, 0.31), step(0.86, hash21(who + 5.0)) * 0.75 * seen);
+    a = mix(a, vec3f(0.62, 0.50, 0.38), step(0.90, hash21(who + 9.0)) * 0.6 * seen);
+    a *= 1.0 - 0.50 * seen * smoothstep(0.24, 0.0, gap);
+    a *= 0.90 + 0.18 * vnoise(p * 3.0);
+    // Gravel that has just been turned is still damp underneath.
+    a *= 1.0 - 0.24 * here.g;
+    // Moss: soft cushions with a nap that catches the light.
+    if (moss > 0.01) {
+      let m1 = vnoise(p * 260.0);
+      let m2 = vnoise(p * 620.0 + 4.0);
+      let green = mix(vec3f(0.040, 0.062, 0.016), vec3f(0.150, 0.172, 0.044), m1 * 0.5 + m2 * 0.3 + 0.35 * vnoise(p * 18.0));
+      a = mix(a, green, moss);
+      n = normalize(n + vec3f(m1 - 0.5, 0.0, m2 - 0.5) * 0.9 * moss);
+    }
+
+    // The furrows shade one another; a short walk toward the sun is enough.
+    var self1 = 1.0;
+    for (var i = 1; i <= 9; i++) {
+      let w = f32(i) * 0.0052;
+      self1 = min(self1, 0.5 + (here.r + 0.0006 + w * steep - high(p + flatL * w)) / (0.0034 + w * 0.17));
+    }
+    self1 = clamp(self1, 0.0, 1.0);
+    let stand = vec3f(p.x, here.r + 0.002, p.y);
+    let shade = cast1(stand, L) * (1.0 - 0.62 * boughs(p));
+    let foot = footprint(p, view.wide);
+    let near = 1.0 - 0.72 * exp(-max(foot, 0.0) * 26.0);
+    // Down in a furrow there is less sky.
+    let low = mix(0.68, 1.0, smoothstep(0.0, 0.0075, here.r));
+
+    var lift = 0.0;
+    // Leaves lie on the ridges with the sun half through them.
+    for (var i = 0; i < LEAVES; i++) {
+      let f = leafAt(i);
+      let o = p - f.xy;
+      if (dot(o, o) > f.w * f.w * 1.9) { continue; }
+      let cs = cos(f.z);
+      let sn = sin(f.z);
+      let turn = mat2x2f(cs, sn, -sn, cs);
+      let under = maple(turn * (o + flatL * 0.0075) / f.w).x * f.w;
+      lift = max(lift, smoothstep(0.003, -0.002, under));
+    }
+    let sunny = max(dot(n, L), 0.0) * self1 * shade * (1.0 - 0.80 * lift);
+    col = a * (view.tone.rgb * sunny * 3.5 + sky * (0.55 + 0.45 * n.y) * 0.72 * near * low * (1.0 - 0.35 * lift));
+    for (var i = 0; i < LEAVES; i++) {
+      let f = leafAt(i);
+      let o = p - f.xy;
+      if (dot(o, o) > f.w * f.w * 1.6) { continue; }
+      let cs = cos(f.z);
+      let sn = sin(f.z);
+      let lf = mat2x2f(cs, sn, -sn, cs) * o / f.w;
+      let m = maple(lf);
+      let on = smoothstep(px * 0.7, -px * 0.7, m.x * f.w);
+      if (on <= 0.0) { continue; }
+      let hh = hash21(vec2f(f32(i), 4.0));
+      var red = mix(vec3f(0.330, 0.022, 0.016), vec3f(0.520, 0.105, 0.026), hh * 0.8 + 0.35 * vnoise(lf * 3.0 + f32(i) * 5.0) - 0.1);
+      red *= 0.80 + 0.35 * vnoise(lf * 12.0);
+      red = mix(red, vec3f(0.56, 0.22, 0.09), smoothstep(0.016, 0.002, m.y) * 0.45 * step(-0.1, lf.y));
+      // It curls: each finger is a shallow gutter.
+      let ln = normalize(vec3f(lf.x * 0.5 + 0.35 * sin(atan2(lf.x, lf.y) * 7.85), 1.0, -lf.y * 0.4));
+      col = mix(col, red * (view.tone.rgb * (max(dot(ln, L), 0.0) * 2.9 + 0.40) * shade + sky * 0.42), on);
+    }
   }
 
-  let diffuse = max(dot(n, L), 0.0) * shadow;
-  // Sky fill from above, cooler than the sun, and less of it in the troughs.
-  let cavity = mix(0.86, 1.0, clamp(g.ridge, 0.0, 1.0)) * mix(1.0, 0.9, g.moss);
-  let sky = vec3f(0.78, 0.8, 0.84) * (0.5 + 0.25 * n.z) * cavity;
-
-  // Gravel grain, and a few darker pebbles.
-  let grain = hash21(floor(p * params.res.y * 0.9));
-  var albedo = SAND * (0.93 + 0.1 * grain);
-  albedo = mix(albedo, MOSS * (0.8 + 0.4 * grain), g.moss * 0.85);
-  // Weathered granite: broad mottling, a salt-and-pepper grain, and pale
-  // patches of lichen on the upper faces.
-  let speck = 0.8 + 0.12 * simplex2d(p * 14.0) + 0.22 * (grain - 0.5) + 0.08 * rough;
-  let lichen = smoothstep(0.35, 0.75, simplex2d(p * 22.0 + 3.0)) * 0.35;
-  let rock = mix(STONE * speck, vec3f(0.62, 0.62, 0.55), lichen);
-  albedo = mix(albedo, rock, g.stone);
-
-  // A high sun is stronger, but exposure follows it, the way an eye or a
-  // camera would, so noon reads as a pale field rather than a white-out.
-  let exposure = mix(1.3, 0.62, smoothstep(0.25, 1.1, params.sun.w));
-  var col = albedo * (params.sun.rgb * diffuse * exposure + sky * 0.55);
-
-  col *= 1.0 - 0.28 * dot(uv - 0.5, uv - 0.5);
-  col += (hash21(uv * params.res) - 0.5) / 255.0;
-  return vec4f(pow(col, vec3f(0.92)), 1.0);
+  // Quieter in the lower left, where the title sits.
+  col *= 1.0 - 0.16 * smoothstep(0.95, 0.2, length((uv - vec2f(0.0, 1.0)) / vec2f(0.7, 0.7)));
+  col = pow(filmic(col * 0.92), vec3f(1.0 / 1.75));
+  col *= 1.0 - 0.24 * smoothstep(0.5, 1.1, length((uv - 0.5) * vec2f(1.1, 1.0)));
+  return vec4f(col + dither(uv, view.res), 1.0);
 }

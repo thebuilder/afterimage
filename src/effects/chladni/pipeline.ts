@@ -22,17 +22,32 @@ const PAIRS = 2
  * plate barely moves, so the sand only settles near a whole number.
  */
 const MODES: readonly (readonly [number, number, number])[] = [
-  [1, 4, -1],
-  [2, 5, 1],
-  [3, 4, -1],
-  [1, 6, -1],
+  [2, 5, -1],
+  [3, 5, 1],
   [2, 7, 1],
-  [3, 6, -1],
-  [4, 7, 1],
+  [4, 7, -1],
   [3, 8, -1],
   [5, 8, 1],
   [4, 9, -1],
+  [6, 9, 1],
+  [5, 10, -1],
+  [3, 11, 1],
 ]
+
+/** Where the camera stands, and where the plate's middle lands on the screen. */
+function camera(aspect: number, t: number) {
+  const wide = Math.min(1, Math.max(0, (aspect - 0.6) / 0.7))
+  const pitch = 1.06 - 0.24 * wide
+  const far = 6
+  const focal = (far * Math.min(0.60, aspect * 0.52)) / 1.36
+  return {
+    eye: [0, far * Math.sin(pitch), far * Math.cos(pitch)] as const,
+    focal,
+    cx: 0.5 + 0.17 * wide,
+    cy: 0.43 + 0.05 * wide,
+    turn: 0.46 + 0.05 * Math.sin(t * 0.13),
+  }
+}
 
 /** How much the plate rings at note position t: full on a resonance, nothing halfway. */
 function resonance(t: number) {
@@ -56,6 +71,8 @@ export function createChladni(setup: EffectSetup, src: ChladniSources): EffectIn
   let seeded = false
   let note: number | null = null
   let hold = 0
+  let was = false
+  let blow: { x: number; y: number; age: number; power: number } = { x: 0, y: 0, age: 99, power: 0 }
 
   return {
     render(frame: Frame, tgt: Target, inputs: FrameInputs) {
@@ -88,7 +105,34 @@ export function createChladni(setup: EffectSetup, src: ChladniSources): EffectIn
       const mode: [number, number, number, number] = [n, m, s, resonance(note)]
       const bow = inputs.controls.bow ?? 1
 
-      const sim = { mode, dt: dt / (2 * PAIRS), time: t, bow, seed: seeded ? 0 : 1 }
+      // A press is a knock on the plate: the sand jumps away from it in a ring.
+      const cam = camera(tgt.size[0] / Math.max(tgt.size[1], 1), t)
+      const pressed = inputs.pressed ?? false
+      blow.age += dt
+      if (pressed && (!was || blow.age > 0.9)) {
+        const aspect = tgt.size[0] / Math.max(tgt.size[1], 1)
+        const [, ey, ez] = cam.eye
+        const far = Math.hypot(ey, ez)
+        const x = (inputs.mouse[0] - cam.cx) * aspect
+        const y = cam.cy - inputs.mouse[1]
+        // The look through the pointer, met with the plate's level.
+        const ry = (-ey / far) * cam.focal + (ez / far) * y
+        const rz = (-ez / far) * cam.focal - (ey / far) * y
+        const k = -ey / ry
+        const [wx, wz] = [x * k, ez + rz * k]
+        const [c, s2] = [Math.cos(cam.turn), Math.sin(cam.turn)]
+        blow = { x: c * wx + s2 * wz, y: -s2 * wx + c * wz, age: 0, power: 1 }
+      }
+      was = pressed
+
+      const sim = {
+        strike: [blow.x * 0.5 + 0.5, blow.y * 0.5 + 0.5, blow.age, blow.power],
+        mode,
+        dt: dt / (2 * PAIRS),
+        time: t,
+        bow,
+        seed: seeded ? 0 : 1,
+      }
       seeded = true
       there.set({ sim })
       back.set({ sim })
@@ -101,13 +145,13 @@ export function createChladni(setup: EffectSetup, src: ChladniSources): EffectIn
         state: a.color,
         view: {
           mode,
+          eye: [...cam.eye, cam.focal],
+          at: [cam.cx, cam.cy, cam.turn, 0],
+          strike: [blow.x, blow.y, blow.age, blow.power],
           res: tgt.size,
           time: t,
           sand: inputs.controls.sand ?? 1,
           bow,
-          _p0: 0,
-          _p1: 0,
-          _p2: 0,
         },
       })
       frame.pass(tgt, present)

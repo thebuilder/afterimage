@@ -1,169 +1,308 @@
-// Draw the lido from above: a pale stone deck, a bullnose coping, and the
-// pool, whose tiled floor is laced with caustics. The light a patch of water
-// sends to the floor is focused by how the surface curves there, so the
-// brightness is the inverse of how much the surface's refraction stretches
-// area: 1 / det(I - D * Hessian).
-import { hash21 } from "../../shaders/common.wgsl";
+// The lido in the sun: pale stone with a palm's shadow on it, a rounded coping,
+// and deep blue water with a rubber ring adrift. The look through a pixel is
+// followed down to the water, bent, and followed on to the tiles, so the wall
+// and floor swim as they should; the light on them comes from light.wgsl.
+import { hash21, filmic, dither } from "../../shaders/common.wgsl";
 
 struct View {
-  texel: vec2f,
   res: vec2f,
-  wall: vec4f,   // water where dot(s, wall.xy) > wall.z; wall.w: lane centre along the wall
   time: f32,
-  aspect: f32,
-  sun: f32,      // caustic strength
-  depth: f32,    // how deep the pool reads
+  sun: f32,        // strength of the threads of light
+  eye: vec4f,      // the camera over the pool, and its focal length
+  fwd: vec4f,      // where it looks; where that lands across the screen
+  right: vec4f,    // screen right in the pool's axes; where the look lands down the screen
+  field: vec4f,    // the patch of water that is simulated: middle and size
+  ring: vec4f,     // the rubber ring: where, how high it rides, its turn
+  tilt: vec4f,     // how it leans, across and along; depth of the pool; lane's middle
 }
-@group(0) @binding(0) var state: texture_2d<f32>;
-@group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<uniform> view: View;
+@group(0) @binding(0) var slope: texture_2d<f32>;
+@group(0) @binding(1) var light: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var<uniform> view: View;
 
-const TILE = 0.024;
-const N_WAVES = 7;
-
-fn h(uv: vec2f) -> f32 {
-  // Stored a hundred times larger, so half floats keep the fine curvature.
-  return textureSampleLevel(state, samp, uv, 0.0).r * 0.01;
-}
+// Axes: x runs from the wall out over the water, z along the wall, y up.
+/// Toward the sun, high over the deck.
+const SUN: vec3f = vec3f(-0.420, 0.840, -0.343);
+/// The same light once it is in the water.
+const DEEP: vec3f = vec3f(-0.316, 0.914, -0.258);
+const TILE: f32 = 0.062;
+const MAJOR: f32 = 0.42;
+const MINOR: f32 = 0.135;
 
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
   let f = fract(p);
   let u = f * f * (3.0 - 2.0 * f);
-  let a = hash21(i);
-  let b = hash21(i + vec2f(1.0, 0.0));
-  let c = hash21(i + vec2f(0.0, 1.0));
-  let d = hash21(i + vec2f(1.0, 1.0));
-  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  return mix(mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x), mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x), u.y);
 }
-
 fn fbm(p: vec2f) -> f32 {
-  return 0.55 * vnoise(p) + 0.3 * vnoise(p * 2.13 + 7.1) + 0.15 * vnoise(p * 4.37 - 3.3);
+  return 0.52 * vnoise(p) + 0.28 * vnoise(p * 2.13 + 7.1) + 0.14 * vnoise(p * 4.37 - 3.3) + 0.06 * vnoise(p * 9.1 + 2.0);
+}
+fn fieldUv(p: vec2f) -> vec2f { return (p - view.field.xy) / view.field.z + 0.5; }
+
+/// Shade of a palm standing behind the camera: fronds of long leaflets, swaying.
+fn palm(p: vec2f) -> f32 {
+  var shade = 0.0;
+  for (var i = 0; i < 4; i++) {
+    let f = f32(i);
+    let sway = 0.05 * sin(view.time * (0.55 + 0.1 * f) + f * 2.0) + 0.02 * sin(view.time * 1.7 + f);
+    let a = -0.15 + f * 0.40 + sway;
+    let q0 = p - select(vec2f(-2.05, -1.75), vec2f(-3.55, -2.75), view.res.x >= view.res.y);
+    var q = vec2f(q0.x * cos(a) + q0.y * sin(a), -q0.x * sin(a) + q0.y * cos(a));
+    let long = 3.3 - 0.35 * abs(f - 1.4);
+    let u = clamp(q.x / long, 0.0, 1.0);
+    // The rib bends down under its own weight.
+    q.y -= 0.42 * u * u * (1.0 - 0.3 * f);
+    // Leaflets sweep forward and droop at their ends, none spaced quite alike.
+    let along = q.x - abs(q.y) * 0.72 - q.y * q.y * (0.55 + 0.5 * u) + 0.05 * (vnoise(vec2f(q.x * 5.0, abs(q.y) * 1.5 + f * 7.0 + sign(q.y))) - 0.5);
+    let k = along / 0.118;
+    let id = floor(k);
+    let reach = 0.62 * sin(clamp(along / long, 0.0, 1.0) * 2.7 + 0.35) * (0.52 + 0.70 * hash21(vec2f(id, f + sign(q.y))));
+    let v = abs(q.y) / max(reach, 0.01);
+    // The higher a leaf hangs the softer its shade.
+    let high = 0.10 + 0.34 * u + 0.22 * v;
+    let slim = 0.30 + 0.12 * hash21(vec2f(id, f + 3.0));
+    let leaf = (1.0 - 0.35 * high) * smoothstep(slim + high * 0.5, slim - high * 0.5, abs(fract(k) - 0.5) + 0.24 * v * v) * smoothstep(1.05, 0.62, v) * step(0.0, along) * step(along, long);
+    let stem = 0.030 * (1.0 - 0.85 * u);
+    let rib = smoothstep(stem + 0.012, stem - 0.008, abs(q.y)) * smoothstep(1.0, 0.86, u) * step(0.0, q.x) * step(q.x, long);
+    shade = max(shade, max(leaf, rib));
+  }
+  return shade;
 }
 
-/// A sharp, tileable net of light like sun through a rippling surface: a few
-/// rounds of a self-warping trig map, after the well-known Shadertoy water
-/// caustic. One unit of p is one cell of the tiling.
-fn net(p: vec2f, t: f32) -> f32 {
-  let q = (fract(p) - 0.5) * 6.2831853 - 250.0;
-  var i = q;
-  var c = 1.0;
-  let inten = 0.005;
-  for (var k = 0; k < 4; k++) {
-    let tk = t * (1.0 - 3.5 / f32(k + 1));
-    i = q + vec2f(cos(tk - i.x) + sin(tk + i.y), sin(tk - i.y) + cos(tk + i.x));
-    c += 1.0 / length(vec2f(q.x / (sin(i.x + tk) / inten), q.y / (cos(i.y + tk) / inten)));
-  }
-  c /= 4.0;
-  c = 1.17 - pow(c, 1.4);
-  return clamp(pow(abs(c), 8.0), 0.0, 2.0);
+/// The ring's own space, and its distance.
+fn toRing(p: vec3f) -> vec3f {
+  let q = p - vec3f(view.ring.x, view.ring.z, view.ring.y);
+  return vec3f(q.x, q.y - q.x * view.tilt.x - q.z * view.tilt.y, q.z);
+}
+fn torus(p: vec3f) -> f32 { return length(vec2f(length(p.xz) - MAJOR, p.y)) - MINOR; }
+
+/// How much sun a point misses because the ring is in the way.
+fn ringShade(p: vec2f, soft: f32) -> f32 {
+  let d = abs(length(p - view.ring.xy) - MAJOR) - MINOR;
+  return smoothstep(soft, -soft, d);
+}
+
+/// Vinyl in fat stripes, coral and white, with a welded seam round the inside.
+fn vinyl(q: vec3f, n0: vec3f, rd: vec3f, sun: f32) -> vec3f {
+  let a = atan2(q.z, q.x) + view.ring.w;
+  // Soft vinyl is never quite tight: it puckers toward the welds.
+  let inner = smoothstep(0.02, 0.12, length(q.xz) - MAJOR + MINOR);
+  let pucker = (vnoise(vec2f(a * 13.0, q.y * 9.0)) - 0.5) * 0.10 + sin(a * 46.0 + 3.0 * vnoise(vec2f(a * 5.0, 1.0))) * 0.13 * (1.0 - inner);
+  let n = normalize(n0 + vec3f(-sin(a - view.ring.w), 0.0, cos(a - view.ring.w)) * pucker);
+  let k = a / 6.2831853 * 12.0;
+  let f = abs(fract(k) - 0.5);
+  let red = smoothstep(0.235, 0.265, f) * 1.0;
+  var c = mix(vec3f(0.88, 0.86, 0.80), vec3f(0.90, 0.085, 0.060), red * step(fract(k * 0.5), 0.5) + red * step(0.5, fract(k * 0.5)));
+  let seam = abs(length(q.xz) - MAJOR + MINOR * 0.96);
+  c *= 1.0 - 0.35 * smoothstep(0.012, 0.004, seam);
+  let dif = max(dot(n, SUN), 0.0);
+  // Thin and full of air: light comes through from the far side.
+  let through = pow(clamp(1.0 - abs(dot(n, SUN)), 0.0, 1.0), 2.0) * 0.18;
+  let sky = 0.5 + 0.5 * n.y;
+  var o = c * (vec3f(1.0, 0.95, 0.86) * (dif * 2.1 * sun + through) + vec3f(0.34, 0.50, 0.66) * sky * 0.80 + vec3f(0.05, 0.42, 0.50) * (1.0 - sky) * 0.95);
+  let r = reflect(rd, n);
+  let fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+  o += (vec3f(0.55, 0.75, 1.0) * (0.35 + 0.5 * smoothstep(0.0, 0.8, r.y))) * fres * 0.9;
+  o += vec3f(1.0, 0.97, 0.90) * smoothstep(0.985, 0.996, dot(r, SUN)) * 5.0 * sun;
+  // Wrinkles where it is pinched at the welds.
+  return o * (0.95 + 0.08 * sin(a * 70.0) * smoothstep(0.05, 0.0, seam));
+}
+
+/// Mosaic on the floor and walls: small glass tiles, each fired its own blue.
+fn mosaic(p: vec2f, px: f32, line: f32) -> vec3f {
+  let k = p / TILE;
+  let id = floor(k);
+  let f = fract(k);
+  let e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * TILE;
+  let h = hash21(id + 0.5);
+  var c = mix(vec3f(0.50, 0.80, 0.86), vec3f(0.70, 0.92, 0.94), h);
+  c = mix(c, vec3f(0.27, 0.63, 0.80), step(0.86, hash21(id + 9.1)));
+  c = mix(c, vec3f(0.018, 0.050, 0.180) * (0.8 + 0.6 * h), line);
+  // Fine joints vanish before they can shimmer.
+  let w = 0.0038;
+  let grout = clamp((w + px * 0.5 - e) / px, 0.0, 1.0) * min(1.0, 2.0 * w / px + 0.15);
+  return mix(c, vec3f(0.62, 0.74, 0.76) * (1.0 - 0.35 * line), grout * 0.75);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let aspect = view.aspect;
-  let s = vec2f(uv.x * aspect, 1.0 - uv.y);
-  let px = 1.0 / max(view.res.y, 1.0);
-  let n = view.wall.xy;
-  let perp = vec2f(-n.y, n.x);
-  let w = dot(s, n) - view.wall.z;
+  let aspect = view.res.x / max(view.res.y, 1.0);
+  let fwd = view.fwd.xyz;
+  let right = view.right.xyz;
+  let up = cross(right, fwd);
+  let rd = normalize(fwd * view.eye.w + right * (uv.x - view.fwd.w) * aspect + up * (view.right.w - uv.y));
+  let ro = view.eye.xyz;
+  let t0 = -ro.y / rd.y;
+  let p = ro + rd * t0;
+  let px = t0 / (view.res.y * view.eye.w);
+  let foot = px / max(-rd.y, 0.2);
+  let sunlight = vec3f(1.0, 0.95, 0.85);
+  let skylight = vec3f(0.36, 0.55, 0.85);
+  let deep = view.tilt.z;
 
-  // Wind waves: a few gentle travelling sines. They only wobble the floor and
-  // nudge the caustic net; the net itself comes from net() below.
-  let dirs = array<f32, N_WAVES>(0.3, 1.25, 2.2, 2.9, 3.9, 4.7, 5.6);
-  let lens = array<f32, N_WAVES>(0.19, 0.13, 0.155, 0.105, 0.17, 0.085, 0.12);
-  var wave = vec2f(0.0);
-  for (var i = 0; i < N_WAVES; i++) {
-    let a = dirs[i];
-    let k = 6.2831853 / lens[i];
-    let kv = vec2f(cos(a), sin(a)) * k;
-    let ph = dot(kv, s) - sqrt(k) * 0.42 * view.time + f32(i) * 1.7;
-    wave += (0.9 / k) * vec2f(cos(a), sin(a)) * cos(ph);
+  var col = vec3f(0.0);
+  let lip = 0.085;       // how far the coping overhangs and rounds over
+  let level = 0.10;      // the water stands this far below the deck
+  // The deck is a little higher than the water: meet it first.
+  let tD = (level - ro.y) / rd.y;
+  let d = ro + rd * tD;
+
+  // Water. Its slope bends the look; small capillary ripples only bend the sky.
+  let ws = textureSampleLevel(slope, samp, fieldUv(p.xz), 0.0).rgb;
+  if (d.x > 0.0) {
+    let n = normalize(vec3f(-ws.x, 1.0, -ws.y));
+    var into = refract(rd, n, 0.752);
+    if (dot(into, into) < 0.5) { into = rd; }
+    // On to the floor, or to the wall under the coping if that comes first.
+    var tt = deep / max(-into.y, 0.05);
+    var hit = p + into * tt;
+    var wall = false;
+    if (hit.x < 0.0) {
+      wall = true;
+      tt = p.x / max(-into.x, 1e-4);
+      hit = p + into * tt;
+    }
+    // Where the sunlight that reaches this point came through the surface.
+    let up1 = -hit.y / DEEP.y;
+    let gate = hit.xz + DEEP.xz * up1;
+    var sun = 0.0;
+    // Colours part a little on the way down, so the threads have warm and cool sides.
+    let base = hit.xz + DEEP.xz * deep * 0.0;
+    let spread = vec2f(0.006, 0.004);
+    let g0 = fieldUv(gate);
+    let thread = vec3f(
+      textureSampleLevel(light, samp, g0 + spread / view.field.z, 0.0).r,
+      textureSampleLevel(light, samp, g0, 0.0).r,
+      textureSampleLevel(light, samp, g0 - spread / view.field.z, 0.0).r);
+    // The coping shades a band of the floor, the ring a hoop of it.
+    let edge = smoothstep(0.02, 0.16, gate.x) * (1.0 - 0.85 * ringShade(gate, 0.05 + 0.03 * up1));
+    let caustic = mix(vec3f(1.0), pow(max(thread, vec3f(0.0)), vec3f(1.7)), clamp(view.sun, 0.0, 1.8) * mix(0.35, 1.0, clamp(-hit.y / deep, 0.0, 1.0)));
+    let along = hit.z - view.tilt.w;
+    var tile = vec3f(0.0);
+    var face = 1.0;
+    if (wall) {
+      // A dark band of tile at the waterline, then the same blue as the floor.
+      let band = step(-hit.y, 0.19) * step(0.06, -hit.y);
+      tile = mosaic(vec2f(hit.z, hit.y), foot, band);
+      face = 0.42;
+      sun = 0.30;
+    } else {
+      let ae = foot * 0.75;
+      let lane = smoothstep(ae, -ae, abs(along) - TILE * 2.0) * smoothstep(-ae, ae, hit.x - TILE * 15.0);
+      let bar = smoothstep(ae, -ae, abs(hit.x - TILE * 18.0) - TILE * 2.0) * smoothstep(ae, -ae, abs(along) - TILE * 8.0);
+      tile = mosaic(vec2f(hit.x, along), foot, max(lane, bar));
+      sun = 1.0;
+      // It is dimmer in the corner where the floor meets the wall.
+      face = 0.45 + 0.55 * smoothstep(0.0, 0.55, hit.x);
+    }
+    let path = tt + up1 * 0.9;
+    let fade = exp(-path * vec3f(0.62, 0.075, 0.036) * 1.12);
+    col = tile * (sunlight * caustic * edge * sun * 1.55 + skylight * 0.50 * face) * fade;
+    // Light scattered back by the water itself.
+    col += vec3f(0.004, 0.115, 0.170) * (1.0 - exp(-tt * 0.42)) * (0.55 + 0.45 * edge);
+
+    // The surface: sky, a pale cloud, and the sun where a facet finds it.
+    let tiny = vec2f(vnoise(p.xz * 21.0 + view.time * 1.3) - vnoise(p.xz * 21.0 - view.time * 1.1 + 4.0), vnoise(p.xz * 19.0 - view.time * 1.2 + 9.0) - vnoise(p.xz * 19.0 + view.time * 1.4)) * 0.045;
+    let ns = normalize(vec3f(-ws.x - tiny.x, 1.0, -ws.y - tiny.y));
+    let r = reflect(rd, ns);
+    let fres = 0.02 + 0.98 * pow(1.0 - max(dot(ns, -rd), 0.0), 5.0);
+    let cloud = smoothstep(0.42, 0.75, fbm(r.xz / max(r.y, 0.1) * 1.3 + 3.0));
+    let sky = mix(vec3f(0.28, 0.52, 0.95), vec3f(1.25, 1.25, 1.22), cloud * 0.8);
+    col = mix(col, sky, fres * 1.4);
+    let glint = max(dot(r, SUN), 0.0);
+    col += vec3f(1.0, 0.96, 0.88) * (smoothstep(0.9925, 0.9985, glint) * 5.0 + pow(glint, 70.0) * 0.10) * (1.0 - ringShade(p.xz, 0.04));
+    // The ring and the coping stand mirrored in it, close in.
+    let near = ringShade(p.xz - r.xz / max(r.y, 0.2) * 0.10, 0.06);
+    col = mix(col, vec3f(0.62, 0.20, 0.17), near * fres * 3.0);
+    // Water climbs the stone, and the shade under the lip is deep.
+    col *= 1.0 - 0.55 * smoothstep(0.10, 0.0, p.x);
   }
 
-  // Ripples from the simulation. Curvature is differenced over two texels,
-  // which is blind to the grid-scale chatter a wave solver leaves behind.
-  let ox = vec2f(view.texel.x, 0.0);
-  let oy = vec2f(0.0, view.texel.y);
-  let e = view.texel.y;
-  let c0 = h(uv);
-  let rip = vec2f(h(uv + ox) - h(uv - ox), h(uv - oy) - h(uv + oy)) / (2.0 * e);
-  let hr = h(uv + 2.0 * ox);
-  let hl = h(uv - 2.0 * ox);
-  let hu = h(uv - 2.0 * oy);
-  let hd = h(uv + 2.0 * oy);
-  let hru = h(uv + 2.0 * (ox - oy));
-  let hrd = h(uv + 2.0 * (ox + oy));
-  let hlu = h(uv - 2.0 * (ox + oy));
-  let hld = h(uv - 2.0 * (ox - oy));
-  let ie2 = 0.25 / (e * e);
-  let hxx = (hr + hl - 2.0 * c0) * ie2;
-  let hyy = (hu + hd - 2.0 * c0) * ie2;
-  let hxy = 0.25 * (hru - hrd - hlu + hld) * ie2;
-  let grad = wave + rip;
+  // Stone. The slab's edge rolls over toward the water.
+  if (d.x <= foot * 2.0) {
+    let q = d.xz;
+    let sun0 = 1.0 - 0.86 * palm(q + vec2f(0.012 * vnoise(q * 9.0), 0.0));
+    // Slabs of shell limestone laid in courses along the pool, each cut from its
+    // own part of the bed.
+    let course = floor((-q.x - lip * 3.4) / 0.62);
+    let shift = q.y / 1.05 + 0.37 * course;
+    let sid = vec2f(course, floor(shift));
+    let sf = vec2f(fract((-q.x - lip * 3.4) / 0.62), fract(shift));
+    let kerb = -q.x < lip * 3.4;
+    let own = hash21(sid + 3.0);
+    let bed = fbm(vec2f(q.x * 2.3 + own * 30.0, q.y * 6.5 + own * 9.0)) ;
+    let shell = smoothstep(0.70, 0.86, vnoise(q * vec2f(63.0, 40.0) + own * 40.0)) * 0.8 + smoothstep(0.80, 0.92, vnoise(q * 150.0 + own * 20.0)) * 0.6;
+    let grain = vnoise(q * 420.0) * smoothstep(0.004, 0.0015, foot);
+    var stone = mix(vec3f(0.60, 0.485, 0.365), vec3f(0.72, 0.625, 0.505), bed) * (0.90 + 0.16 * own);
+    stone *= 1.0 - 0.20 * shell;
+    stone *= 0.95 + 0.10 * grain;
+    var joint = 0.0;
+    var nx = 0.0;
+    if (kerb) {
+      let kf = fract(q.y / 0.92 + 0.2);
+      joint = smoothstep(0.005 + foot, 0.003, min(kf, 1.0 - kf) * 0.92);
+      // Bullnose: flat on top, then round, turning away from the sun.
+      let x = clamp((q.x + lip) / lip, 0.0, 1.0);
+      nx = x * x * 1.6;
+      joint = max(joint, smoothstep(0.004 + foot, 0.002, lip * 3.4 + q.x));
+    } else {
+      let e = min(min(sf.x, 1.0 - sf.x) * 0.62, min(sf.y, 1.0 - sf.y) * 1.05);
+      joint = smoothstep(0.005 + foot, 0.0025, e);
+      stone *= 1.0 - 0.10 * smoothstep(0.03, 0.0, e);
+    }
+    let bump = vec2f(vnoise(q * 38.0) - 0.5, vnoise(q * 38.0 + 7.0) - 0.5) * 0.10 + vec2f(vnoise(q * 130.0) - 0.5, vnoise(q * 130.0 + 7.0) - 0.5) * 0.12 * smoothstep(0.006, 0.002, foot);
+    let n = normalize(vec3f(nx + bump.x, 1.0, bump.y));
+    // Wet where people climb out: darker, and it shines.
+    let splash = fbm(q * 2.6 + 40.0) + 0.50 * smoothstep(-0.75, 0.0, q.x) - 0.12;
+    let wet = smoothstep(0.64, 0.80, splash);
+    stone = mix(stone, stone * stone * vec3f(0.80, 0.78, 0.80), wet * 0.80);
+    var c = stone * (sunlight * max(dot(n, SUN), 0.0) * 2.35 * sun0 + skylight * 0.40);
+    // The pool throws its own restless light up on the kerb.
+    let danced = textureSampleLevel(light, samp, fieldUv(vec2f(-q.x * 1.6 + 0.1, q.y)), 0.0).r;
+    c += stone * vec3f(0.25, 0.70, 0.80) * 0.30 * max(danced - 0.75, 0.0) * exp(q.x * 5.0);
+    c *= 1.0 - 0.62 * joint;
+    let r = reflect(rd, normalize(vec3f(nx * 0.8 + bump.x * 0.15, 1.0, bump.y * 0.15)));
+    c = mix(c, vec3f(0.45, 0.65, 0.98), wet * (0.03 + 0.30 * pow(1.0 - max(r.y, 0.0), 3.0)));
+    c += sunlight * wet * smoothstep(0.90, 0.99, dot(r, SUN)) * 1.2 * sun0;
+    col = mix(c, col, smoothstep(-foot, foot, d.x));
+  }
 
-  // A ripple focuses sunlight where it is concave and spreads it where it is
-  // convex: brightness is 1 / det(I - D * Hessian), so rings show as light.
-  let D = 0.07 * view.depth;
-  let det = (1.0 - D * hxx) * (1.0 - D * hyy) - D * D * hxy * hxy;
-  let focus = clamp(1.0 / sqrt(det * det + 0.01), 0.0, 4.0);
+  // The ring, wherever it rides: above the water in full sun, below it blue.
+  let oc = ro - vec3f(view.ring.x, view.ring.z, view.ring.y);
+  let bq = dot(oc, rd);
+  let R = MAJOR + MINOR + 0.02;
+  let disc = bq * bq - dot(oc, oc) + R * R;
+  if (disc > 0.0) {
+    var t = -bq - sqrt(disc);
+    let out = -bq + sqrt(disc);
+    var least = 1.0;
+    var at = t;
+    for (var i = 0; i < 40; i++) {
+      let g = torus(toRing(ro + rd * t));
+      if (g < least) { least = g; at = t; }
+      if (g < 0.0008 || t > out) { break; }
+      t += g * 0.9;
+    }
+    let cover = smoothstep(px * 1.0, -px * 0.2, least - 0.0008);
+    if (cover > 0.0) {
+      let w = ro + rd * at;
+      let q = toRing(w);
+      let c0 = normalize(vec3f(q.x, 0.0, q.z)) * MAJOR;
+      let n = normalize(q - c0);
+      var c = vinyl(q, n, rd, 1.0);
+      let line = textureSampleLevel(slope, samp, fieldUv(w.xz), 0.0).b - 0.012;
+      // Under the waterline it goes blue and dim; a bright meniscus marks the line.
+      let below = smoothstep(line + 0.006, line - 0.006, w.y);
+      c = mix(c, c * vec3f(0.10, 0.42, 0.52) + vec3f(0.0, 0.05, 0.08), below);
+      c += vec3f(0.65, 0.80, 0.85) * exp(-pow((w.y - line) / 0.006, 2.0)) * 0.35;
+      c *= 1.0 - 0.25 * smoothstep(0.05, 0.0, w.y - line) * (1.0 - below);
+      col = mix(col, c, cover);
+    }
+  }
 
-  // The caustic net on the floor, pushed about by the ripples' slope.
-  let cp = s / 0.36 + rip * 0.9 * view.depth + wave * 0.6;
-  let caustic = net(cp, view.time * 0.55) * view.sun;
-
-  // The floor, seen through the water: shifted by refraction, in tiles.
-  let gu = dot(grad, n);
-  let gv = dot(grad, perp);
-  let fp = vec2f(w, dot(s, perp)) - vec2f(gu, gv) * 0.035 * view.depth;
-  let ti = floor(fp / TILE);
-  let tf = fract(fp / TILE);
-  let edge = min(min(tf.x, 1.0 - tf.x), min(tf.y, 1.0 - tf.y)) * TILE;
-  let grout = 1.0 - smoothstep(0.0009, 0.0009 + px * 1.2, edge);
-  var tile = vec3f(0.84, 0.95, 0.96) * (0.95 + 0.07 * hash21(ti));
-  // A lane line in dark tiles, with the T that tells a swimmer the wall is near.
-  let lane = floor(view.wall.w / TILE) - 1.0;
-  let inLane = (ti.y >= lane && ti.y <= lane + 1.0 && ti.x >= 6.0) || (ti.x >= 6.0 && ti.x <= 7.0 && ti.y >= lane - 6.0 && ti.y <= lane + 7.0);
-  tile = select(tile, vec3f(0.06, 0.13, 0.30) * (0.92 + 0.12 * hash21(ti + 3.1)), inLane);
-  tile = mix(tile, vec3f(0.68, 0.76, 0.78), grout * 0.8);
-
-  // The coping throws a band of shade across the floor by the wall.
-  let shade = smoothstep(0.025, 0.07, w);
-  let light = 0.4 + 0.75 * shade * (0.4 + 2.2 * caustic) * focus;
-  let depthHere = view.depth * (0.75 + 0.5 * smoothstep(0.0, 0.9, w));
-  var pool = tile * (1.0 - exp(-light * 1.25)) * 1.25 * exp(-depthHere * vec3f(0.85, 0.2, 0.12));
-  // The brightest threads of the net barely lose any colour on the way down.
-  pool += vec3f(0.75, 0.95, 0.95) * 0.22 * shade * smoothstep(0.25, 1.2, caustic * focus);
-  // The surface itself: sky in the slopes that face away from the sun, and a
-  // little sparkle where a slope faces it.
-  let toward = dot(grad, normalize(vec2f(0.6, -0.55)));
-  pool += vec3f(0.55, 0.75, 0.85) * 0.25 * smoothstep(0.02, 0.18, -toward);
-  pool += vec3f(1.0, 0.98, 0.92) * 0.45 * smoothstep(0.22, 0.4, toward);
-
-  // The deck: warm travertine pavers in sun, pitted and veined.
-  let dp = vec2f(-w, dot(s, perp));
-  let pv = dp / vec2f(0.34, 0.22);
-  let pid = floor(pv + vec2f(0.0, floor(pv.x) * 0.5));
-  let pf = fract(pv + vec2f(0.0, floor(pv.x) * 0.5));
-  let pe = min(min(pf.x * 0.34, (1.0 - pf.x) * 0.34), min(pf.y * 0.22, (1.0 - pf.y) * 0.22));
-  let joint = 1.0 - smoothstep(0.0012, 0.0012 + px * 1.5, pe);
-  let vein = fbm(dp * vec2f(9.0, 40.0) + hash21(pid) * 20.0);
-  let pits = smoothstep(0.88, 0.95, vnoise(dp * 180.0 + hash21(pid) * 50.0));
-  var deck = vec3f(0.93, 0.88, 0.80) * (0.93 + 0.08 * hash21(pid)) * (0.93 + 0.1 * vein);
-  deck *= 1.0 - 0.1 * pits;
-  deck *= 1.0 - 0.3 * joint;
-
-  // The coping: a rounded stone lip along the water, lit from above.
-  let cw = 0.034;
-  let k = clamp(-w / cw, 0.0, 1.0);
-  let lip = smoothstep(0.0, 0.25, k) * (1.0 - smoothstep(0.85, 1.0, k));
-  let round = mix(0.78, 1.06, smoothstep(0.0, 0.55, k));
-  let coping = vec3f(0.95, 0.92, 0.86) * round * (0.96 + 0.06 * vein);
-  deck = select(deck, coping * mix(0.86, 1.0, lip), -w < cw);
-  deck *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 1.5 * px, abs(-w - cw)));
-
-  let wmask = smoothstep(-px, px, w);
-  var col = mix(deck, pool, wmask);
-  col *= 1.0 - 0.08 * dot(uv - 0.5, uv - 0.5);
-  col += (hash21(uv * view.res + fract(view.time) * 17.0) - 0.5) / 255.0;
-  return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)), 1.0);
+  // Quieter toward the lower left, where the title sits.
+  col *= 1.0 - 0.10 * smoothstep(0.9, 0.2, length((uv - vec2f(0.0, 1.0)) / vec2f(0.7, 0.7)));
+  col = pow(filmic(col * 0.72), vec3f(1.0 / 1.75));
+  col *= 1.0 - 0.20 * smoothstep(0.55, 1.15, length((uv - 0.5) * vec2f(1.1, 1.0)));
+  return vec4f(col + dither(uv, view.res), 1.0);
 }

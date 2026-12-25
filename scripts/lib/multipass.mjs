@@ -50,6 +50,8 @@ export function multipassSpecs(gpu, tgt) {
     misted: async () => {
       const { createMisted } = await import(path.join(root, "src/effects/misted/pipeline.ts"))
       return createMisted({ gpu, target: tgt, quality: 1 }, {
+        street: await load("src/effects/misted/street.wgsl"),
+        blur: await load("src/effects/misted/blur.wgsl"),
         step: await load("src/effects/misted/step.wgsl"),
         present: await load("src/effects/misted/present.wgsl"),
       })
@@ -210,6 +212,8 @@ export function multipassSpecs(gpu, tgt) {
       const { createLido } = await import(path.join(root, "src/effects/lido/pipeline.ts"))
       return createLido({ gpu, target: tgt, quality: 1 }, {
         sim: await load("src/effects/lido/sim.wgsl"),
+        surface: await load("src/effects/lido/surface.wgsl"),
+        light: await load("src/effects/lido/light.wgsl"),
         present: await load("src/effects/lido/present.wgsl"),
       })
     },
@@ -219,7 +223,10 @@ export function multipassSpecs(gpu, tgt) {
     },
     raking: async () => {
       const { createRaking } = await import(path.join(root, "src/effects/raking/pipeline.ts"))
-      return createRaking({ gpu, target: tgt, quality: 1 }, await load("src/effects/raking/garden.wgsl"))
+      return createRaking({ gpu, target: tgt, quality: 1 }, {
+        bed: await load("src/effects/raking/bed.wgsl"),
+        garden: await load("src/effects/raking/garden.wgsl"),
+      })
     },
     reaction: async () => {
       const { createReaction } = await import(path.join(root, "src/effects/reaction/pipeline.ts"))

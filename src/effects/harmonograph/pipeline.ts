@@ -11,15 +11,15 @@ export interface HarmonographSources {
 /** The sheet keeps ink at screen resolution, up to this long edge. */
 const MAX_EDGE = 2400
 /** Pendulum time per second at Speed 1. */
-const RATE = 1.7
+const RATE = 2.1
 /** The pen is lifted once its swing has died to this fraction. */
-const END = 0.12
+const END = 0.1
 /** How hard a moving pointer pushes the pendulums. */
 const PUSH = 12
 /** No single pendulum may swing wider than this, so the pen stays on the paper. */
 const MAX_AMP = 0.7
 /** Seconds the finished sheet takes to clear before the next one starts. */
-const CLEAR = 1.6
+const CLEAR = 2.2
 
 type V4 = [number, number, number, number]
 
@@ -97,6 +97,8 @@ export function createHarmonograph(setup: EffectSetup, src: HarmonographSources)
 
   let sheet = 0
   let tau = 0
+  /** Seconds since the drawing began; the first figure opens in a rush. */
+  let age = 0
   let clearing = 0
   // Each pendulum's phase and amplitude, carried forward frame by frame, so a
   // push changes how it swings from here on, never where the pen is now.
@@ -111,14 +113,16 @@ export function createHarmonograph(setup: EffectSetup, src: HarmonographSources)
     render(frame: Frame, tgt: Target, inputs: FrameInputs) {
       const dt = Math.min(inputs.dt, 1 / 20)
       const aspect = tgt.size[0] / Math.max(tgt.size[1], 1)
-      const damp = 0.04 * (inputs.controls.damping ?? 1)
-      const rate = RATE * (inputs.controls.speed ?? 1)
+      const damp = 0.026 * (inputs.controls.damping ?? 1)
+      age += dt
+      const rush = 1 + 4.5 * Math.exp(-((age / 3.4) ** 3))
+      const rate = RATE * (inputs.controls.speed ?? 1) * rush
 
       // Where the drawing sits: right of centre on a wide screen, clear of the
       // title; centred and a little high on a narrow one.
       const wide = Math.min(1, Math.max(0, (aspect - 0.9) / 0.4))
-      const radius = Math.min(0.37, aspect * 0.44)
-      const centre: V4 = [wide * Math.min(0.2 * aspect, 0.5 * aspect - radius - 0.06), 0.08 * (1 - wide), 0, 0]
+      const radius = Math.min(0.41, aspect * 0.455)
+      const centre: V4 = [wide * Math.min(0.2 * aspect, 0.5 * aspect - radius - 0.03), 0.10 * (1 - wide), 0, 0]
 
       // Each sheet has its own ratios, phases and a slight detune between the
       // two pendulums on each axis, so their sum beats slowly.
@@ -174,14 +178,14 @@ export function createHarmonograph(setup: EffectSetup, src: HarmonographSources)
       if (clearing > 0) {
         clearing -= dt
         down = 0
-        fade = Math.exp(-dt * 4.5)
+        fade = Math.exp(-dt * 3.2)
         if (clearing <= 0) {
           sheet++
           tau = 0
           theta = null
         }
       } else {
-        tau += dt * rate
+        tau += Math.min(dt * rate, 0.24)
         if (Math.max(amp[0] + amp[1], amp[2] + amp[3]) < END) clearing = CLEAR
       }
       const tau1 = down === 0 ? tau0 : tau
@@ -204,7 +208,7 @@ export function createHarmonograph(setup: EffectSetup, src: HarmonographSources)
           weight: inputs.controls.weight ?? 1,
           fade,
           down: tau1 > tau0 ? down : 0,
-          _p0: 0,
+          dry: Math.exp(-dt * 0.55),
         },
       })
       frame.pass(state.write, draw)
@@ -222,7 +226,7 @@ export function createHarmonograph(setup: EffectSetup, src: HarmonographSources)
 
       present.set({
         sheet: state.read.color,
-        view: { swing, res: tgt.size, tau: tau1, lift: clearing > 0 ? 1 : 0 },
+        view: { swing, res: tgt.size, tau: tau1, lift: clearing > 0 ? Math.sin((Math.PI * clearing) / CLEAR) : 0, time: inputs.time, radius },
       })
       frame.pass(tgt, present)
     },

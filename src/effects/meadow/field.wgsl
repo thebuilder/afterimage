@@ -1,16 +1,17 @@
 // Shared by both passes: where each row of grass stands, and the wind.
 
-export const LAYERS: i32 = 6;
+export const LAYERS: i32 = 5;
 
-/// Row l, back (0) to front (5): ground height, blade height, spacing, width,
+/// Row l, back (0) to front (4): ground height, blade height, spacing, width,
 /// all in screen heights with y up from the bottom edge.
 export fn row(l: i32) -> vec4f {
-  let f = f32(l) / 5.0;
-  let ground = mix(0.34, -0.02, pow(f, 0.8));
-  let height = mix(0.07, 0.62, f * f);
-  let spacing = mix(0.0042, 0.021, f * f);
-  let width = mix(0.0016, 0.0115, f * f);
-  return vec4f(ground, height, spacing, width);
+  switch l {
+    case 0: { return vec4f(0.322, 0.050, 0.0040, 0.0011); }
+    case 1: { return vec4f(0.272, 0.100, 0.0056, 0.0015); }
+    case 2: { return vec4f(0.200, 0.185, 0.0076, 0.0021); }
+    case 3: { return vec4f(0.095, 0.320, 0.0090, 0.0028); }
+    default: { return vec4f(-0.045, 0.530, 0.0122, 0.0040); }
+  }
 }
 
 /// The wind's bend at x: a steady lean, slow swells and gust fronts that roll
