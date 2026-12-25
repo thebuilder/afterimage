@@ -33,7 +33,7 @@ vec3 skyBase(vec3 d) {
   vec3 c = mix(zen, vec3(0.105, 0.300, 0.680), pow(1.0 - y, 2.2));
   c = mix(c, hor, pow(1.0 - y, 9.0));
   float mu = max(dot(d, uSunW), 0.0);
-  c += sunCol() * (pow(mu, 5.0) * 0.22 + pow(mu, 60.0) * 0.6);
+  c += sunCol() * (pow(mu, 5.0) * 0.13 + pow(mu, 26.0) * 0.40 + pow(mu, 160.0) * 1.3 + pow(mu, 1400.0) * 5.0);
   return c * 1.0;
 }
 // Looks the ray-marched clouds up in the panorama made when the scene opens.
@@ -113,15 +113,15 @@ void main() {
     float phase = 0.55 + 0.45 * mu * mu + 1.3 * pow(max(mu, 0.0), 10.0);
     // Long strides through clear air, and a step back to take the cloud's skin
     // finely: a coarse step there tears its edge into combs.
-    for (int i = 0; i < 420; i++) {
+    for (int i = 0; i < 560; i++) {
       float fine = 0.022 + t * 0.0045;
       if (!in_) {
-        t += fine * 5.0;
+        t += fine * 3.5;
         if (t > t1) break;
         if (density(d * t, 0) <= 0.0) continue;
         in_ = true;
         idle = 0;
-        t -= fine * 5.0;
+        t -= fine * 3.5;
         ds = fine * jit;
       }
       t += ds;
@@ -149,6 +149,23 @@ void main() {
   }
   float a = (1.0 - T) * smoothstep(0.0, 0.022, el);
   gl_FragColor = vec4(col * smoothstep(0.0, 0.022, el), a);
+}
+`
+
+// The march starts a little off at every texel; this melts what is left of that.
+const SOFT_FRAG = /* glsl */ `
+uniform sampler2D tSrc; uniform vec2 uDir;
+varying vec2 vUv;
+void main() {
+  vec4 c = vec4(0.0);
+  float w = 0.0;
+  for (int y = -1; y <= 1; y++)
+    for (int x = -3; x <= 3; x++) {
+      float k = exp(-float(x * x) * 0.22 - float(y * y) * 0.7);
+      c += texture2D(tSrc, vUv + uDir * vec2(float(x), float(y))) * k;
+      w += k;
+    }
+  gl_FragColor = c / w;
 }
 `
 
@@ -594,7 +611,7 @@ class Tail {
       nn.crossVectors(side, d).normalize()
       // Eased in from the knot, cut to a swallow point at the end.
       const root = Math.min(1, s / 6)
-      const w = this.width * Math.min(1, (n - 1 - s) / 9 + 0.02) * (0.3 + 0.7 * root * root * (3 - 2 * root)) * 0.5
+      const w = this.width * Math.min(1, (n - 1 - s) / 9 + 0.02) * (0.55 + 0.45 * root * root * (3 - 2 * root)) * 0.5
       // The wind cups it, a little this way and a little that.
       const cup = 0.55 + 0.35 * Math.sin(t * 5 - s * 0.3)
       for (let k = 0; k < ACROSS; k++) {
@@ -622,7 +639,8 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 3000)
   const cloudMap = new THREE.WebGLRenderTarget(3072, 900, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.MirroredRepeatWrapping })
   const sunW = new THREE.Vector3(0.80, 0.47, -0.36).normalize()
-  const shared: Record<string, THREE.IUniform> = { uSunW: { value: sunW }, uTime: { value: 0 }, uClouds: { value: cloudMap.texture } }
+  const cloudSoft = cloudMap.clone()
+  const shared: Record<string, THREE.IUniform> = { uSunW: { value: sunW }, uTime: { value: 0 }, uClouds: { value: cloudSoft.texture } }
 
   // ---- Sky dome.
   const skyMat = new THREE.ShaderMaterial({
@@ -793,7 +811,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     const p = blade.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i)
-      p.setX(i, p.getX(i) * (1 - y * 0.6))
+      p.setX(i, p.getX(i) * (0.55 + 1.35 * y * (1 - y)))
       p.setZ(i, -0.18 * y * y)
     }
     blade.computeVertexNormals()
@@ -819,10 +837,10 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
       sh.uniforms.uSunV = sunV
       sh.fragmentShader = sh.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying float vUp;\nuniform vec3 uSunV;")
-        .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= mix(0.35, 1.25, smoothstep(0.0, 0.7, vUp));\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.50, 0.28), 0.55 * smoothstep(0.55, 1.0, vUp));")
+        .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= mix(0.42, 1.25, smoothstep(0.0, 0.7, vUp));\n  // Sand has blown up round the foot of every blade.\n  diffuseColor.rgb = mix(vec3(0.40, 0.32, 0.22), diffuseColor.rgb, smoothstep(0.02, 0.16, vUp));\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.50, 0.28), 0.55 * smoothstep(0.55, 1.0, vUp));")
         .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.6) * (0.12 + 0.55 * max(-dot(normal, uSunV), 0.0)) * vUp;")
     }
-    const N = 7000
+    const N = 9600
     const grass = new THREE.InstancedMesh(blade, mat, N)
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
@@ -843,7 +861,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
         const x = cx + Math.cos(a) * r
         const z = cz + Math.sin(a) * r
         q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.5, rnd() * 6.28, (rnd() - 0.5) * 0.5))
-        const hgt = (0.5 + rnd() * 0.6) * (1 - r * 0.5)
+        const hgt = (rnd() < 0.35 ? 0.16 + rnd() * 0.22 : 0.5 + rnd() * 0.6) * (1 - r * 0.5)
         m.compose(new THREE.Vector3(x, sandH(x, z) - 0.03, z), q, new THREE.Vector3(1, hgt, 1))
         grass.setMatrixAt(i, m)
         col.setRGB(0.34 + rnd() * 0.18, 0.40 + rnd() * 0.14, 0.17 + rnd() * 0.08)
@@ -875,7 +893,9 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     float fan = atan(q.y - 1.05, q.x + 0.12);
     float cre = sin(fan * 46.0 + sin(q.x * 9.0) * 1.4) * 0.5 + sin(fan * 97.0 + q.x * 14.0) * 0.25;
     float loose = smoothstep(0.1, 0.55, q.x) * smoothstep(1.0, 0.75, q.x);
-    through *= 1.0 + cre * (0.07 + 0.13 * loose);
+    through *= 1.0 + cre * (0.12 + 0.20 * loose);
+    // Each panel is cut to belly: it fills with light in its middle and folds dark along the seams.
+    through *= 0.80 + 0.36 * smoothstep(0.0, 0.5, q.y - 0.02) * (0.75 + 0.25 * sin(q.x * 7.0 + 1.2));
     through *= 0.82 + 0.30 * smoothstep(0.0, 0.22, q.x) * smoothstep(1.05, 0.6, q.x);
     totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.75) * through * (back * 0.95 + 0.10);
   }`
@@ -989,12 +1009,16 @@ void main() {
   })
 
   const cloudMat = fsMat(CLOUD_FRAG, { uSunW: shared.uSunW })
+  const softMat = fsMat(SOFT_FRAG, { tSrc: { value: cloudMap.texture }, uDir: { value: new THREE.Vector2(1 / cloudMap.width, 1 / cloudMap.height) } })
   let cloudsTo = 0
   const drawClouds = (width: number) => {
     cloudMap.scissorTest = true
     cloudMap.scissor.set(cloudsTo, 0, width, cloudMap.height)
     pass(cloudMat, cloudMap)
     cloudsTo += width
+    if (cloudsTo < cloudMap.width) return
+    pass(softMat, cloudSoft)
+    cloudMap.dispose()
   }
 
   // ---- State.
@@ -1044,7 +1068,7 @@ void main() {
     place()
     // The tails trail from the trailing edge into the moving air.
     air.set(0, 0.4, -7.5 * gust * wind)
-    const roots = [new THREE.Vector3(-0.9, -0.15, -0.2), new THREE.Vector3(0.9, -0.15, -0.2), new THREE.Vector3(0, -0.06, 0)]
+    const roots = [new THREE.Vector3(-0.9, -0.105, -0.165), new THREE.Vector3(0.9, -0.105, -0.165), new THREE.Vector3(0, -0.035, 0)]
     tails.forEach((tl, i) => tl.step(dt, roots[i].applyMatrix4(kite.matrixWorld), air))
   }
 
@@ -1171,7 +1195,7 @@ void main() {
       // Keep the kite well inside the frame wherever it flies.
       const vh = THREE.MathUtils.degToRad(camera.fov) / 2
       const hh = Math.atan(Math.tan(vh) * camera.aspect)
-      let yaw = az * (0.45 + tall * 0.2)
+      let yaw = az * (0.45 + tall * 0.2) - tall * 0.13
       yaw = THREE.MathUtils.clamp(yaw, az - Math.max(0.02, Math.min(hh * 0.5, hh - 0.2)), az + Math.max(0.02, Math.min(hh * 0.5, hh - 0.2)))
       // The beach never leaves the picture, however high it climbs.
       const pitchK = Math.min(Math.max(pitch, elev - vh * 0.62), vh * (0.70 + 0.1 * tall))
@@ -1207,8 +1231,8 @@ void main() {
         else mat?.dispose()
       })
       ripstop.dispose()
-      for (const rt of [hdr, bloomA, bloomB, cloudMap]) rt.dispose()
-      for (const mm of [brightMat, blurMat, finalMat, cloudMat]) mm.dispose()
+      for (const rt of [hdr, bloomA, bloomB, cloudMap, cloudSoft]) rt.dispose()
+      for (const mm of [brightMat, blurMat, finalMat, cloudMat, softMat]) mm.dispose()
       fsQuad.geometry.dispose()
       out.dispose()
       renderer.dispose()
