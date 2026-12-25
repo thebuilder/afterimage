@@ -2752,12 +2752,12 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     name: "Shoal",
     published: "2026-12-12",
     category: "Underwater",
-    tagline: "A bait ball of seven hundred silver fish milling under a sunlit surface: hold to sprinkle food, sweep through the school to startle it.",
+    tagline: "A bait ball of fourteen hundred silver sardines milling under a sunlit surface: hold to sprinkle food, sweep through the school to startle it.",
     summary:
-      "Sunlit shallows over a sandy reef. Seven hundred silver fish mill round in a bait ball under a rippling surface, caustics play over the sand and shafts of light stand in the water. Hold to feed them, sweep through to startle them.",
+      "Sunlit shallows over a coral reef. Fourteen hundred silver sardines mill round in a bait ball under a rippling surface, and shafts of light stand in the water. Hold to feed them, sweep through to startle them.",
     explanation: [
-      { title: "The school", body: "Every fish follows a few local rules: keep a little room, swim the way the neighbours swim, circle the school's centre at its own radius and depth, go for food it can see, keep clear of your hand. Seven hundred of them doing that make the slow tornado of a bait ball. A fright jumps from fish to fish, so it runs through the school as a wave." },
-      { title: "The light", body: "One sun comes down through a moving surface. The same caustic function brightens the sand, the rocks, the grass and the fish, and a shaft pattern of the same surface is marched through the water at half resolution, so the bright webs on the sand sit under the beams that make them. Look up and the surface is Snell's window: sky through the waves, and beyond it the mirror of total internal reflection." },
+      { title: "The school", body: "Every fish follows a few local rules: keep a little room, swim the way the neighbours swim, circle the school's centre at its own radius and depth, go for food it can see, keep clear of your hand. Fourteen hundred of them doing that make the slow tornado of a bait ball. A fright jumps from fish to fish, so it runs through the school as a wave." },
+      { title: "The light", body: "One sun comes down through a moving surface. The same caustic function brightens the sand, the rocks, the corals, the sea fans and the fish, and a shaft pattern of the same surface is marched through the water, so the bright webs on the sand sit under the beams that make them. Look up and the surface is Snell's window: sky through the waves, and beyond it the mirror of total internal reflection." },
       { title: "The water", body: "Every pixel's distance comes from the depth buffer and the water is applied once: red is absorbed first, then green, and blue light is scattered in from the direction you look, so the fish, rocks and surface all fade into one sea. Silver flanks reflect a prefiltered sea with a bright window overhead, so a fish that rolls toward the light flashes." },
     ],
     rationale: {
@@ -2887,7 +2887,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     explanation: [
       { title: "The globe", body: "A turned walnut base with a brass collar holds a sphere of glass full of water. Inside, a church, five houses with lit windows and a ring of firs sit on a mound of snow. The glass is drawn by three.js transmission: the scene is drawn once into a texture and the sphere bends it, so the village is magnified and the window behind is warped toward the rim, like looking through a real globe." },
       { title: "The water", body: "Shaking does not push the snow, it pushes the glass. Each change in the globe's velocity goes into the water as a slosh, a slow swirl that lingers after you stop, and a burst of eddies. About four thousand flakes and some silver glitter follow the water while they sink, slide down the glass, and come to rest on the mound and the roofs until the water moving past them is quick enough to lift them again." },
-      { title: "The room", body: "The desk is varnished walnut boards pushed against a deep window set into a plastered wall, with frost on the panes, linen curtains, two books and a mug. A desk lamp rakes in from the left and casts the globe's shadow; when you lift it the shadow and the dark contact pool under the base spread and fade. Outside, snow falls past lit windows across the street, softened by depth of field, and everything is tone-mapped once at the end." },
+      { title: "The room", body: "The desk is varnished walnut boards pushed against a deep window set into a plastered wall, with frost on the panes, pleated linen curtains, three gilt books, a mug and a candle in a brass holder, and the varnish mirrors the lit street outside. A desk lamp rakes in from the left and casts the globe's shadow; when you lift it the shadow and the dark contact pool under the base spread and fade. Outside, snow falls past lit windows across the street, softened by depth of field, and everything is tone-mapped once at the end." },
     ],
     rationale: {
       idea: "Picking up a snow globe and shaking it, with the snow behaving the way it does in water.",
@@ -2972,7 +2972,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     explanation: [
       { title: "The flight", body: "A balloon has no rudder. Hold and the twin burners roar, two torn jets of flame lighting the rig and the inside of the envelope, the air heats, and after a lag you start to rise; let go and it cools and you sink. The wind turns with height: a low breeze one way, a middle layer drifting back, a faster high wind on top. Pilots steer by picking a layer, and so do you. Left alone, a pilot keeps you gently rising and falling between them." },
       { title: "The fleet", body: "Two dozen other balloons in eight gore designs float at their own heights and ride their own layers, so they slide past one another as the morning moves. Their envelopes glow when the low sun shines through the fabric and flare orange from the inside when their burners fire." },
-      { title: "The valley", body: "A plateau of soft volcanic tuff cut by a winding network of steep valleys, the walls ribbed by gullies, fluted by rain and banded cream, rose and ochre. Fairy chimneys, capped, conical or worn to domes, grow out of the lower slopes in clusters, poplars line the fields and orchards on the valley floor, and the low sun from the left throws every wall, chimney and tree a long, soft shadow. Morning haze pools low and warms toward the sun." },
+      { title: "The valley", body: "A plateau of soft volcanic tuff cut by a winding network of steep valleys, the walls ribbed by gullies, fluted by rain and banded cream, rose and ochre. Fairy chimneys, capped, conical or worn to domes, grow out of the lower slopes in clusters, poplars line the fields and orchards on the valley floor, and the low sun from the left throws every wall, chimney and tree a long, soft shadow. Mist lies in the valleys and warms toward the sun." },
     ],
     rationale: {
       idea: "Being one of the balloons at sunrise over a rock valley, and steering the only way a balloon can: by height.",
@@ -3012,7 +3012,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Play",
     tagline: "A wooden tray of glass marbles in a patch of window sun. Lean it with your hand and they pour, roll and click.",
     summary:
-      "Sixty glass marbles in a maple tray on an oak table, in sun from an old window. The tray leans toward your hand, so the marbles pour after it and click together. Tap to rap the tray and make them hop.",
+      "Seventy glass marbles in a maple tray on a walnut table, in sun from an old window. The tray leans toward your hand, so the marbles pour after it and click together. Tap to rap the tray and make them hop.",
     explanation: [
       { title: "The tray", body: "The tray leans toward wherever your hand is, a few degrees at most, on a spring, so a quick move tips it and it settles. Left alone it is rocked gently, as if someone were holding it, and the marbles slosh from side to side. A press raps the tray where you pressed: the marbles there jump and scatter, the ones further off only twitch." },
       { title: "The marbles", body: "Cat's eyes with twisted coloured vanes inside clear glass, plain tinted glass in amber, cobalt, aqua, green and rose, opaque swirls in eight patterns, two big shooters and a pair of steelies. They roll in the tray's own plane, knock each other almost elastically, bounce off the walls, and turn as they roll, so the vanes and swirls tumble. With sound on, every knock is a fresh glassy click." },
