@@ -83,7 +83,7 @@ export function multipassSpecs(gpu, tgt) {
     },
     snow: async () => {
       const { createSnow } = await import(path.join(root, "src/effects/snow/pipeline.ts"))
-      return createSnow({ gpu, target: tgt, quality: 1 }, { snow: await load("src/effects/snow/snow.wgsl"), scene: await load("src/effects/snow/scene.wgsl") })
+      return createSnow({ gpu, target: tgt, quality: 1 }, { snow: await load("src/effects/snow/snow.wgsl"), shade: await load("src/effects/snow/shade.wgsl"), scene: await load("src/effects/snow/scene.wgsl") })
     },
     vinyl: async () => {
       const { createVinyl } = await import(path.join(root, "src/effects/vinyl/pipeline.ts"))

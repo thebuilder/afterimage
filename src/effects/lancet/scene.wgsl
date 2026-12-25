@@ -241,12 +241,12 @@ fn room(p: vec3f, n: vec3f) -> vec3f {
   let d = b - p;
   let l2 = dot(d, d);
   let up = max(dot(n, d) / sqrt(l2), 0.0) * 0.85 + 0.15;
-  let bounce = vec3f(0.95, 0.52, 0.42) * view.sun.w * 0.62 * up / (1.0 + 0.16 * l2);
+  let bounce = vec3f(1.0, 0.56, 0.36) * view.sun.w * 0.34 * up / (1.0 + 0.26 * l2);
   // The windows themselves, as three soft lamps.
   let w = vec3f(clamp(p.x, -2.1, 2.1), clamp(p.y, SILL, 4.8), ZG + 0.1) - p;
   let w2 = dot(w, w);
-  let near = vec3f(0.34, 0.36, 0.74) * (0.35 + 0.22 * view.sun.w) * (max(dot(n, w) / sqrt(w2 + 1e-4), 0.0) * 0.7 + 0.3) / (1.0 + 1.3 * w2);
-  let fill = vec3f(0.075, 0.080, 0.105) * (0.65 + 0.35 * n.x) + vec3f(0.050, 0.036, 0.026) * max(-n.y, 0.0);
+  let near = vec3f(0.30, 0.33, 0.74) * (0.30 + 0.20 * view.sun.w) * (max(dot(n, w) / sqrt(w2 + 1e-4), 0.0) * 0.7 + 0.3) / (1.0 + 1.3 * w2);
+  let fill = vec3f(0.030, 0.034, 0.050) * (0.65 + 0.35 * n.x) + vec3f(0.050, 0.036, 0.026) * max(-n.y, 0.0);
   return bounce + near + fill;
 }
 
@@ -254,7 +254,7 @@ fn room(p: vec3f, n: vec3f) -> vec3f {
 fn windowSeen(q: vec3f, rd: vec3f, blur: f32) -> vec3f {
   let g = glass(q.xy, blur);
   let s = max(dot(rd, view.sun.xyz), 0.0);
-  let back = SKY * 0.75 + SUNC * view.sun.w * (1.5 * exp((s - 1.0) * 22.0) + 0.34) * (0.8 + 0.4 * vnoise(q.xy * 0.9 + view.time * 0.02));
+  let back = SKY * 0.42 + SUNC * view.sun.w * (1.3 * exp((s - 1.0) * 22.0) + 0.20) * (0.8 + 0.4 * vnoise(q.xy * 0.9 + view.time * 0.02));
   return mix(g.rgb * back, vec3f(0.006, 0.006, 0.007), g.a);
 }
 
@@ -422,18 +422,20 @@ fn aces(x: vec3f) -> vec3f {
     let c = floor(g);
     let fr = fract(g);
     let e = min(min(fr.x, 1.0 - fr.x), min(fr.y, 1.0 - fr.y)) * 0.92;
-    let odd = fract((c.x + c.y) * 0.5) > 0.25;
     let h = hash21(c + 40.0);
     let vein = abs(vnoise(p.xz * vec2f(2.3, 3.1) + h * 40.0 + 1.6 * vnoise(p.xz * 5.0 + h * 9.0)) - 0.5);
     let vn = smoothstep(0.05, 0.0, vein) * 0.6 + smoothstep(0.2, 0.0, vein) * 0.25;
-    var alb = select(vec3f(0.70, 0.64, 0.54) * (1.0 - 0.45 * vn), vec3f(0.050, 0.047, 0.050) + 0.20 * vn, odd);
+    // The chequer, averaged over the pixel where the slabs run small.
+    let half2 = clamp((abs(fract(g * 0.5) - 0.5) - 0.25) * 2.0 * 0.92 / (foot * 0.7 + 0.001), vec2f(-1.0), vec2f(1.0));
+    let dark = 0.5 + 0.5 * half2.x * half2.y;
+    var alb = mix(vec3f(0.74, 0.68, 0.57) * (1.0 - 0.45 * vn), vec3f(0.150, 0.105, 0.085) + 0.22 * vn, dark);
     alb *= 0.80 + 0.32 * h;
     alb *= mix(0.45, 1.0, smoothstep(0.002, 0.008 + foot * 0.5, e));
     let L = view.sun.xyz;
     let open = pastPillar(p, L, 0.012);
     let sun = sunThrough(p) * open;
     let ao = mix(0.5, 1.0, smoothstep(0.0, 0.5, p.z)) * mix(0.4, 1.0, smoothstep(0.0, 0.5, length(p.xz - view.pillar.xy) - view.pillar.z));
-    col = alb * (room(p + vec3f(0.0, 0.02, 0.0), vec3f(0.0, 1.0, 0.0)) * 0.75 * ao + sun * L.y * 1.25);
+    col = alb * (room(p + vec3f(0.0, 0.02, 0.0), vec3f(0.0, 1.0, 0.0)) * 0.75 * ao + sun * L.y * 1.55);
     // Each slab leans a hair its own way, and wear dulls the polish.
     let lean = (vec2f(hash21(c + 3.1), hash21(c + 8.7)) - 0.5) * 0.012 + (vec2f(vnoise(p.xz * 2.1), vnoise(p.xz * 2.1 + 9.0)) - 0.5) * 0.010;
     let n = normalize(vec3f(lean.x, 1.0, lean.y));
@@ -469,7 +471,7 @@ fn aces(x: vec3f) -> vec3f {
     scat += glowAt(x) * dens * pastPillar(x, L, 0.02);
   }
   let phase = 0.42 + 0.75 * pow(max(dot(rd, L), 0.0), 4.0);
-  col += (scat * vec3f(1.0, 0.92, 0.82) + dot(scat, vec3f(0.3)) * vec3f(0.35, 0.30, 0.22)) * dt * 0.115 * haze * phase;
+  col += (scat * vec3f(1.0, 0.92, 0.82) + dot(scat, vec3f(0.3)) * vec3f(0.35, 0.30, 0.22)) * dt * 0.20 * haze * phase;
 
   // Motes that drift through the beams, two sheets of them.
   for (var i = 0; i < 2; i++) {

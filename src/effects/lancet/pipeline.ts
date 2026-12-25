@@ -56,9 +56,9 @@ export function createLancet(setup: EffectSetup, src: LancetSources): EffectInst
     // Wide screens set the windows right of centre with the pillar beside
     // them; tall ones step back and keep the windows in the upper half.
     const wide = smooth(0.8, 1.35, aspect)
-    const eye: V3 = [0.3 * wide, 2.0, 8.2 + 1.4 * (1 - wide)]
-    const focal = 0.93 * wide + Math.max(0.62, aspect * 1.45) * (1 - wide)
-    const shift = [-0.2 * smooth(1.0, 1.7, aspect), 0.035 * wide - 0.02 * (1 - wide)]
+    const eye: V3 = [0.3 * wide, 2.0, 7.9 + 1.7 * (1 - wide)]
+    const focal = 0.95 * wide + Math.max(0.62, aspect * 1.45) * (1 - wide)
+    const shift = [-0.2 * smooth(1.0, 1.7, aspect), 0.022 * wide - 0.02 * (1 - wide)]
 
     fx.set({
       view: {
@@ -68,7 +68,7 @@ export function createLancet(setup: EffectSetup, src: LancetSources): EffectInst
         eye: [eye[0], eye[1], eye[2], focal],
         shift: [shift[0], shift[1], inputs.controls.haze ?? 0.6, 0.06 * wide],
         sun: [sun[0], sun[1], sun[2], bright * 3.4],
-        pillar: [3.55 * wide + 2.35 * (1 - wide), 2.3 * wide + 1.6 * (1 - wide), 0.42 * wide + 0.3 * (1 - wide), 0],
+        pillar: [3.4 * wide + 2.35 * (1 - wide), 2.3 * wide + 1.6 * (1 - wide), 0.42 * wide + 0.3 * (1 - wide), 0],
       },
     })
     frame.pass(edges.flat, fx)

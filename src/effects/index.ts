@@ -114,6 +114,7 @@ import { createVinyl } from "./vinyl/pipeline"
 import vinylDeck from "./vinyl/deck.wgsl"
 import { createSnow } from "./snow/pipeline"
 import snowScene from "./snow/scene.wgsl"
+import snowShade from "./snow/shade.wgsl"
 import snowSnow from "./snow/snow.wgsl"
 import { createCradle } from "./cradle/pipeline"
 import cradleScene from "./cradle/scene.wgsl"
@@ -2016,7 +2017,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("sun", "Sun", 0, 1, 0.01, 0.3),
       ctl("snowfall", "Snowfall", 0, 1, 0.01, 1),
     ],
-    create: (setup) => createSnow(setup, { snow: snowSnow, scene: snowScene }),
+    create: (setup) => createSnow(setup, { snow: snowSnow, shade: snowShade, scene: snowScene }),
   },
   {
     id: "cradle",
