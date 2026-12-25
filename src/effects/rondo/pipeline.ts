@@ -64,7 +64,7 @@ export function createRondo(setup: EffectSetup, src: RondoSources): EffectInstan
     const wide = smooth(0.9, 1.4, aspect)
     const cx = aspect * (0.5 + 0.15 * wide)
     const cy = 0.6 - 0.1 * wide
-    const R = wide > 0.5 ? Math.min(0.42, aspect - cx - 0.05) : Math.min(0.48 * aspect, 0.36)
+    const R = wide > 0.5 ? Math.min(0.42, aspect - cx - 0.05) : Math.min(0.42 * aspect, 0.36)
     const r0 = 0.24 * R
     const dr = (R - r0) / RINGS
 
