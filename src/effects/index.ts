@@ -3307,6 +3307,51 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./musicbox/scene").then((m) => m.default), threeBlit, [0.05, 0.06, 0.14]),
   },
+  {
+    id: "railway",
+    touch: "drag",
+    sound: true,
+    name: "Branch Line",
+    published: "2026-12-25",
+    category: "Model railway",
+    tagline: "A model railway you can push along by hand.",
+    summary:
+      "A red steam train runs through an alpine valley built on a table. Take hold of it and push it along the rails, or tap one of the two lines home and the signals turn green for the way you chose.",
+    explanation: [
+      { title: "The train", body: "Take hold of the engine or a coach and it goes where your hand goes, forwards or backwards, wheels and rods turning with it. Let go while it moves and it rolls on until the engine takes over again." },
+      { title: "The points", body: "There are two ways home: over the viaduct, or past the station and across the red bridge. Tap a line and its lamps turn green one after another, the signal arms swing, and the train goes that way next time round. Amber means it is still on the other one. Left alone, it takes turns." },
+      { title: "The sound", body: "It stays silent until you press. Then you hear the engine, the wheels over the rail joints and the click of the points. Tap anywhere else for the whistle. The button above mutes it." },
+    ],
+    rationale: {
+      idea: "A model railway on a table: push the train by hand and choose its way home.",
+      firstSeconds: "A red steam train crosses a stone viaduct over a turquoise lake, steam drifting past a crag in low sun.",
+      interaction: "It is what everyone wants to do with a model railway. The train follows your hand and rolls on when you let go, and the line you tap decides where it goes next.",
+      headline: "The dark wooden edge of the layout and the table in the lower left.",
+      nearest: "Daybreak flies over a landscape and Topple sets off a chain. Here you handle a toy that keeps running, and pick its route.",
+      risks: "Looking like plastic, so the stone, rock, steam and water are made to hold up close; cost, so everything that stands still is merged or instanced; and an oval that gets dull, so there are two ways round.",
+    },
+    technical: {
+      insight: "The railway is surveyed, not modelled. The land is a function, the track is a curve, and wherever the two disagree the code digs a cutting, raises a bank, builds a viaduct or bores a tunnel.",
+      pipeline: [
+        "start · three stretches of track laid as curves, the land cut and filled around them, then arches, a truss bridge, a village, a station and rooted trees placed where the ground allows",
+        "each frame · the hand or the engine moves the train by distance along the rails; every car sits on its own two bogies, and points only change where no wheel stands",
+        "lake · half-size planar reflection of the bridges, the crags and the sky, over a bed that sets the colour by depth",
+        "steam · puffs on the beat of the wheels, lit from the sun's side, carried by a light wind",
+        "post · depth of field, bloom, edge smoothing, ACES tone mapping, sRGB and dither",
+      ],
+      techniques: ["three.js", "procedural terrain", "instancing", "planar reflection", "sound synthesis", "depth of field"],
+      notes:
+        "Pushing looks for the place on the track nearest your hand on the screen, a little way each side of where you took hold, so the train never jumps to the far side of the loop.",
+      source: "src/effects/railway",
+    },
+    accent: "#ff7a5c",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("pace", "Pace", 0.4, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./railway/scene").then((m) => m.default), threeBlit, [0.42, 0.55, 0.64]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
