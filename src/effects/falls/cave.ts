@@ -33,7 +33,7 @@ ${LIGHT_GLSL}
 float bumpH(vec3 p) {
   float r = abs(vn3(p * vec3(2.3, 4.6, 2.3) + 4.0) * 2.0 - 1.0); // cracks
   float r2 = abs(vn3(p.yzx * vec3(9.7, 5.1, 5.1) + 9.0) * 2.0 - 1.0), r3 = abs(vn3(p.zxy * vec3(13.0, 13.0, 23.0) + 2.0) * 2.0 - 1.0); // finer breaks, sharp at the bottom
-  return vn3(p * vec3(3.0, 5.0, 3.0)) * 0.034 + smoothstep(0.0, 0.3, r) * 0.026 + smoothstep(0.0, 0.5, r2) * 0.022 + r3 * 0.012 + vn3(p * 31.0) * 0.008 + vn3(p * 78.0) * 0.003;
+  return vn3(p * vec3(3.0, 5.0, 3.0)) * 0.034 + smoothstep(0.0, 0.16, r) * 0.012 + smoothstep(0.0, 0.3, r2) * 0.010 + r3 * 0.010 + vn3(p * 14.0 + 5.0) * 0.016 + vn3(p * 31.0) * 0.012 + vn3(p * 78.0) * 0.005;
 }
 void main() {
   vec3 p = vW; vec3 v = normalize(cameraPosition - p);
@@ -50,7 +50,7 @@ void main() {
   float stain = vn3(vec3(p.x * 2.6, p.y * 0.35, p.z * 2.6));
   alb = mix(alb, vec3(0.045, 0.042, 0.04), smoothstep(0.5, 0.75, stain) * 0.75);
   alb = mix(alb, vec3(0.20, 0.125, 0.07), smoothstep(0.62, 0.8, vn3(p * 1.3 + 9.0)) * 0.35);
-  float cav = smoothstep(0.03, 0.085, h0);
+  float cav = smoothstep(0.026, 0.062, h0);
   float ao = vAo * mix(0.45, 1.0, cav);
   // Moss where the daylight reaches and the spray lands.
   float reach = exp(-p.z * 0.42);
@@ -65,19 +65,19 @@ void main() {
   vec2 cq = p.xz * 1.15 + n.xz * 0.8;
   float rip = pow(1.0 - abs(vn(cq + vec2(uTime * 0.22, uTime * 0.31)) * 2.0 - 1.0), 3.0) + pow(1.0 - abs(vn(cq * 1.9 - vec2(uTime * 0.27, 0.0) + 7.0) * 2.0 - 1.0), 3.0);
   float open = sunSoft(vec3(p.x * 0.6, 0.0, 2.2));
-  lightE += vec3(0.42, 0.52, 0.46) * (0.12 + 0.34 * rip) * (0.35 + 1.1 * open) * smoothstep(0.35, -0.7, n.y) * exp(-p.z * 0.12) * 1.5;
-  vec3 c = alb * (lightE * ao * 1.5 + sunE * ao + vec3(0.085, 0.10, 0.105) * ao);
+  lightE += vec3(0.42, 0.52, 0.46) * (0.20 + 0.36 * rip) * (0.35 + 1.1 * open) * smoothstep(0.35, -0.7, n.y) * exp(-p.z * 0.075) * 1.5;
+  vec3 c = alb * (lightE * ao * 1.5 + sunE * ao + vec3(0.115, 0.135, 0.14) * ao);
   // The wet film mirrors the mouth, broken by the roughness of the stone.
   vec3 r = reflect(-v, n);
   float wet = (1.0 - mossy * 0.85) * smoothstep(0.25, 0.6, vn3(p * 0.9 + 21.0) + 0.25);
   if (r.z < -0.03) {
-    r = reflect(-v, normalize(mix(n, N, 0.3)));
+    r = reflect(-v, normalize(mix(n, N, 0.6)));
     r.z = min(r.z, -0.12);
     vec2 P = p.xy - r.xy * (p.z / r.z);
-    float F = 0.03 + 0.12 * pow(1.0 - max(dot(v, normalize(mix(n, N, 0.5))), 0.0), 5.0);
-    c += mouthRough(P, r) * F * wet * ao * ao * smoothstep(0.03, 0.7, -r.z) * (0.4 + 0.9 * cav);
+    float F = 0.03 + 0.07 * pow(1.0 - max(dot(v, normalize(mix(n, N, 0.5))), 0.0), 5.0);
+    c += mouthRough(P, r) * F * wet * ao * ao * smoothstep(0.03, 0.7, -r.z) * (0.4 + 0.9 * cav) * 0.62;
   }
-  c += vec3(3.0, 2.6, 1.95) * s * wet * pow(max(dot(r, uSun), 0.0), 40.0) * 0.8;
+  c += vec3(3.0, 2.6, 1.95) * s * wet * pow(max(dot(r, uSun), 0.0), 24.0) * 0.16;
   // Underwater and at the waterline the stone goes dark.
   float dry = smoothstep(0.03, 0.26, p.y + 0.14 * (vn3(p * 3.0) - 0.5) + 0.05 * vn3(p * 11.0));
   c *= mix(0.2, 1.0, dry);

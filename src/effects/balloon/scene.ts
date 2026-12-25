@@ -45,44 +45,60 @@ float walls(vec2 p) {
 // the strata of the ash beds, the valley floors gently rolling.
 // The ash beds, thick and thin, cream to rose to rust: a colour for a height,
 // each thickness fading out before it falls under a pixel (px, in metres).
+// The beds are not level: the whole pile dips to one side, folds, and wavers.
+float bedWarp(vec2 p) { return dot(p, vec2(0.050, -0.075)) + 46.0 * (tn(p * 0.0031 + 11.0) - 0.5) + 15.0 * (tn(p * 0.0105) - 0.5) + 2.6 * (tn(p * 0.047) - 0.5); }
 vec3 beds(vec3 w, float px) {
-  float y = w.y + 9.0 * (tn(w.xz * 0.005) - 0.5) + 1.2 * (tn(w.xz * 0.05) - 0.5);
+  float y = w.y + bedWarp(w.xz);
   float a = tn(vec2(y * 0.040, 3.0)), b = tn(vec2(y * 0.15, 9.0)), c = tn(vec2(y * 0.62, 17.0)), d = tn(vec2(y * 1.7, 23.0));
-  float fb = 1.0 - smoothstep(1.5, 5.0, px), fc = 1.0 - smoothstep(0.4, 1.3, px), fd = 1.0 - smoothstep(0.15, 0.5, px);
-  vec3 col = mix(vec3(0.56, 0.40, 0.27), vec3(0.50, 0.265, 0.18), smoothstep(0.34, 0.68, a));
+  float fb = 1.0 - smoothstep(0.7, 2.6, px), fc = 1.0 - smoothstep(0.2, 0.7, px), fd = 1.0 - smoothstep(0.08, 0.28, px);
+  // Each bed shows in some places and is weathered away in others.
+  float show = 0.35 + 0.65 * smoothstep(0.35, 0.62, tn(w.xz * 0.013 + y * 0.02));
+  fb *= show; fc *= show;
+  vec3 col = mix(vec3(0.57, 0.41, 0.31), vec3(0.50, 0.265, 0.195), smoothstep(0.34, 0.68, a));
   col = mix(col, vec3(0.42, 0.17, 0.095), smoothstep(0.60, 0.78, b) * 0.65 * fb);
-  col = mix(col, vec3(0.68, 0.55, 0.42), smoothstep(0.38, 0.22, b) * 0.6 * fb);
+  col = mix(col, vec3(0.70, 0.56, 0.46), smoothstep(0.38, 0.22, b) * 0.6 * fb);
   return col * (1.0 + (c - 0.5) * 0.55 * fc + (d - 0.5) * 0.40 * fd);
 }
 float ridge(vec2 p) { return 1.0 - abs(2.0 * tn(p) - 1.0); }
-float terrain(vec2 p, int oct) {
+float baseH(vec2 p) { return (40.0 + 300.0 * tfbm(p * 0.0016, 3)) * walls(p); }
+// Which way is across the slope here: its length says how steep the ground is.
+vec2 across(vec2 p) {
+  float e = 14.0, h = baseH(p);
+  vec2 g = vec2(baseH(p + vec2(e, 0.0)) - h, baseH(p + vec2(0.0, e)) - h) / e;
+  return vec2(-g.y, g.x) / (length(g) + 0.22);
+}
+// Rain-cut channels: waves laid across the slope, a new one to each cell and
+// blended, so they run downhill, fork and join. 1 on the ribs, 0 in the channels.
+float gully(vec2 p, vec2 side) {
+  vec2 i = floor(p), f = fract(p), u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  #define GW(o) cos(dot(f - o, side) * 9.4 + th(i + o) * 6.2832)
+  float c = mix(mix(GW(vec2(0.0)), GW(vec2(1.0, 0.0)), u.x), mix(GW(vec2(0.0, 1.0)), GW(vec2(1.0)), u.x), u.y);
+  return 1.0 - sqrt(clamp(0.5 - 0.5 * c, 0.0, 1.0) + 0.004);
+}
+float terrainS(vec2 p, int oct, vec2 side) {
   float w = walls(p);
   float h = (40.0 + 300.0 * tfbm(p * 0.0016, oct)) * w;
-  // Ribs and gullies down the valley sides, where the tuff weathers fastest.
+  // Gullies down every slope, where the tuff weathers fastest: big ones, and
+  // smaller ones feeding them.
   if (oct >= 5) {
-    float side = smoothstep(0.08, 0.35, w) * (1.0 - smoothstep(0.75, 0.98, w));
-    vec2 rp = p + (vec2(tn(p * 0.01), tn(p * 0.01 + 3.7)) - 0.5) * 40.0;
-    float rg = ridge(rp * 0.016) * 0.65 + ridge(rp * 0.041 + 5.0) * 0.35;
-    h += side * (rg * rg - 0.35) * 30.0;
-  }
-  // Finer gullies, ten to twenty-five metres apart, on every slope.
-  if (oct >= 6) {
-    float side2 = smoothstep(0.04, 0.3, w) * (1.0 - smoothstep(0.85, 1.0, w));
-    vec2 gq = p + (vec2(tn(p * 0.03), tn(p * 0.03 + 2.9)) - 0.5) * 18.0;
-    float g1 = ridge(gq * 0.045 + 1.3);
-    h += side2 * (g1 * g1 * 7.0 + ridge(gq * 0.11 + 6.1) * 2.6 - 4.2);
+    float st = smoothstep(0.35, 0.85, length(side));
+    vec2 q = p + (vec2(tn(p * 0.021), tn(p * 0.021 + 3.7)) - 0.5) * 22.0;
+    h += st * (gully(q / 62.0, side) - 0.45) * 26.0;
+    if (oct >= 6) h += st * ((gully(q / 25.0 + 7.0, side) - 0.45) * 9.0 + (tn(p * 0.06) - 0.5) * 3.0);
+    if (oct >= 7) h += st * (gully(q / 10.5 + 3.0, side) - 0.45) * 2.6;
   }
   // Strata step the walls, not the floors.
-  float t = h / 11.0;
-  h = mix(h, (floor(t) + smoothstep(0.2, 0.8, fract(t))) * 11.0, 0.22 * smoothstep(0.12, 0.4, w));
+  float t = (h + bedWarp(p)) / 11.0;
+  h += ((floor(t) + smoothstep(0.2, 0.8, fract(t))) * 11.0 - t * 11.0) * 0.22 * smoothstep(0.12, 0.4, w);
   h += tn(p * 0.004) * 8.0;
   return h;
 }
+float terrain(vec2 p, int oct) { return terrainS(p, oct, oct >= 5 ? across(p) : vec2(0.0)); }
 `
 
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uSunW;
-vec3 sunCol() { return vec3(1.0, 0.52, 0.225); }
+vec3 sunCol() { return vec3(1.0, 0.50, 0.26); }
 float gMist = 1.0; // how thickly the mist lies here, set by whoever knows the ground
 vec3 skyCol(vec3 d) {
   float y = max(d.y, 0.0);
@@ -101,7 +117,7 @@ vec3 skyCol(vec3 d) {
 vec3 hazeCol(vec3 d) {
   float mu = max(dot(normalize(vec3(d.x, 0.02, d.z)), uSunW), 0.0);
   float side = pow(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSunW.x, 0.0, uSunW.z))) * 0.5 + 0.5, 1.5);
-  return mix(vec3(0.58, 0.44, 0.54), vec3(1.20, 0.68, 0.38), side) + vec3(0.3, 0.2, 0.1) * pow(mu, 8.0);
+  return mix(vec3(0.66, 0.47, 0.58), vec3(1.20, 0.68, 0.42), side) + vec3(0.3, 0.2, 0.1) * pow(mu, 8.0);
 }
 float hazeAmount(vec3 cam, vec3 w) {
   float dist = length(w - cam);
@@ -167,10 +183,11 @@ varying vec3 vN;
 varying float vShadow;
 void main() {
   vec2 p = position.xz + uOrigin;
-  float h = terrain(p, 6);
+  vec2 side = across(p);
+  float h = terrainS(p, 6, side);
   float e = 3.0;
-  float hx = terrain(p + vec2(e, 0.0), 5);
-  float hz = terrain(p + vec2(0.0, e), 5);
+  float hx = terrainS(p + vec2(e, 0.0), 6, side);
+  float hz = terrainS(p + vec2(0.0, e), 6, side);
   vN = normalize(vec3(h - hx, e, h - hz));
   vW = vec3(p.x, h, p.y);
   // March toward the low sun along the height function.
@@ -203,25 +220,28 @@ void main() {
   float dist = length(vW - uCam);
   // Per-pixel normal from the same height function: crisp ledges, no facets.
   float e = 1.0;
-  float h0 = terrain(vW.xz, 7);
-  vec3 N = normalize(vec3(h0 - terrain(vW.xz + vec2(e, 0.0), 7), e, h0 - terrain(vW.xz + vec2(0.0, e), 7)));
-  N = normalize(mix(N, normalize(vN), smoothstep(600.0, 1800.0, dist)));
+  vec2 side = across(vW.xz);
+  // Far off, the grid's own normals carry all that a pixel can show.
+  vec3 N = normalize(vN);
+  if (dist < 1500.0) {
+    int oct = dist < 700.0 ? 7 : 6;
+    float h0 = terrainS(vW.xz, oct, side);
+    vec3 n1 = normalize(vec3(h0 - terrainS(vW.xz + vec2(e, 0.0), oct, side), e, h0 - terrainS(vW.xz + vec2(0.0, e), oct, side)));
+    N = normalize(mix(n1, N, smoothstep(600.0, 1500.0, dist)));
+  }
   float steep = smoothstep(0.22, 0.55, 1.0 - N.y);
 
-  // Close up, the tuff is cut by a net of rills and gullies (ridged noise,
-  // warped, two scales), grooved down the walls by rain, and gritty. All of
-  // it bends the normal only a little: at this low sun strong bumps read as
-  // spots. Each fades before it falls under a pixel.
-  vec2 wq = vW.xz + (vec2(tn(vW.xz * 0.05), tn(vW.xz * 0.05 + 7.7)) - 0.5) * 14.0;
-  float fade1 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.07));
-  float fade2 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.19));
-  float rl = 0.55 * (1.0 - steep) + 0.35;
-  float ex = 0.6;
-  float r0 = ridge(wq * 0.07) * fade1 * 2.4 + ridge(wq * 0.19 + 3.0) * fade2 * 0.9;
-  float rx = ridge((wq + vec2(ex, 0.0)) * 0.07) * fade1 * 2.4 + ridge((wq + vec2(ex, 0.0)) * 0.19 + 3.0) * fade2 * 0.9;
-  float rz = ridge((wq + vec2(0.0, ex)) * 0.07) * fade1 * 2.4 + ridge((wq + vec2(0.0, ex)) * 0.19 + 3.0) * fade2 * 0.9;
-  N = normalize(N + vec3(r0 - rx, 0.0, r0 - rz) / ex * 0.15 * rl);
-  float rill = (r0 / 3.3) * max(fade1, 0.3);
+  // Close up, finer rills run down between the gullies, and the bare rock is
+  // rough: lumps, pits and grit. Each fades before it falls under a pixel.
+  vec2 wq = vW.xz + (vec2(tn(vW.xz * 0.11), tn(vW.xz * 0.11 + 7.7)) - 0.5) * 5.0;
+  float fade1 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.26));
+  float fade2 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.6));
+  float rl = smoothstep(0.3, 0.8, length(side));
+  float ex = 0.25;
+  #define RILL(q) (gully((q) / 4.6, side) * fade1 * 0.7 + gully((q) / 2.0 + 5.0, side) * fade2 * 0.2)
+  float r0 = RILL(wq);
+  N = normalize(N + vec3(r0 - RILL(wq + vec2(ex, 0.0)), 0.0, r0 - RILL(wq + vec2(0.0, ex))) / ex * 0.55 * rl);
+  float rill = mix(0.55, r0 / 0.9, rl * max(fade1, 0.2));
   // Rain has fluted the walls: sharp ribs between round channels, three
   // sizes, run down x and z and blended by which way the wall faces. Above
   // them the harder beds stand out as ledges.
@@ -242,8 +262,8 @@ void main() {
   }
   N = normalize(N - vec3(gn.x, 0.0, gn.y) * steep);
   groove *= steep;
-  float bedY = vW.y + 9.0 * (tn(vW.xz * 0.005) - 0.5) + 1.2 * (tn(vW.xz * 0.05) - 0.5);
-  float bf = 1.0 - smoothstep(0.4, 1.4, pxy);
+  float bedY = vW.y + bedWarp(vW.xz);
+  float bf = 1.0 - smoothstep(0.25, 0.9, pxy);
   float ledge = tn(vec2(bedY * 0.62 + 0.35, 17.0)) - tn(vec2(bedY * 0.62 - 0.35, 17.0));
   N = normalize(N + vec3(0.0, ledge * 0.7 * bf * steep, 0.0));
   // Dark streaks of varnish washed down the steepest faces.
@@ -252,18 +272,57 @@ void main() {
   float gfade = 1.0 - smoothstep(0.2, 0.6, fwidth(gp.x));
   N = normalize(N + vec3(tn(gp) - tn(gp + vec2(0.3, 0.0)), 0.0, tn(gp) - tn(gp + vec2(0.0, 0.3))) * 0.2 * gfade);
   float grit = (th(floor(vW.xz * 2.0 + vW.y)) - 0.5) * gfade;
+  // Rough rock: three sizes of lump, laid on the face the ground turns to us.
+  float rough = 0.0; vec2 rgx = vec2(0.0), rgz = vec2(0.0), rgt = vec2(0.0);
+  for (int k = 0; k < 3; k++) {
+    float fq = k == 0 ? 0.42 : k == 1 ? 1.15 : 3.1;
+    float fd = 1.0 - smoothstep(0.22, 0.6, min(pxm, max(pxy, 0.7 * pxm)) * fq);
+    if (fd <= 0.0) break;
+    vec3 a = tnd(vW.xz * fq + 3.0), b = tnd(vec2(vW.x, vW.y * 1.3) * fq + 17.0), c = tnd(vec2(vW.z, vW.y * 1.3) * fq + 29.0);
+    float am = k == 0 ? 0.55 : k == 1 ? 0.6 : 0.5;
+    rough += (mix(a.x, mix(b.x, c.x, wx), steep) - 0.5) * am * fd;
+    rgt += a.yz * am * fd; rgx += b.yz * am * fd; rgz += c.yz * am * fd;
+  }
+  // Rubble: stones that have broken off and lie about in drifts, each with its shade.
+  vec3 stoneN = vec3(0.0); float stoneK = 0.0, stoneS = 0.0, stoneC = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float cs = k == 0 ? 3.4 : 1.7;
+    float fd = 1.0 - smoothstep(0.10, 0.26, pxm / cs);
+    if (fd <= 0.0) break;
+    vec2 q = vW.xz / cs + (k == 0 ? vec2(0.0) : vec2(13.7, 5.1)), c = floor(q);
+    float drift = smoothstep(0.42, 0.72, tn(vW.xz * 0.045 + float(k) * 9.0));
+    for (int j = 0; j < 9; j++) {
+      vec2 o = vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0), g = c + o;
+      float hs = th(g + 3.1);
+      if (hs > 0.06 + 0.6 * drift) continue;
+      vec2 ctr = g + 0.2 + 0.6 * vec2(th(g + 11.0), th(g + 23.0));
+      float rad = 0.16 + 0.24 * th(g + 37.0) * th(g + 41.0), an = th(g + 53.0) * 3.14;
+      vec2 v = q - ctr;
+      v = mat2(cos(an), sin(an), -sin(an), cos(an)) * v * vec2(1.0, 1.35);
+      float ang = atan(v.y, v.x), rr = rad * (1.0 + 0.16 * sin(ang * 3.0 + hs * 90.0) + 0.09 * sin(ang * 5.0 + hs * 50.0));
+      float l = length(v) / rr;
+      float in_ = (1.0 - smoothstep(0.9, 1.05, l)) * fd;
+      if (in_ > stoneK) { stoneK = in_; vec2 dv = (q - ctr) / rr; stoneN = normalize(vec3(dv.x * 0.9, 0.95, dv.y * 0.9)); stoneC = th(g + 61.0); }
+      vec2 sv = q - ctr + normalize(uSunW.xz) * rad * 1.3;
+      stoneS = max(stoneS, (1.0 - smoothstep(0.7, 1.5, length(sv) / rad)) * fd);
+    }
+  }
+  stoneS *= 1.0 - stoneK;
+  vec3 rn = mix(vec3(rgt.x, 0.0, rgt.y), mix(vec3(rgx, 0.0), vec3(0.0, rgz.y, rgz.x), wx), steep);
+  N = normalize(N - rn * 0.34);
+  N = normalize(mix(N, stoneN, stoneK * 0.75));
 
   vec3 tuff = beds(vW, pxy);
-  tuff *= 1.0 - 0.50 * groove + 0.16 * (tn(vW.xz * 0.08) - 0.5) + 0.12 * grit;
+  tuff *= 1.0 - 0.50 * groove + 0.16 * (tn(vW.xz * 0.08) - 0.5) + 0.12 * grit + 0.75 * rough;
   // Rills hold shade and a little moisture; ribs between them are paler.
-  tuff *= mix(1.0, 0.78 + 0.4 * rill, 0.7 * fade1);
+  tuff *= mix(1.0, 0.76 + 0.4 * rill, fade1 * rl);
   tuff = mix(tuff, tuff * vec3(0.55, 0.5, 0.52), streak * 0.6);
   // Darker cap rock where a wall breaks over onto the plateau.
   float cap = smoothstep(0.55, 0.8, 1.0 - N.y) * smoothstep(0.75, 0.95, walls(vW.xz)) * smoothstep(0.5, 0.7, tn(vW.xz * 0.006 + 40.0));
   tuff = mix(tuff, vec3(0.36, 0.31, 0.28), cap * 0.8);
 
   // Valley floors: fields, vineyards and orchards on a rotated plot grid.
-  float floorK = 1.0 - smoothstep(25.0, 60.0, vW.y);
+  float floorK = (1.0 - smoothstep(25.0, 60.0, vW.y)) * (1.0 - smoothstep(0.08, 0.25, walls(vW.xz)));
   vec2 q = mat2(0.86, -0.5, 0.5, 0.86) * vW.xz;
   vec2 cs = vec2(46.0, 22.0);
   vec2 qc = q / cs + vec2(tn(q * 0.006), tn(q * 0.006 + 4.0)) * 1.2;
@@ -281,24 +340,25 @@ void main() {
   float efade = 1.0 - smoothstep(0.6, 2.0, fwidth(ew));
   field = mix(field, vec3(0.72, 0.62, 0.48), (1.0 - smoothstep(0.6, 1.4, ew)) * 0.7 * efade);
   // Plateau tops: dry steppe grass with scrub.
-  vec3 steppe = mix(vec3(0.6, 0.52, 0.36), vec3(0.42, 0.42, 0.26), smoothstep(0.4, 0.75, tn(vW.xz * 0.02)));
-  steppe *= 0.85 + 0.3 * tn(vW.xz * 0.15) + 0.12 * grit;
+  vec3 steppe = mix(vec3(0.60, 0.48, 0.36), vec3(0.45, 0.41, 0.29), smoothstep(0.4, 0.75, tn(vW.xz * 0.02)));
+  steppe *= 0.85 + 0.3 * tn(vW.xz * 0.15) + 0.12 * grit + 0.9 * rough;
   // Scrub: clumps of low dark bushes over gentle ground, faded with distance.
   float bfade = 1.0 - smoothstep(0.15, 0.5, fwidth(vW.x * 0.45));
   float scrubK = smoothstep(0.62, 0.78, tn(vW.xz * 0.45) * 0.55 + tn(vW.xz * 0.09 + 4.0) * 0.45) * bfade;
-  vec3 flat_ = mix(steppe, field, floorK * (1.0 - smoothstep(0.03, 0.1, 1.0 - normalize(vN).y)));
-  vec3 alb = mix(flat_, tuff, smoothstep(0.08, 0.26, 1.0 - N.y));
+  vec3 flat_ = mix(steppe, field, floorK * (1.0 - smoothstep(0.01, 0.04, 1.0 - normalize(vN).y)));
+  vec3 alb = mix(flat_, tuff, smoothstep(0.012, 0.055, 1.0 - normalize(vN).y + 0.03 * rough));
+  alb = mix(alb, mix(vec3(0.52, 0.37, 0.28), vec3(0.80, 0.68, 0.57), stoneC) * (1.0 + 0.8 * rough), stoneK * 0.85);
   alb = mix(alb, vec3(0.2, 0.2, 0.1), scrubK * (1.0 - smoothstep(0.25, 0.45, 1.0 - N.y)) * 0.6);
 
   float ndl = clamp((dot(N, uSunW) + 0.08) / 1.08, 0.0, 1.0);
   float inside;
   float sm = sunMap(vW, N, inside);
-  vec3 sun = sunCol() * 3.9 * ndl * mix(vShadow, sm, inside);
+  vec3 sun = sunCol() * 3.9 * ndl * mix(vShadow, sm, inside) * (1.0 - 0.5 * stoneS);
   // Sky fill from above, dimmer deep in the valleys, plus warm bounce off the lit walls.
   float sky = (0.55 + 0.45 * N.y) * mix(0.6, 1.0, smoothstep(0.0, 160.0, vW.y));
   vec3 amb = vec3(0.21, 0.24, 0.50) * 0.46 * sky + vec3(0.42, 0.20, 0.09) * 0.24 * (1.0 - N.y);
   amb *= 1.0 - 0.45 * clamp(groove, 0.0, 1.0);
-  gMist = 0.35 + 1.5 * smoothstep(0.32, 0.72, tn(vW.xz * 0.0032 + 2.0) * 0.7 + tn(vW.xz * 0.011) * 0.3);
+  gMist = 0.45 + 2.6 * smoothstep(0.32, 0.72, tn(vW.xz * 0.0032 + 2.0) * 0.7 + tn(vW.xz * 0.011) * 0.3);
   vec3 c = alb * (sun + amb);
   c = applyHaze(c, uCam, vW);
   gl_FragColor = vec4(c, 1.0);
@@ -508,7 +568,7 @@ void main() {
   float ndl = clamp((dot(N, uSunW) + wrap) / (1.0 + wrap), 0.0, 1.0);
   vec3 sun = sunCol() * 3.9 * ndl * lit;
   vec3 amb = (vec3(0.21, 0.24, 0.50) * 0.46 * (0.6 + 0.4 * N.y) + vec3(0.42, 0.20, 0.09) * 0.20 * (1.0 - N.y)) * ao;
-  gMist = 0.35 + 1.5 * smoothstep(0.32, 0.72, tn(vW.xz * 0.0032 + 2.0) * 0.7 + tn(vW.xz * 0.011) * 0.3);
+  gMist = 0.45 + 2.6 * smoothstep(0.32, 0.72, tn(vW.xz * 0.0032 + 2.0) * 0.7 + tn(vW.xz * 0.011) * 0.3);
   vec3 c = alb * (sun + amb);
   if (uKind > 0.5) c += alb * sunCol() * 1.2 * pow(max(dot(normalize(vW - uCam), uSunW), 0.0), 4.0) * lit;
   c = applyHaze(c, uCam, vW);
@@ -708,7 +768,7 @@ function envelopeGeometry() {
     for (let i = 0; i <= SEG; i++) {
       const a = (i / SEG) * Math.PI * 2
       // Each gore bulges between its load tapes.
-      const bulge = 1 + 0.035 * Math.abs(Math.sin(a * 12)) * Math.sin((j / (pts.length - 1)) * Math.PI)
+      const bulge = 1 + 0.024 * Math.abs(Math.sin(a * 12)) * Math.sin((j / (pts.length - 1)) * Math.PI)
       const r = pts[j].x * bulge
       pos.push(Math.cos(a) * r, pts[j].y, Math.sin(a) * r)
       uv.push(i / SEG, 1 - pts[j].y)
@@ -786,11 +846,31 @@ function crewGeometry() {
     }
     add(new THREE.CapsuleGeometry(0.0062, 0.009, 4, 8), k * 0.012, -0.121, 0.0505, 0xb9a583)
   }
-  // Shoulders above the rim, heads, hats.
-  for (const [x, z, h, coat, hat] of [[-0.022, 0.012, 0, 0xb23a2a, 0x2b3a55], [0.004, -0.014, 0.004, 0x3a5a78, 0xe0b24a], [0.026, 0.010, -0.003, 0xd8c9a8, 0x8a2f2f]] as const) {
-    add(new THREE.CapsuleGeometry(0.0088, 0.022, 5, 10).scale(1.15, 1, 0.8), x, -0.103 + h, z, coat)
-    add(new THREE.SphereGeometry(0.0060, 12, 10), x, -0.0785 + h, z, 0xc98f6b)
-    add(new THREE.SphereGeometry(0.0064, 12, 6, 0, 7, 0, 1.5), x, -0.0775 + h, z, hat)
+  // Three people from the chest up, elbows on the rim; the pilot reaches for the burner.
+  const limb = (a: number[], b: number[], r: number, col: number) => {
+    const A = new THREE.Vector3(...(a as [number, number, number])), D = new THREE.Vector3(...(b as [number, number, number])).sub(A)
+    const g = new THREE.CapsuleGeometry(r, D.length(), 4, 8).translate(0, D.length() / 2, 0)
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), D.normalize()))
+    add(g, A.x, A.y, A.z, col)
+  }
+  for (const [x, z, h, coat, hat, pilot] of [[-0.024, 0.018, -0.003, 0xa33a2c, 0x2b3a55, 0], [0.003, -0.006, 0.002, 0x34506c, 0x3a2c20, 1], [0.027, 0.016, -0.005, 0xcbb891, 0x7c3030, 0]] as const) {
+    const y = -0.1 + h
+    add(new THREE.CapsuleGeometry(0.0062, 0.016, 5, 12).scale(1.0, 1, 0.72), x, y - 0.006, z, coat)
+    add(new THREE.CapsuleGeometry(0.0034, 0.0118, 4, 10).rotateZ(Math.PI / 2), x, y + 0.0048, z, coat)
+    add(new THREE.CylinderGeometry(0.0019, 0.0021, 0.005, 8), x, y + 0.0092, z, 0xb97e5c)
+    add(new THREE.SphereGeometry(0.0045, 14, 12).scale(0.88, 1.08, 0.95), x, y + 0.0143, z, 0xc98f6b)
+    add(new THREE.SphereGeometry(0.0049, 14, 7, 0, 7, 0, 1.45).scale(0.95, 1.05, 1), x, y + 0.0152, z, hat)
+    for (const k of [-1, 1]) {
+      const sh = [x + k * 0.0078, y + 0.0045, z]
+      if (pilot && k > 0) {
+        limb(sh, [x + 0.0105, y + 0.012, z + 0.004], 0.0021, coat)
+        limb([x + 0.0105, y + 0.012, z + 0.004], [x + 0.004, y + 0.024, z + 0.004], 0.0018, coat)
+      } else {
+        const el = [x + k * 0.0105, y - 0.004, z + 0.007]
+        limb(sh, el, 0.0022, coat)
+        limb(el, [x + k * 0.005, y - 0.0015, Math.min(z + 0.022, 0.044)], 0.0018, coat)
+      }
+    }
   }
   const g = mergeGeometries(parts)!
   for (const p of parts) p.dispose()
@@ -1020,10 +1100,10 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       const a = Math.PI / 4 + (k * Math.PI) / 2
       const sx = Math.sign(Math.cos(a)), sz = Math.sign(Math.sin(a))
       pts.push(sx * B, yB, sz * B, sx * F, yF, sz * F)
-      rigR.push(0.0022)
+      rigR.push(0.0028)
       for (const da of [-Math.PI / 8, Math.PI / 8]) {
         pts.push(sx * F, yF, sz * F, Math.cos(a + da) * mouthR, 0.004, Math.sin(a + da) * mouthR)
-        rigR.push(0.0011)
+        rigR.push(0.0019)
       }
     }
     // The burner frame itself, a square of bars.
@@ -1031,14 +1111,14 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       const c = [[-F, -F], [F, -F], [F, F], [-F, F]]
       const [x0, z0] = c[k], [x1, z1] = c[(k + 1) % 4]
       pts.push(x0, yF, z0, x1, yF, z1)
-      rigR.push(0.0016)
+      rigR.push(0.0022)
     }
     cableGeo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3))
   }
   const RIG = rigR.length
   const cables = new THREE.InstancedMesh(
     new THREE.CylinderGeometry(1, 1, 1, 6).translate(0, 0.5, 0),
-    new THREE.MeshStandardMaterial({ color: 0x2a2520, roughness: 0.7, metalness: 0.2 }),
+    new THREE.MeshStandardMaterial({ color: 0x5b4a3c, roughness: 0.7, metalness: 0.2 }),
     N * RIG
   )
   cables.frustumCulled = false
@@ -1203,14 +1283,20 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   START.y = terrainCPU(0, 0) + 150
   crafts.push({ p: START.clone(), vy: 0, heat: 0.5, burn: 0, design: 0, scale: 30, target: 150, spin: 0 })
   for (let i = 1; i < N; i++) {
-    // Spread them out so no two envelopes start stacked in one line of sight.
+    // Spread them out so no two envelopes start side by side or stacked in one line of sight.
     const p = new THREE.Vector3()
-    for (let k = 0; k < 30; k++) {
+    let agl = 0
+    const seen = (o: THREE.Vector3) => [(o.x + 14) / (78 - o.z), (o.y - START.y) / (78 - o.z)]
+    for (let k = 0; k < 80; k++) {
       p.set((rnd() - 0.5) * 1300, 0, -80 - rnd() * 1100)
-      if (crafts.every((o) => Math.hypot(o.p.x - p.x, o.p.z - p.z) > 110)) break
+      agl = 30 + rnd() * 320
+      p.y = terrainCPU(p.x, p.z) + agl
+      const [ax, ay] = seen(p)
+      if (crafts.every((o) => {
+        const [bx, by] = seen(o.p)
+        return Math.hypot(o.p.x - p.x, o.p.z - p.z) > 90 && Math.hypot(ax - bx, ay - by) > 0.05 + 22 / (78 - p.z) + (o === crafts[0] ? 0 : 22 / (78 - o.p.z))
+      })) break
     }
-    const agl = 30 + rnd() * 320
-    p.y = terrainCPU(p.x, p.z) + agl
     crafts.push({ p, vy: 0, heat: 0.5, burn: 0, design: 1 + (i % 7), scale: 26 + rnd() * 8, target: agl, spin: rnd() * 6.28 })
   }
   crafts.forEach((c, i) => (aDesign.array[i] = c.design))
@@ -1282,7 +1368,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
     out.resize(w, h)
-    const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
+    const s = Math.min(1, Math.sqrt(1.75e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
     hdr.setSize(sw, sh)

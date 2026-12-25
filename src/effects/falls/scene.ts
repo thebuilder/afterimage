@@ -60,7 +60,7 @@ void main() {
 }
 `
 
-const TILES = 24
+const TILES = 48
 const DROPS = 420
 
 export default function create(canvas: HTMLCanvasElement): ThreeScene {
@@ -94,7 +94,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- The valley, drawn once.
   const heightRT = half(2048, 2048)
-  const bgRT = half(1792, 896, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
+  const bgRT = half(2688, 1344, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true })
   const heightMat = fsMat(HEIGHT_FRAG, {})
   const valleyMat = fsMat(VALLEY_FRAG, {
     tHeight: { value: heightRT.texture },
@@ -153,9 +153,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   add(new THREE.PlaneGeometry(HALF_W * 2, LIP + 0.4), CURTAIN_FRAG).position.y = (LIP - 0.4) / 2
   const pool = add(new THREE.PlaneGeometry(18, 12).rotateX(-Math.PI / 2), POOL_FRAG)
   pool.position.set(0, 0, 6)
-  for (const [z, s] of [[0.12, 1.9], [0.42, 1.4], [0.85, 0.7]]) {
+  for (const [z, s] of [[0.14, 2.9], [0.55, 2.4], [1.1, 1.8], [1.8, 1.2]]) {
     const m = add(new THREE.PlaneGeometry(13, s), SPLASH_FRAG)
-    m.position.set(0, s / 2 - 0.02, z)
+    m.position.set(0, s / 2, z)
     m.renderOrder = 1
     m.material.transparent = true
     m.material.depthWrite = false

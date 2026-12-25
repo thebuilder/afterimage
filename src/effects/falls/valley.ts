@@ -162,15 +162,8 @@ void main() {
   vec3 hz = mix(vec3(0.42, 0.60, 0.76), vec3(0.98, 0.86, 0.64), pow(mu, 3.0));
   float yy = d.y * dist;
   float low = exp(-clamp((yy + 112.0) / 42.0, 0.0, 9.0));
-  float f = 1.0 - exp(-pow(dist / 2700.0, 1.25) - dist * low / 2600.0);
+  float f = 1.0 - exp(-pow(dist / 3500.0, 1.35) - dist * low / 3000.0);
   if (hit > 0.5) col = mix(col, hz, clamp(f, 0.0, 0.93));
-  // Another fall, far off, coming down the big wall.
-  vec2 Q = uRect.xy + vUv * uRect.zw;
-  float fy = clamp((3.22 - Q.y) / 1.05, 0.0, 1.0);
-  float fx = Q.x - 1.86 - 0.02 * sin(Q.y * 9.0);
-  float thread = (1.0 - smoothstep(0.3, 1.0, abs(fx) / (0.012 + 0.03 * fy))) * smoothstep(3.24, 3.18, Q.y) * smoothstep(2.12, 2.3, Q.y);
-  col = mix(col, vec3(1.0, 0.98, 0.92), thread * (0.55 + 0.45 * vn(Q * vec2(70.0, 14.0))));
-  col = mix(col, vec3(0.9, 0.9, 0.85), 0.5 * exp(-dot(vec2(fx, (Q.y - 2.27) * 1.2), vec2(fx, (Q.y - 2.27) * 1.2)) * 60.0) * step(0.5, hit));
   gl_FragColor = vec4(col, dist / 3300.0);
 }
 `
