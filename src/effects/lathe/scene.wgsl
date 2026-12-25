@@ -55,14 +55,17 @@ fn heatAt(y: f32) -> f32 {
   return mix(H(i), H(i + 1), smoothstep(0.0, 1.0, f - f32(i)));
 }
 
-/// Distance to the open shell.
-fn shell(p: vec3f) -> f32 {
-  let q = length(p.xz);
-  let yc = clamp(p.y, 0.0, 1.0);
-  let pr = profile(yc);
-  let dr = q - pr.x;
-  if (p.y == yc) { return abs(dr) / sqrt(1.0 + pr.y * pr.y); }
-  return length(vec2f(dr, p.y - yc));
+/// How far outside the wall p is (less than 0 inside), and about how far off.
+fn shell(p: vec3f) -> vec2f {
+  let pr = profile(p.y);
+  let dr = length(p.xz) - pr.x;
+  return vec2f(dr, abs(dr) / sqrt(1.0 + pr.y * pr.y));
+}
+
+/// The lip is rolled over on itself: a rod of glass round the mouth.
+const LIP = 0.0095;
+fn rim(p: vec3f) -> f32 {
+  return length(vec2f(length(p.xz) - profile(1.0).x, p.y - 1.0)) - LIP;
 }
 
 /// How much of each colour one thickness of the glass lets through: a deep
@@ -81,13 +84,13 @@ fn studio(d: vec3f) -> vec3f {
   var c = mix(vec3f(0.05, 0.07, 0.08), vec3f(0.30, 0.40, 0.42), smoothstep(-0.4, 0.9, d.y));
   let a = atan2(d.x, d.z);
   let el = d.y;
-  let win = smoothstep(-1.30, -1.26, a) * smoothstep(-0.52, -0.56, a) * smoothstep(-0.28, -0.25, el) * smoothstep(0.66, 0.63, el);
-  let bars = smoothstep(0.012, 0.022, abs(a + 0.91)) * smoothstep(0.012, 0.022, abs(el - 0.20));
+  let win = smoothstep(-1.34, -1.20, a) * smoothstep(-0.48, -0.62, a) * smoothstep(-0.34, -0.18, el) * smoothstep(0.70, 0.56, el);
+  let bars = (0.25 + 0.75 * smoothstep(0.005, 0.045, abs(a + 0.91)) * smoothstep(0.005, 0.045, abs(el - 0.20)));
   // Sky at the top of the panes, the building opposite lower down.
   let pane = mix(0.42, 1.0, smoothstep(-0.12, 0.52, el)) * mix(0.72, 1.0, smoothstep(-1.28, -0.70, a));
-  c += mix(vec3f(6.4, 5.6, 4.6), vec3f(6.4, 7.0, 7.4), smoothstep(0.0, 0.5, el)) * win * bars * pane;
-  let strip = smoothstep(1.02, 1.05, a) * smoothstep(1.26, 1.23, a) * smoothstep(-0.55, -0.5, el) * smoothstep(0.80, 0.75, el);
-  c += vec3f(3.8, 4.3, 4.8) * strip;
+  c += mix(vec3f(9.4, 8.2, 6.8), vec3f(9.6, 10.4, 11.0), smoothstep(0.0, 0.5, el)) * win * bars * pane;
+  let strip = smoothstep(0.98, 1.10, a) * smoothstep(1.30, 1.18, a) * smoothstep(-0.65, -0.3, el) * smoothstep(0.90, 0.6, el);
+  c += vec3f(5.2, 5.9, 6.6) * strip;
   c += vec3f(1.3, 1.25, 1.15) * smoothstep(0.50, 0.98, el);
   return c;
 }
@@ -168,7 +171,10 @@ fn ground(ro: vec3f, rd: vec3f, bend: vec2f) -> vec3f {
       let sweepL = pow(abs(cos(ang + 2.45)), 18.0) + 0.6 * pow(abs(cos(ang - 0.7)), 26.0);
       c = vec3f(0.92, 0.70, 0.36) * (0.16 + 0.10 * rings + 1.15 * sweepL * (0.8 + 0.3 * rings));
       let fr = profile(0.0).x;
-      c *= mix(0.35, 1.0, smoothstep(-0.005, 0.05, rr - fr));
+      // Under the glass, a disc of white ceramic, so the foot's colour stays clean.
+      let tile = vec3f(0.80, 0.84, 0.82) * (0.78 + 0.22 * smoothstep(-0.1, 0.1, top.x - top.z));
+      c = mix(tile, c, smoothstep(fr - 0.004, fr + 0.004, rr));
+      c *= 1.0 - 0.45 * exp(-abs(rr - fr) * 70.0);
       c += vec3f(1.0, 0.85, 0.6) * smoothstep(0.006, 0.0, abs(rr - R + 0.005)) * 0.7;
       let mark = abs(fract((ang + e) / TAU * 3.0) - 0.5) / 3.0 * TAU * rr;
       c *= 1.0 - 0.8 * smoothstep(0.011, 0.008, length(vec2f(mark, rr - (R + fr) * 0.5)));
@@ -208,8 +214,8 @@ fn filmic(x: vec3f) -> vec3f {
 
   // Clip the ray to the vessel's bounding box.
   let inv = 1.0 / rd.yz;
-  let t0 = (vec2f(-0.02, -0.5) - ro.yz) * inv;
-  let t1 = (vec2f(1.02, 0.5) - ro.yz) * inv;
+  let t0 = (vec2f(0.0, -0.5) - ro.yz) * inv;
+  let t1 = (vec2f(1.0 + LIP, 0.5) - ro.yz) * inv;
   let tn = max(max(min(t0.x, t1.x), min(t0.y, t1.y)), 0.0);
   let tf = min(max(t0.x, t1.x), max(t0.y, t1.y));
 
@@ -221,13 +227,39 @@ fn filmic(x: vec3f) -> vec3f {
     let spin = view.look.x;
     var t = tn;
     var hits = 0;
-    var clear = true;       // off the skin it last met
-    for (var i = 0; i < 150; i++) {
-      let p = ro + rd * t;
-      let d = shell(p);
-      if (d > 0.0022) { clear = true; }
-      if (d < 0.0008 && clear) {
-        clear = false;
+    var last = 0.0;         // which side of the wall it was on, and how far
+    var tl = tn;
+    var lips = 0;
+    for (var i = 0; i < 130; i++) {
+      var p = ro + rd * t;
+      let lip = rim(p);
+      if (lip < 0.0006 && lips < 2) {
+        // Solid glass, seen like any rod: dark at its edges, a hard light along it.
+        lips++;
+        let q = max(length(p.xz), 1e-4);
+        let n = normalize(vec3f(p.xz / q * (q - profile(1.0).x), p.y - 1.0).xzy);
+        let f = max(-dot(n, rd), 0.05);
+        let c = dye(1.0, hue);
+        let f0 = 0.08 + 0.92 * pow(1.0 - f, 5.0);
+        light += pass_ * (studio(reflect(rd, n)) * f0 + c * (0.10 + 0.38 * smoothstep(0.5, 1.0, f)) + ember(heatAt(1.0)) * 0.4) * view.look.y;
+        pass_ *= c * 0.42;
+        t += 0.024;
+        last = 0.0;
+        continue;
+      }
+      let sh = select(vec2f(0.0, max(p.y - 1.0, 0.004)), shell(p), p.y <= 1.0);
+      if (sh.x * last < 0.0) {
+        // It went through the wall on the last step: go back to the very place.
+        var ta = tl;
+        var tb = t;
+        for (var j = 0; j < 7; j++) {
+          let tm = 0.5 * (ta + tb);
+          if (shell(ro + rd * tm).x * last > 0.0) { ta = tm; } else { tb = tm; }
+        }
+        p = ro + rd * tb;
+        t = max(tb, tl) + 0.0015;
+        last = sh.x;
+        tl = t;
         let y = clamp(p.y, 0.0, 1.0);
         let pr = profile(y);
         let rr = max(length(p.xz), 1e-4);
@@ -257,14 +289,14 @@ fn filmic(x: vec3f) -> vec3f {
         let db = abs(fract(ub) - 0.5) * arc * slant;
         let wa = 0.0030 + 0.0016 * step(fract(floor(ua) / 4.0), 0.1);
         let seen = max(facing, 0.25);
-        let ta = smoothstep(wa + 1.2 * lw, wa - 0.6 * lw, da * mix(1.0, seen, 0.5));
-        let tb = smoothstep(wa * 0.8 + 1.2 * lw, wa * 0.8 - 0.6 * lw, db * mix(1.0, seen, 0.5));
+        let ca = smoothstep(wa + 1.2 * lw, wa - 0.6 * lw, da * mix(1.0, seen, 0.5));
+        let cb = smoothstep(wa * 0.8 + 1.2 * lw, wa * 0.8 - 0.6 * lw, db * mix(1.0, seen, 0.5));
         let gold = step(fract(floor(ua) / 4.0), 0.1);
         // The outer skin's cane lies on top, so at a crossing it keeps its colour.
-        let cane = mix(vec3f(0.96, 0.95, 0.90), vec3f(1.0, 0.72, 0.26), gold * smoothstep(-0.1, 0.1, ta * 0.86 - tb * 0.4));
+        let cane = mix(vec3f(0.96, 0.95, 0.90), vec3f(1.0, 0.72, 0.26), gold * smoothstep(-0.1, 0.1, ca * 0.86 - cb * 0.4));
         // Threads are lit like little round rods.
         let lit = 0.34 + 0.72 * max(dot(n, normalize(vec3f(-0.62, 0.55, 0.56))), 0.0);
-        let thread = mix(tb * 0.55, 0.86, ta);
+        let thread = mix(cb * 0.55, 0.86, ca);
         let mesh = vec2f(fract(ua + 0.5) - 0.5, fract(ub + 0.5) - 0.5) * arc;
         let bubble = smoothstep(0.0038 + lw, 0.0030, length(mesh)) * step(0.05, y) * step(y, 0.97);
 
@@ -274,7 +306,7 @@ fn filmic(x: vec3f) -> vec3f {
 
         // The rolled lip and the thick foot catch the light on their own.
         let lipd = min(1.0 - y, y * 1.6);
-        let roll = smoothstep(0.018, 0.004, lipd);
+        let roll = smoothstep(0.018, 0.004, lipd) * step(y, 0.5);
 
         let hot = heatAt(y);
         let glowed = ember(hot) * (0.20 + 0.40 / (facing + 0.35)) * select(0.5, 1.0, outside);
@@ -286,9 +318,11 @@ fn filmic(x: vec3f) -> vec3f {
         bend += n.xy * vec2f(0.10, 0.07) * (1.0 / (facing + 0.25) - 0.6);
         hits++;
         if (hits >= 4) { break; }
-        t += 0.010;
       } else {
-        t += max(d * 0.82, select(0.0032, 0.0012, clear));
+        last = sh.x;
+        tl = t;
+        // A shoulder can be nearer above or below than it looks sideways.
+        t += clamp(min(sh.y * 0.8, max(lip, 0.004)), 0.0025, 0.022);
       }
       if (t > tf) { break; }
     }

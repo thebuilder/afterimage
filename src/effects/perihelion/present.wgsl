@@ -54,7 +54,9 @@ fn stars(x: vec2f, scale: f32, dens: f32, px: f32) -> vec3f {
   let g = x * scale;
   let id = floor(g);
   let h = vec2f(hash21(id + scale), hash21(id * 1.31 + scale + 9.7));
-  if (hash21(id * 1.7 + scale * 0.3) > dens) { return vec3f(0.0); }
+  // Strewn in drifts, with thin places between.
+  let drift = 0.30 + 1.15 * smoothstep(-0.55, 0.75, simplex2d(id / scale * 2.4 + 5.0));
+  if (hash21(id * 1.7 + scale * 0.3) > dens * drift) { return vec3f(0.0); }
   let off = length(fract(g) - 0.24 - 0.52 * h);
   let d = off / scale;
   // A few bright ones among many faint, and none cut off by its cell.
@@ -94,7 +96,7 @@ fn filmic(x: vec3f) -> vec3f {
   let fall = max(sl - sr * 0.92, 0.0) / sr;
   // The gas behind sinks back a little, so the sun and the comets carry the light.
   col *= 0.62;
-  col += vec3f(1.0, 0.50, 0.20) * (2.3 * exp(-fall * 2.6) * (0.45 + ray) + 0.30 * exp(-fall * 0.62) * (0.35 + 0.9 * ray) + 0.035 * exp(-fall * 0.14));
+  col += vec3f(1.0, 0.50, 0.20) * (1.8 * exp(-fall * 2.6) * (0.45 + ray) + 0.30 * exp(-fall * 0.62) * (0.35 + 0.9 * ray) + 0.035 * exp(-fall * 0.14));
 
   // The exposure.
   let L = textureSampleLevel(plate, samp, uv, 0.0).rgb * view.aimOn.y;
@@ -121,9 +123,9 @@ fn filmic(x: vec3f) -> vec3f {
     let spot = smoothstep(0.30, 0.55, simplex2d(sp * 2.3 + vec2f(t * 0.02, 4.0)));
     // White hot straight on, orange where we look along the surface.
     var f = mix(vec3f(2.4, 1.05, 0.30), vec3f(3.6, 1.9, 0.62), smoothstep(0.02, 0.35, z));
-    f = mix(f, vec3f(9.0, 6.6, 3.7), smoothstep(0.30, 0.92, z));
-    f *= 0.92 + 0.10 * cell + 0.12 * g + 0.16 * grit;
-    f = mix(f, f * vec3f(0.55, 0.36, 0.20), spot * spot * 0.45 * smoothstep(0.15, 0.5, z));
+    f = mix(f, vec3f(4.9, 3.0, 1.25), smoothstep(0.30, 0.92, z));
+    f *= 0.90 + 0.13 * cell + 0.20 * g + 0.30 * grit;
+    f = mix(f, f * vec3f(0.42, 0.24, 0.12), spot * spot * 0.65 * smoothstep(0.15, 0.5, z));
     col = mix(col, f, sEdge);
   }
 

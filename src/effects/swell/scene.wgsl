@@ -85,14 +85,14 @@ fn skin(p: vec2f) -> f32 {
 }
 
 /// The studio as the gloss mirrors it: a big soft box above on the left, a
-/// tall window beyond it, a cool strip low on the right, dark between.
+/// cool glow wrapped round the far side, dark between.
 fn studio(r: vec3f) -> vec3f {
   let q = r.xy / max(r.z + 0.55, 0.05);
-  let box = smoothstep(0.30, 0.24, abs(q.x + 0.62)) * smoothstep(0.22, 0.16, abs(q.y - 0.66));
-  let bar = smoothstep(0.006, 0.016, abs(q.x + 0.62)) * smoothstep(0.006, 0.016, abs(q.y - 0.66));
-  let strip = smoothstep(0.12, 0.05, abs(q.x - 0.98 + 0.25 * q.y)) * smoothstep(0.75, 0.55, abs(q.y + 0.35));
+  let o = (q - vec2f(-0.62, 0.66)) / vec2f(0.34, 0.26);
+  let box = smoothstep(1.0, 0.35, pow(o.x * o.x * o.x * o.x + o.y * o.y * o.y * o.y, 0.25));
+  let strip = smoothstep(0.30, 0.0, abs(length(q - vec2f(-0.35, 0.30)) - 1.55)) * smoothstep(0.2, 0.9, dot(normalize(q + vec2f(0.35, -0.30)), vec2f(0.85, -0.53)));
   let veil = exp(-dot(q - vec2f(-0.75, 0.80), q - vec2f(-0.75, 0.80)) * 1.4);
-  return vec3f(1.0, 0.97, 0.92) * box * mix(0.55, 1.0, bar) * 5.0 + vec3f(0.45, 0.62, 1.0) * strip * 1.5 + vec3f(1.0, 0.96, 0.90) * veil * 0.50 + 0.03;
+  return vec3f(1.0, 0.97, 0.92) * box * 5.2 + vec3f(0.45, 0.62, 1.0) * strip * 0.8 + vec3f(1.0, 0.96, 0.90) * veil * 0.50 + 0.03;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -191,7 +191,7 @@ fn studio(r: vec3f) -> vec3f {
   let dif = max(dot(n, KEY), 0.0);
   // The board falls away from the lamp toward the far corner.
   let away = length(p - vec2f(view.aspect * 0.42, 0.95));
-  let fall = 1.0 / (1.0 + 0.95 * away * away);
+  let fall = 1.0 / (1.0 + 0.62 * away * away);
   // Rubber lets a little light through where it is stretched thin.
   let glowIn = zc * zc * 0.16;
   col *= (vec3f(1.0, 0.965, 0.91) * dif * open * 1.55 + vec3f(0.22, 0.26, 0.34) * ao * (0.6 + 0.4 * n.z) + glowIn) * fall;

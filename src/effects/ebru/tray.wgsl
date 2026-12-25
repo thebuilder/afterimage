@@ -37,9 +37,9 @@ export fn ground(p: vec2f) -> vec3f {
   let gap = f2 - f1;
   let h = thash(own + 5.0);
   let deep = mix(vec3f(0.034, 0.056, 0.128), vec3f(0.044, 0.092, 0.142), h);
-  let ink = mix(deep, vec3f(0.092, 0.120, 0.165), smoothstep(0.30, 0.08, gap) * 0.75);
-  let vein = vec3f(0.022, 0.030, 0.052);
-  let c = mix(vein, ink, smoothstep(0.030, 0.085, gap));
+  let ink = mix(deep, vec3f(0.092, 0.120, 0.165), smoothstep(0.34, 0.06, gap) * 0.55);
+  let vein = vec3f(0.030, 0.045, 0.088);
+  let c = mix(vein, ink, smoothstep(0.0, 0.10, gap));
   return c * (1.35 + 0.75 * tnoise(p * 2.6 + 1.0));
 }
 

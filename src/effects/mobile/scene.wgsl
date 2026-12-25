@@ -266,16 +266,13 @@ fn aces(x: vec3f) -> vec3f {
     // How much of the pixel is the painted face, the rest being cut edge.
     let front = smoothstep(w * 0.7, -w * 0.7, da) * step(ta, tm + 0.5) * step(tm - 0.5, ta);
     // Sheet steel under enamel laid on with a broad brush: strokes that shift
-    // the tone and tip the sheen, thinner and darker round the rim, a few
-    // chips where it has knocked against its neighbours.
+    // the tone and tip the sheen, thinner and darker round the rim.
     let pa = view.paint[i];
     let turn = view.shape[i].w + 0.5;
     let bq = vec2f(cos(turn) * fa.x + sin(turn) * fa.y, -sin(turn) * fa.x + cos(turn) * fa.y);
     let brush = vnoise(vec2f(bq.x * 7.0, bq.y * 95.0) + f32(i) * 7.0) * 0.6 + vnoise(vec2f(bq.x * 16.0, bq.y * 260.0) + f32(i) * 3.0) * 0.4;
     let rim = smoothstep(-0.007, -0.0005, da);
-    var alb = pa.rgb * (0.86 + 0.24 * brush) * (1.0 - 0.18 * rim);
-    let chip = smoothstep(0.90, 0.95, vnoise(fa * 130.0 + f32(i) * 11.0) + 0.05 * rim);
-    alb = mix(alb, vec3f(0.30, 0.28, 0.26), chip * rim);
+    let alb = pa.rgb * (0.86 + 0.24 * brush) * (1.0 - 0.18 * rim);
     let tilt = normalize(n + vec3f(0.0, 1.0, 0.0) * (brush - 0.5) * 0.11 + u0 * (vnoise(fa * 9.0) - 0.5) * 0.10 - u0 * fa.x * 1.5 - vec3f(0.0, 1.0, 0.0) * fa.y * 1.1);
     // The sheet is dished a little by the hammer, so the light rolls off across it.
     let lit = lightAt(p + n * 0.002, tilt);

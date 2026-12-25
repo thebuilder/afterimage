@@ -147,10 +147,10 @@ fn filmic(x: vec3f) -> vec3f {
       let g = vec2f(hit.x + view.pool.z, zWater + view.cam.z);
       let calm = 1.0 / (1.0 + 0.5 * zWater);
       let e = 0.02 + 0.01 * zWater;
-      let amp = (0.0042 + 0.0100 * speed) * calm;
-      let r0 = simplex2d(g * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d(g * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
-      let rx = simplex2d((g + vec2f(e, 0.0)) * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(e, 0.0)) * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
-      let rz = simplex2d((g + vec2f(0.0, e)) * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(0.0, e)) * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
+      let amp = (0.0030 + 0.0062 * speed) * calm;
+      let r0 = simplex2d(g * vec2f(6.8, 4.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d(g * vec2f(17.0, 12.5) - vec2f(t * 0.7, t * 0.4));
+      let rx = simplex2d((g + vec2f(e, 0.0)) * vec2f(6.8, 4.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(e, 0.0)) * vec2f(17.0, 12.5) - vec2f(t * 0.7, t * 0.4));
+      let rz = simplex2d((g + vec2f(0.0, e)) * vec2f(6.8, 4.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(0.0, e)) * vec2f(17.0, 12.5) - vec2f(t * 0.7, t * 0.4));
       let slope = vec2f(rx - r0, rz - r0) / e * amp;
       let c = clamp((-dir.y + slope.y) / length(vec3f(dir, 1.0)), 0.02, 1.0);
       mirror = 0.10 + 0.90 * pow(1.0 - c, 3.3);
@@ -238,7 +238,7 @@ fn filmic(x: vec3f) -> vec3f {
     left *= 1.0 - cover;
     if (left < 0.004) { break; }
   }
-  col += left * HAZE * 1.12;
+  col += left * HAZE * 0.92;
   if (wet > 0.0) {
     col = mix(deep, col, mirror);
   } else if (zWater < 14.0) {
@@ -250,7 +250,7 @@ fn filmic(x: vec3f) -> vec3f {
   let dv = x - view.cam.xy;
   let end = dv - rot2(roll) * (view.walls[24].xy / view.walls[24].z) / k;
   let glow = dot(end, end);
-  col += HAZE * (0.07 + 0.08 * speed) * exp(-glow / 0.045) + vec3f(1.5, 1.15, 0.80) * (exp(-glow / 0.0036) * 1.5 + exp(-glow / 0.014) * 0.25);
+  col += HAZE * (0.07 + 0.08 * speed) * exp(-glow / 0.045) + vec3f(1.5, 1.15, 0.80) * (exp(-glow / 0.0030) * 0.80 + exp(-glow / 0.012) * 0.16);
 
   // Droplets thrown up as you speed along the water.
   if (speed > 0.02) {
@@ -272,7 +272,7 @@ fn filmic(x: vec3f) -> vec3f {
       // Drawn out thin, each one fading back toward where it came from.
       let wd = 0.6 / view.res.y + 0.00045 / zz;
       let tail = smoothstep(rm - len * 0.6, rm + len * 0.5, rad);
-      col += vec3f(1.2, 1.1, 0.95) * exp(-(dA * dA + dR * dR) / (wd * wd)) * smoothstep(0.0, 0.2, ph) * smoothstep(0.35, -0.5, sin(ac)) * speed * 0.55 * tail;
+      col += vec3f(1.2, 1.1, 0.95) * exp(-(dA * dA + dR * dR) / (wd * wd)) * smoothstep(0.0, 0.2, ph) * smoothstep(0.35, -0.5, sin(ac)) * speed * 0.26 * tail;
     }
   }
 

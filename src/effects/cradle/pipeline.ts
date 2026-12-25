@@ -61,8 +61,8 @@ function camera(aspect: number, yaw: number, pitch: number): Camera {
   }
   // Wide screens put the cradle right of centre and leave the left for the
   // headline; tall ones pull back and set it low, under the headline.
-  const focal = Math.min(2.0, Math.max(0.98, aspect * 1.6))
-  return { eye, look, focal, shift: [-0.2 * s(1.0, 1.6, aspect) + 0.006 * (1 - s(0.6, 1.0, aspect)), -0.05 * (1 - s(0.8, 1.2, aspect))] }
+  const focal = Math.min(2.0, Math.max(0.95, aspect * 1.6))
+  return { eye, look, focal, shift: [-0.2 * s(1.0, 1.6, aspect) + 0.006 * (1 - s(0.6, 1.0, aspect)), -0.024 - 0.026 * (1 - s(0.8, 1.2, aspect))] }
 }
 
 function ray(cam: Camera, aspect: number, m: readonly [number, number]): V3 {

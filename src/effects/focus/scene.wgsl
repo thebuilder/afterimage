@@ -222,6 +222,8 @@ export fn bokeh(l: Lens, o0: vec2f, at: vec2f, r0: f32, front: f32, stretch: f32
 export fn pointLight(l: Lens, p: vec2f, at: vec2f, d: f32, e: f32, col: vec3f, size: f32, stretch: f32, maxR: f32) -> vec3f {
   let r = min(max(coc(l, d), size), maxR);
   let o = p - at;
+  // Nothing to add beyond the disc and its glow; most lights end here.
+  if (length(vec2f(o.x, o.y / stretch)) > 1.12 * r + (0.003 + size * 1.2) * 7.0 + l.px) { return vec3f(0.0); }
   let sharp = 1.0 - smoothstep(size, size + 0.008, r);
   var c = bokeh(l, o, at, r, d - l.focus, stretch) * mix(1.0, 0.35, sharp);
   let og = vec2f(o.x, o.y / stretch);
@@ -263,7 +265,7 @@ export fn rowRange(l: Lens, p: vec2f, x: f32, y: f32, reachExtra: f32) -> vec3f 
 /// softened by its own disc.
 export fn aboveParapet(l: Lens, p: vec2f) -> f32 {
   let r = max(min(coc(l, D_PARAPET), 0.06) * 0.6, l.px);
-  return smoothstep(PARAPET_Y - r, PARAPET_Y + r, p.y);
+  return smoothstep(PARAPET_Y - 0.2 * r, PARAPET_Y + 1.6 * r, p.y);
 }
 
 export fn onRoad(l: Lens, p: vec2f) -> bool {

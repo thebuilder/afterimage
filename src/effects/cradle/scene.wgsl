@@ -486,9 +486,11 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
       // Lacquer: a clear coat that mirrors at a glancing angle, the grain
       // just breaking it up a little.
       if (b >= 3) { break; }
-      thr *= f * 0.9;
+      thr *= f * 0.62;
       ro = p + n * 1e-3;
       rd = reflect(rd, n);
+      // Brushed on by hand: what it mirrors is soft, more so with distance.
+      spread = max(spread, 0.055);
       continue;
     }
     // The desk: honed stone.

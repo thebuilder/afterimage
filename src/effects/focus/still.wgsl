@@ -542,6 +542,9 @@ fn skyline(l: Lens, p: vec2f) -> vec3f {
       if (hash21(c + 23.0) > 0.28) { continue; }
       let at = (c + 0.5) * cell;
       if (at.y < 0.002 || at.y > towerTop(at.x) - 0.002) { continue; }
+      if (length(q - at) > r + 0.003) { continue; }
+      // Asked at the light itself, so its disc is there whole or not at all.
+      if (surface(l, at + l.centre).kind != 0) { continue; }
       sum += pointLight(l, p, at + l.centre, D_SKYLINE, 0.45 + 0.4 * hash21(c), windowColour(hash21(c + 4.0)), 0.0012, 1.0, 0.014);
     }
   }
@@ -563,7 +566,6 @@ fn skyline(l: Lens, p: vec2f) -> vec3f {
   let s0 = surface(l, p);
   let r = min(coc(l, s0.d), 0.06) * 0.6;
   var col = s0.col;
-  var vSky = select(0.0, 1.0, s0.kind == 0);
   var vL = select(0.0, 1.0, s0.kind != 3 && s0.kind != 5);
   var vR = select(0.0, 1.0, s0.kind != 2 && s0.kind != 5);
   var vRoad = select(0.0, 1.0, s0.kind == 1);
@@ -573,13 +575,11 @@ fn skyline(l: Lens, p: vec2f) -> vec3f {
       let ang = turn + f32(i) * 1.0472;
       let st = surface(l, p + r * vec2f(cos(ang), sin(ang)));
       col += st.col;
-      vSky += select(0.0, 1.0, st.kind == 0);
       vL += select(0.0, 1.0, st.kind != 3 && st.kind != 5);
       vR += select(0.0, 1.0, st.kind != 2 && st.kind != 5);
       vRoad += select(0.0, 1.0, st.kind == 1);
     }
     col /= 7.0;
-    vSky /= 7.0;
     vL /= 7.0;
     vR /= 7.0;
     vRoad /= 7.0;
@@ -587,7 +587,7 @@ fn skyline(l: Lens, p: vec2f) -> vec3f {
 
   var street = facadeLights(l, p, 0, s0) * vL + facadeLights(l, p, 1, s0) * vR;
   street += lamps(l, p, false);
-  street += skyline(l, p) * vSky;
+  street += skyline(l, p);
   // The wet road mirrors the lamps.
   if (vRoad > 0.0) {
     street += lamps(l, p, true) * vRoad;

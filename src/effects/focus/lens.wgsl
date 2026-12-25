@@ -208,10 +208,10 @@ fn carBody(l: Lens, q: vec2f, c: Car) -> vec4f {
   let cone = max(l.px * 0.75, r) / F;
   var near = 1e3;
   var hit = false;
-  for (var i = 0; i < 40; i++) {
+  for (var i = 0; i < 26; i++) {
     let d = carShape(O + D * t, c);
     near = min(near, d / (cone * t));
-    if (d < 0.004) { hit = true; break; }
+    if (d < max(0.004, 0.3 * cone * t)) { hit = true; break; }
     t += d * 0.9;
     if (t > stop) { break; }
   }
@@ -334,7 +334,10 @@ fn traffic(l: Lens, p: vec2f) -> Traffic {
     let shift = laneShift(lane, l.time);
     let x = LANE_X0 + 4.5 * f32(lane);
     // The road around the pixel: shadows, beams, glows.
-    if (abs(xr - x) < 6.0) {
+    // Out where a row's worth of road falls within one blurred pixel they
+    // run together into an even tone.
+    let even = smoothstep(0.35, 1.2, zr * R / (m * SP));
+    if (abs(xr - x) < 6.0 && even < 1.0) {
       let k0 = floor((zr - 16.0 - shift) / SP) - 1.0;
       for (var n = k0; n <= k0 + 2.0; n += 1.0) {
         let c = carAt(lane, n, shift);
@@ -342,14 +345,14 @@ fn traffic(l: Lens, p: vec2f) -> Traffic {
         let blurM = R / (F * tr) ;
         let o = abs(vec2f(xr - c.x, zr - (c.z + 0.5 * c.L))) - vec2f(0.5 * c.W, 0.5 * c.L);
         let rs = length(max(o, vec2f(0.0))) + min(max(o.x, o.y), 0.0);
-        out.shade *= 1.0 - 0.72 * (1.0 - smoothstep(-0.3, 0.7 + blurM, rs));
+        out.shade *= 1.0 - 0.72 * (1.0 - even) * (1.0 - smoothstep(-0.3, 0.7 + blurM, rs));
         let ahead = c.z - zr;
         if (ahead > 0.0) {
           let lat = (xr - c.x) / (0.75 + ahead * 0.17);
           if (c.coming) {
-            out.glow += vec3f(1.0, 0.9, 0.74) * 0.11 * exp(-ahead / 15.0) * smoothstep(0.0, 1.5, ahead) * exp(-lat * lat);
+            out.glow += vec3f(1.0, 0.9, 0.74) * 0.11 * (1.0 - even) * exp(-ahead / 15.0) * smoothstep(0.0, 1.5, ahead) * exp(-lat * lat);
           } else {
-            out.glow += vec3f(1.0, 0.08, 0.04) * 0.03 * exp(-ahead / 2.2) * exp(-lat * lat * 0.5);
+            out.glow += vec3f(1.0, 0.08, 0.04) * 0.03 * (1.0 - even) * exp(-ahead / 2.2) * exp(-lat * lat * 0.5);
           }
         }
       }
@@ -462,7 +465,9 @@ fn bulbs(l: Lens, p: vec2f) -> vec4f {
       let bx = e.x + k * sp;
       let at = vec2f(bx, stringY(s, bx) + 0.006 * sin(l.time * 0.7 + S.w + k * 0.3) - 0.009);
       let h = hash21(vec2f(k, f32(s) + 70.0));
-      sum += pointLight(l, p, at, S.y, (0.8 + 0.4 * h) * (1.0 + 26.0 * r), mix(vec3f(1.0, 0.56, 0.20), vec3f(1.0, 0.70, 0.36), h), 0.0075 * S.y, 1.0, 1.0);
+      // The nearer string stands a little out of the depth it would have, so its
+      // discs stay apart.
+      sum += pointLight(l, p, at, mix(S.y, l.focus, 0.28), (0.45 + 0.9 * h * h) * (1.0 + 18.0 * r), mix(vec3f(1.0, 0.56, 0.20), vec3f(1.0, 0.70, 0.36), h), 0.0075 * S.y, 1.0, 1.0);
     }
   }
   return vec4f(sum, wires);
@@ -511,6 +516,7 @@ fn beads(l: Lens, p: vec2f) -> vec3f {
   if (road > 0.0) {
     under += carLights(l, p, true) + signals(l, p, true);
   }
+  under /= 1.0 + 1.1 * max(under.r, max(under.g, under.b));
   col += under * road * above;
   // The bodies cover what is behind them, then the lights shine on top.
   let body = tf.body * above;
@@ -518,7 +524,7 @@ fn beads(l: Lens, p: vec2f) -> vec3f {
   // A mile of headlights piles up at the end of the road; let it glow in
   // its own colour rather than burn out.
   let far = carLights(l, p, false);
-  col += (far / (1.0 + 0.55 * max(far.r, max(far.g, far.b))) * 1.25 + signals(l, p, false)) * above;
+  col += (far / (1.0 + 0.95 * max(far.r, max(far.g, far.b))) * 1.15 + signals(l, p, false)) * above;
   // What every lens does with bright points at night: a veil of their light.
   col += textureSampleLevel(glow, samp, uv, 0.0).rgb * mix(0.35, 1.0, above);
   col += beads(l, p);

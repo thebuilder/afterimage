@@ -37,6 +37,9 @@ const LDIR = vec2f(0.843, -0.538);
 const PC = vec2f(0.02, 0.11);
 const PR = 0.68;
 
+const FOOT_A = vec2f(-0.036, 0.668);
+const FOOT_B = vec2f(0.252, 0.624);
+
 var<private> PX: f32;
 var<private> LAMP: vec3f;
 
@@ -138,8 +141,10 @@ fn trainBridge(p: vec2f) -> f32 {
   var d = capsule(p, CE, TW, 0.042);
   d = smin(d, capsule(p, TW, FW, 0.04), 0.08);
   d = smin(d, capsule(p, FW, EW, 0.038), 0.08);
-  d = smin(d, capsule(p, FW, vec2f(0.33, 1.0), 0.05), 0.08);
-  d = smin(d, capsule(p, CE, vec2f(-0.02, 1.0), 0.048), 0.08);
+  // Two long arms, each ending in a round foot screwed to the plate.
+  d = smin(d, capsule(p, FW, FOOT_B, 0.046), 0.08);
+  d = smin(d, capsule(p, CE, FOOT_A, 0.044), 0.08);
+  d = smin(d, min(length(p - FOOT_A), length(p - FOOT_B)) - 0.062, 0.05);
   // The small pallet bridge over the lever's pivot.
   d = min(d, capsule(p, LV, LV + vec2f(0.06, 0.13), 0.021));
   return d;
@@ -291,7 +296,8 @@ fn engraved(p: vec2f) -> f32 {
     if (x > at - 0.4 && x < at + w + 0.4 && c < 40) { d = min(d, glyph(vec2f(x - at, y), c)); }
     at += w;
   }
-  return cover((d - 0.062) * size);
+  // Too small to read is too small to cut.
+  return cover((d - 0.062) * size) * smoothstep(15.0, 24.0, size / PX);
 }
 
 /// Perlage: overlapping spots of circular graining, each laid over the last.
@@ -319,12 +325,12 @@ fn plate(p: vec2f) -> vec3f {
   let r = length(q);
   let rn = r / rad;
   let T = vec2f(-q.y, q.x) / max(r, 1e-5);
-  let n = normalize(vec3f(-q / rad * 0.12, 1.0));
+  let n = normalize(vec3f(-q / rad * 0.08, 1.0));
   let grain = 0.95 + 0.13 * scratch(r, bh * 9.0);
   let seam = smoothstep(0.86, 1.0, rn);
   let base = vec3f(0.56, 0.375, 0.215) * grain * (1.0 - 0.18 * seam);
   // Kept quieter than the bridges: perlage is the backdrop, not the subject.
-  return mix(base * 0.22, brushed(base, T, n, p, 0.0, 140.0), 0.62);
+  return mix(base * 0.34, brushed(base, T, n, p, 0.0, 90.0), 0.46);
 }
 
 /// The case round the movement: a dark gap, a polished slope, a ring of
@@ -584,8 +590,9 @@ fn contact(d: f32) -> f32 {
     let cv = cover(d);
     if (cv > 0.0) {
       let e = vec2f(0.0007, 0.0);
-      let g = normalize(vec2f(bridges(p + e.xy) - bridges(p - e.xy), bridges(p + e.yx) - bridges(p - e.yx)) + 1e-7);
-      col = mix(col, bridgeShade(p, d, g, hi), cv);
+      let g = vec2f(bridges(p + e.xy) - bridges(p - e.xy), bridges(p + e.yx) - bridges(p - e.yx)) / (2.0 * e.x);
+      // Where two edges all but touch the slope cancels: no facet to light there.
+      col = mix(col, bridgeShade(p, d, g / max(length(g), 0.6), hi), cv);
       hc = mix(hc, hi, cv);
     }
     let hr = 0.025;
@@ -610,6 +617,8 @@ fn contact(d: f32) -> f32 {
     col = jewel(col, p, LV + vec2f(0.0, 0.0), hi);
     col = screw(col, p, BR + vec2f(-0.2, 0.155), hi, 0.016);
     col = screw(col, p, vec2f(0.0065, 0.118), hi, 0.015);
+    col = screw(col, p, FOOT_A, hi, 0.024);
+    col = screw(col, p, FOOT_B, hi, 0.024);
     col = screw(col, p, vec2f(0.205, 0.39), hi, 0.016);
     col = screw(col, p, LV + vec2f(0.05, 0.11), hi, 0.012);
   }
