@@ -38,6 +38,8 @@ interface Comet {
   age: number
   hue: number
   alive: boolean
+  /** Its last few places, newest last. */
+  track: [number, number][]
 }
 
 const PAL: [number, number, number][] = [
@@ -121,14 +123,14 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
     let c = comets.find((k) => !k.alive)
     if (!c) {
       if (comets.length < MAX) {
-        c = { x, y, vx, vy, age: 0, hue: 0, alive: true }
+        c = { x, y, vx, vy, age: 0, hue: 0, alive: true, track: [] }
         comets.push(c)
       } else {
         // Reuse the oldest.
         c = comets.reduce((a, b) => (a.age > b.age ? a : b))
       }
     }
-    Object.assign(c, { x, y, vx, vy, age: 0, hue: hue++ % PAL.length, alive: true })
+    Object.assign(c, { x, y, vx, vy, age: 0, hue: hue++ % PAL.length, alive: true, track: [] })
   }
 
   return {
@@ -178,12 +180,13 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       // Fly every comet and collect its stretch of this frame as light.
       const seg: V4[] = []
       const col: V4[] = []
+      const cut: V4[] = []
       const h = dt / SUB
       const bright = 0.9 * (inputs.controls.exposure ?? 1)
       for (const c of comets) {
         if (!c.alive) continue
-        const x0 = c.x
-        const y0 = c.y
+        const track = c.track
+        if (!track.length) track.push([c.x, c.y])
         let hit = false
         for (let s = 0; s < SUB && !hit; s++) {
           // Velocity Verlet: positions and speeds stay true round a close pass.
@@ -198,14 +201,34 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
         c.age += dt
         const p = PAL[c.hue]
         // Fades in over its first moments and out at the end of its life.
-        const life = smooth(0, 0.3, c.age) * (1 - smooth(22, 26, c.age))
+        const life = smooth(0, 0.9, c.age) * (1 - smooth(22, 26, c.age))
         const k = bright * life * 0.42
-        seg.push([x0, y0, c.x, c.y])
-        col.push([p[0] * k, p[1] * k, p[2] * k, 0.0026])
+        const line = 0.0026 * (0.45 + 0.55 * Math.min(1, aspect))
+        // Drawn one frame behind: only once the next stretch is known can the
+        // joint between two of them be mitred.
+        track.push([c.x, c.y])
+        if (track.length > 4) track.shift()
+        const run = (i: number): [number, number] => {
+          const a = track[Math.max(0, i - 1)]
+          const b = track[Math.min(track.length - 1, Math.max(1, i))]
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+          return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        }
+        const lay = (i: number) => {
+          const d0 = run(i - 1)
+          const d1 = run(i)
+          const d2 = run(i + 1)
+          seg.push([...track[i - 1], ...track[i]])
+          col.push([p[0] * k, p[1] * k, p[2] * k, line])
+          cut.push([d0[0] + d1[0], d0[1] + d1[1], d1[0] + d2[0], d1[1] + d2[1]])
+        }
+        if (track.length > 2) lay(track.length - 2)
         if (hit) {
           // A flare where it strikes.
+          lay(track.length - 1)
           seg.push([c.x, c.y, c.x, c.y])
           col.push([p[0] * 2.5, p[1] * 2.5, p[2] * 2.5, 0.02])
+          cut.push([0, 0, 0, 0])
           c.alive = false
         }
         if (c.age > 26 || c.x < -0.6 || c.x > aspect + 0.6 || c.y < -0.6 || c.y > 1.6) c.alive = false
@@ -213,11 +236,12 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       while (seg.length < 16) {
         seg.push([0, 0, 0, 0])
         col.push([0, 0, 0, 0])
+        cut.push([0, 0, 0, 0])
       }
 
       draw.set({
         plate: plate.read.color,
-        draw: { res: tgt.size, aspect, fade: Math.exp(-dt / (8 * (inputs.controls.exposure ?? 1))), seg: seg.slice(0, 16), col: col.slice(0, 16) },
+        draw: { res: tgt.size, aspect, fade: Math.exp(-dt / (8 * (inputs.controls.exposure ?? 1))), seg: seg.slice(0, 16), col: col.slice(0, 16), cut: cut.slice(0, 16) },
       })
       frame.pass(plate.write, draw)
       plate.swap()

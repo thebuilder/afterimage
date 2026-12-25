@@ -72,12 +72,32 @@ fn lampAt(p: vec3f, own: vec2f, L: vec3f) -> f32 {
   return open;
 }
 
+/// What the lamp and the room make of one point of the board.
+fn shade(base: vec4f, n: vec3f, hit: vec3f, own: vec2f, rd: vec3f, disc: f32) -> vec3f {
+  let L = normalize(LAMP);
+  // The lamp's pool, falling away toward the headline.
+  let far2 = (hit.xy - view.pool.xy) / view.pool.z;
+  let pool = 1.0 / (1.0 + dot(far2, far2) * 1.6);
+  let light = pool * pool * 1.2 + 0.045;
+  let lit = lampAt(hit + n * 0.01, own, L);
+  let dif = max(dot(n, L), 0.0) * lit;
+  let h = normalize(L - rd);
+  let spec = pow(max(dot(n, h), 0.0), 60.0) * lit;
+  let rr = reflect(rd, n);
+  let fres = base.a + (1.0 - base.a) * 0.45 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
+  // Wells hold their own shade.
+  let deep = mix(0.55 + 0.45 * clamp(hit.z / 0.3, 0.0, 1.0), 1.0, disc);
+  var col = base.rgb * (dif * vec3f(3.6, 3.35, 2.95) + vec3f(0.17, 0.20, 0.26) * deep) * light;
+  col += (spec * vec3f(1.0, 0.95, 0.86) * 1.2 * base.a * 3.0 + room(rr) * fres * 0.75 * mix(0.35, 1.0, lit)) * light;
+
+  return col;
+}
+
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let s = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
   let rd = normalize(view.w.xyz + view.u.xyz * s.x * view.u.w + view.v.xyz * s.y * view.v.w);
   let ro = view.eye.xyz;
   let px = view.eye.w;
-  let L = normalize(LAMP);
 
   // The panel: wells moulded in black plastic, with a thin raised grid.
   let tp = -ro.z / rd.z;
@@ -124,10 +144,10 @@ fn lampAt(p: vec3f, own: vec2f, L: vec3f) -> f32 {
       let k = dot(rh, rd) / select(min(dn, -0.02), max(dn, 0.02), dn > 0.0);
       let g = vec2f(dot(view.u.xyz, rh) - dot(view.u.xyz, nn) * k, dot(view.v.xyz, rh) - dot(view.v.xyz, nn) * k);
       let w = clamp(length(g) * t * px, 0.004, 0.6);
-      // Two notches at the ends of the pin.
+      // A small nick at each end of the pin.
       let u = dot(q, AX);
       let b = dot(q, BX * ca + vec3f(0.0, 0.0, 1.0) * sa);
-      let notch = length(vec2f(abs(u) - R - 0.02, b)) - 0.10;
+      let notch = length(vec2f(abs(u) - R - 0.01, b)) - 0.050;
       let cover = clamp(0.5 - max(r - R, -notch) / w, 0.0, 1.0) * smoothstep(0.0, 0.10, abs(dn));
       if (cover <= 0.0) { continue; }
       let on = dn > 0.0;
@@ -137,13 +157,14 @@ fn lampAt(p: vec3f, own: vec2f, L: vec3f) -> f32 {
       if (on) {
         norm = -nn;
         face = mix(mix(IVORY, CORAL, clamp(st.y, 0.0, 1.0)), AMBER, clamp(st.y - 1.0, 0.0, 1.0));
-        shine = 0.05;
+        shine = 0.07;
         // Paint: a tone of its own, a little worn toward the rim.
         face *= 0.86 + 0.20 * hash21(c + 1.7);
         face *= 1.0 - 0.30 * smoothstep(R - 0.09, R, r);
       }
       // Pressed metal: a shallow dish, so the light slides over the face.
-      norm = normalize(norm + rh * 0.30 * r);
+      // Its edge is rolled over, which catches the lamp all along one side.
+      norm = normalize(norm + rh * (0.30 * r + 0.85 * smoothstep(R - 0.055, R - 0.01, r)));
       if (cover > 0.5 || over < 0.01) {
         back = mix(back, front, over);
         front = vec4f(face, shine);
@@ -158,23 +179,10 @@ fn lampAt(p: vec3f, own: vec2f, L: vec3f) -> f32 {
     }
   }
 
-  let base = mix(back, front, over);
-  if (over > 0.5) { n = fn1; hit = fhit; } else { own = vec2f(-1e4); }
-
-  // The lamp's pool, falling away toward the headline.
-  let far2 = (hit.xy - view.pool.xy) / view.pool.z;
-  let pool = 1.0 / (1.0 + dot(far2, far2) * 1.6);
-  let light = pool * pool * 1.2 + 0.025;
-  let lit = lampAt(hit + n * 0.01, own, L);
-  let dif = max(dot(n, L), 0.0) * lit;
-  let h = normalize(L - rd);
-  let spec = pow(max(dot(n, h), 0.0), 60.0) * lit;
-  let rr = reflect(rd, n);
-  let fres = base.a + (1.0 - base.a) * 0.45 * pow(1.0 - max(dot(n, -rd), 0.0), 5.0);
-  // Wells hold their own shade.
-  let deep = mix(0.55 + 0.45 * clamp(hit.z / 0.3, 0.0, 1.0), 1.0, over);
-  var col = base.rgb * (dif * vec3f(3.6, 3.35, 2.95) + vec3f(0.17, 0.20, 0.26) * deep) * light;
-  col += (spec * vec3f(1.0, 0.95, 0.86) * 1.2 * base.a * 3.0 + room(rr) * fres * 0.75 * mix(0.35, 1.0, lit)) * light;
+  // Lit apart, then mixed: an edge is half disc and half what lies behind.
+  var col = vec3f(0.0);
+  if (over < 0.995) { col = shade(back, n, hit, vec2f(-1e4), rd, 0.0); }
+  if (over > 0.005) { col = mix(col, shade(front, fn1, fhit, own, rd, 1.0), over); }
 
   col = col * 1.15;
   col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));

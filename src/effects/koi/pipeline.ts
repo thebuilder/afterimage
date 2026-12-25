@@ -109,7 +109,7 @@ export function createKoi(setup: EffectSetup, src: KoiSources): EffectInstance {
     const scale = aspect >= 1 ? 1 : Math.max(0.62, aspect * 1.25)
     fish = []
     for (let i = 0; i < count; i++) {
-      const len = (0.15 + 0.09 * rnd()) * scale
+      const len = (0.18 + 0.10 * rnd()) * scale
       const p: V2 = [aspect * (0.15 + 0.7 * rnd()), 0.15 + 0.7 * rnd()]
       const heading = rnd() * Math.PI * 2
       const spine: V2[] = []
@@ -145,7 +145,7 @@ export function createKoi(setup: EffectSetup, src: KoiSources): EffectInstance {
     }
     // A water lily in flower beside the first pad.
     const pad = items[0]
-    items.push({ p: [pad.p[0] - pad.size * 0.7, pad.p[1] - pad.size * 0.75], rot: rnd() * 6.28, spin: 0, size: 0.042 * scale, kind: 2, seed: rnd() * 50, v: [0, 0] })
+    items.push({ p: [pad.p[0] - pad.size * 0.7, pad.p[1] - pad.size * 0.75], rot: rnd() * 6.28, spin: 0, size: 0.058 * scale, kind: 2, seed: rnd() * 50, v: [0, 0] })
     for (let i = 0; i < 5; i++) {
       items.push({ p: [aspect * rnd(), rnd()], rot: rnd() * 6.28, spin: (rnd() - 0.5) * 0.15, size: (0.028 + 0.01 * rnd()) * scale, kind: 1, seed: rnd() * 50, v: [0.006 + 0.006 * rnd(), -0.002 + 0.004 * rnd()] })
     }
@@ -214,10 +214,10 @@ export function createKoi(setup: EffectSetup, src: KoiSources): EffectInstance {
       const dx = f.p[0] - o.p[0]
       const dy = f.p[1] - o.p[1]
       const d = Math.hypot(dx, dy)
-      const room = (f.len + o.len) * 0.45
+      const room = (f.len + o.len) * 0.62
       if (d < room && d > 1e-4) {
         const away = Math.atan2(dy, dx)
-        want += wrapAngle(away - want) * 0.5 * (1 - d / room)
+        want += wrapAngle(away - want) * 0.85 * (1 - d / room)
       }
     }
     // Keep to the pond, and keep the lower left quiet on wide screens.

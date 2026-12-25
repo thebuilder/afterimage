@@ -114,7 +114,14 @@ fn filmic(x: vec3f) -> vec3f {
   var dir = rot2(-roll) * ((x - view.cam.xy) * k);
   var at = vec2f(0.0);        // where it is at distance `from_`
   var from_ = 0.0;
-  let zWater = select(1e6, -depth / min(dir.y, -1e-4), dir.y < -1e-4);
+  var zWater = 1e6;
+  if (dir.y < -1e-4) {
+    zWater = -depth / dir.y;
+    // The surface heaves a little, so where it meets a wall is never a ruled line.
+    let g = vec2f(dir.x * zWater + view.pool.z, zWater + view.cam.z);
+    let swell = simplex2d(g * vec2f(3.4, 2.2) + vec2f(t * 0.35, t * 0.5)) + 0.5 * simplex2d(g * vec2f(8.0, 5.0) - vec2f(t * 0.6, t * 0.3));
+    zWater *= 1.0 - (0.022 + 0.02 * speed) * swell;
+  }
   var wet = 0.0;
   var mirror = 1.0;
   var deep = vec3f(0.0);
@@ -139,11 +146,22 @@ fn filmic(x: vec3f) -> vec3f {
       let rz = simplex2d((g + vec2f(0.0, e)) * vec2f(4.2, 2.6) + vec2f(t * 0.35, t * 0.6)) + 0.45 * simplex2d((g + vec2f(0.0, e)) * vec2f(9.0, 6.5) - vec2f(t * 0.7, t * 0.4));
       let slope = vec2f(rx - r0, rz - r0) / e * amp;
       let c = clamp((-dir.y + slope.y) / length(vec3f(dir, 1.0)), 0.02, 1.0);
-      mirror = 0.05 + 0.95 * pow(1.0 - c, 4.2);
+      mirror = 0.10 + 0.90 * pow(1.0 - c, 3.3);
       // What is under the surface: a pale floor going blue-green with depth,
       // with the net of light on it.
-      let bed = net(g * 1.3 + slope * 0.6, t);
-      deep = mix(vec3f(0.012, 0.085, 0.100), vec3f(0.05, 0.27, 0.27), exp(-zWater * 0.5)) * (0.55 + 0.9 * bed);
+      let into = vec3f(dir, 1.0) / length(vec3f(dir, 1.0)) / 1.33;
+      let run = into.xz / max(-into.y, 0.10) * 0.30 + slope * 0.45;
+      let floor_ = g + run;
+      let bed = net(floor_ * 1.3, t);
+      // Laid with big square stones, which the ripples bend.
+      let sq = floor_ / 0.42;
+      let slab = floor(sq);
+      let j = min(abs(fract(sq.x) - 0.5), 1.0);
+      let joint = max(j, abs(fract(sq.y) - 0.5));
+      let clear = exp(-zWater * 0.55);
+      let tone = (0.86 + 0.28 * hash21(slab + 3.0)) * (1.0 + 0.12 * simplex2d(floor_ * 9.0));
+      let stone = mix(1.0, tone * mix(1.0, 0.66, smoothstep(0.44, 0.49, joint)), clear);
+      deep = mix(vec3f(0.012, 0.085, 0.100), vec3f(0.05, 0.27, 0.27), exp(-zWater * 0.5)) * (0.42 + 1.05 * bed) * stone;
       at = hit;
       from_ = zWater;
       dir = vec2f(dir.x + slope.x * 1.4, -dir.y + slope.y * 1.4);
@@ -167,7 +185,9 @@ fn filmic(x: vec3f) -> vec3f {
     // its own colour back, and the crescent of sun.
     let fine = 1.0 / (1.0 + 0.35 * z * z);
     let trowel = simplex2d(p0 * vec2f(5.0, 9.0) + w.w * 3.7) * 0.55 + simplex2d(p0 * 23.0 + w.w * 1.9) * 0.25 * fine + simplex2d(p0 * 160.0) * 0.20 * fine;
-    let plaster = 1.0 + 0.085 * trowel;
+    // Limewash: broad clouds of thicker and thinner coats, brushed grain on top.
+    let wash_ = simplex2d(p0 * 1.1 + w.w * 5.3) * 0.6 + simplex2d(p0 * 2.7 - w.w * 2.1) * 0.4;
+    let plaster = (1.0 + 0.13 * trowel) * (1.0 + 0.15 * wash_);
     let sky = mix(0.16, 0.50, smoothstep(-0.1, 1.5, up)) * mix(0.55, 1.0, smoothstep(0.0, 0.30, d0));
     var lit = 0.0;
     if (face > 0.0) { lit = sunAt(p0, i, 0.0); }
@@ -175,7 +195,11 @@ fn filmic(x: vec3f) -> vec3f {
     let sunc = vec3f(1.0, 0.86, 0.66) * 2.0 * view.look.w;
     var fc = base * plaster * (vec3f(0.62, 0.78, 1.0) * sky + next * 0.16 + sunc * lit * (0.90 + 0.10 * trowel));
     fc += base * vec3f(0.95, 1.0, 0.85) * wave * (0.22 + 0.45 * lit);
-    fc *= mix(0.62, 1.0, smoothstep(0.0, 0.05, up));     // a wet tide line
+    // The tide line: wet plaster, darker and ragged at its top, and a dark
+    // hairline where the water stands against it.
+    let tide = 0.050 + 0.016 * simplex2d(vec2f((p0.x + w.x) * 7.0, w.w));
+    let wetline = mix(0.50, 1.0, smoothstep(tide - 0.026, tide + 0.022, up)) * mix(mix(0.35, 1.0, wet), 1.0, smoothstep(0.0, 0.004 + 2.5 * px * z, up));
+    fc *= wetline;
 
     // The cut through the wall: its normal is the outline's.
     let h = 0.004;
@@ -190,9 +214,9 @@ fn filmic(x: vec3f) -> vec3f {
     // The far side of the cut looks out on the bright end of the corridor.
     let beyond = mix(0.18, 0.62, fr) * (0.75 + 0.25 * n.y);
     let sideUp = pm.y + w.y + depth;
-    let under = net(vec2f(pm.x + pm.y, fr * 0.4 + w.w) * 2.6, t) * max(-n.y, 0.0) * exp(-max(sideUp, 0.0) * 1.4);
-    var sc = base * (HAZE * beyond * 0.85 + sunc * ls * key * 1.5 + vec3f(0.95, 1.0, 0.85) * under * 0.7) * (1.0 + 0.05 * trowel);
-    sc *= mix(0.6, 1.0, smoothstep(0.0, 0.05, sideUp));
+    let under = net(vec2f(atan2(pm.y, pm.x) * 0.56, fr * THICK + w.w) * 2.0, t) * max(-n.y, 0.0) * exp(-max(sideUp, 0.0) * 1.4);
+    var sc = base * (HAZE * beyond * 0.85 + sunc * ls * key * 1.5 + vec3f(0.95, 1.0, 0.85) * under * 0.5) * (1.0 + 0.09 * trowel);
+    sc *= mix(0.5, 1.0, smoothstep(0.038, 0.060, sideUp)) * mix(mix(0.35, 1.0, wet), 1.0, smoothstep(0.0, 0.004 + 2.5 * px * z, sideUp));
 
     var c = mix(sc, fc, face / max(cover, 1e-3));
     // The arris catches a thread of light.
@@ -201,7 +225,7 @@ fn filmic(x: vec3f) -> vec3f {
 
     // Warm air between here and there.
     let far = z + 0.0;
-    c = mix(HAZE, c, exp(-far * 0.045 - far * far * 0.0045));
+    c = mix(HAZE, c, exp(-far * 0.026 - far * far * 0.0042));
     col += left * cover * c;
     left *= 1.0 - cover;
     if (left < 0.004) { break; }
@@ -214,27 +238,33 @@ fn filmic(x: vec3f) -> vec3f {
   }
 
   // Low sun in the air: brightest down the corridor.
+  // It stands at the far end of the winding path, not in the middle of the view.
   let dv = x - view.cam.xy;
-  col += HAZE * (0.10 + 0.10 * speed) * exp(-dot(dv, dv) / 0.05);
+  let end = dv - rot2(roll) * (view.walls[24].xy / view.walls[24].z) / k;
+  let glow = dot(end, end);
+  col += HAZE * (0.07 + 0.08 * speed) * exp(-glow / 0.045) + vec3f(1.5, 1.15, 0.80) * exp(-glow / 0.0030) * 0.9;
 
   // Droplets thrown up as you speed along the water.
   if (speed > 0.02) {
     let ang = atan2(dv.y, dv.x);
     let rad = length(dv);
     for (var L = 0; L < 2; L++) {
-      let bins = 90.0 + 70.0 * f32(L);
+      let bins = 60.0 + 50.0 * f32(L);
       let b = floor((ang / TAU + 0.5) * bins);
       let h1 = hash21(vec2f(b, 17.0 + f32(L) * 31.0));
       let h2 = hash21(vec2f(b * 1.3, 5.0 + f32(L) * 13.0));
       let ph = fract(h1 + view.cam.z * (0.05 + 0.03 * h2));
       let zz = mix(5.0, 0.3, ph);
       let rm = (0.18 + 0.5 * h2) / zz;
-      let len = 0.003 + 0.022 * speed / zz;
+      if (h2 < 0.45) { continue; }
+      let len = 0.004 + 0.034 * speed / zz;
       let ac = (b + 0.5) / bins * TAU - PI;
       let dA = abs(ang - ac) * rad;
       let dR = max(abs(rad - rm) - len * 0.5, 0.0);
-      let wd = 0.9 / view.res.y + 0.0007 / zz;
-      col += vec3f(1.2, 1.1, 0.95) * exp(-(dA * dA + dR * dR) / (wd * wd)) * smoothstep(0.0, 0.2, ph) * smoothstep(0.35, -0.5, sin(ac)) * speed * 0.8;
+      // Drawn out thin, each one fading back toward where it came from.
+      let wd = 0.6 / view.res.y + 0.00045 / zz;
+      let tail = smoothstep(rm - len * 0.6, rm + len * 0.5, rad);
+      col += vec3f(1.2, 1.1, 0.95) * exp(-(dA * dA + dR * dR) / (wd * wd)) * smoothstep(0.0, 0.2, ph) * smoothstep(0.35, -0.5, sin(ac)) * speed * 0.55 * tail;
     }
   }
 

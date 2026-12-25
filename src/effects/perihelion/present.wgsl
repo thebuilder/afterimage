@@ -55,11 +55,13 @@ fn stars(x: vec2f, scale: f32, dens: f32, px: f32) -> vec3f {
   let id = floor(g);
   let h = vec2f(hash21(id + scale), hash21(id * 1.31 + scale + 9.7));
   if (hash21(id * 1.7 + scale * 0.3) > dens) { return vec3f(0.0); }
-  let d = length(fract(g) - 0.15 - 0.7 * h) / scale;
-  let mag = pow(h.x * 0.9 + 0.1, 5.0);
+  let off = length(fract(g) - 0.24 - 0.52 * h);
+  let d = off / scale;
+  // A few bright ones among many faint, and none cut off by its cell.
+  let mag = pow(hash21(id * 2.3 + scale) * 0.97 + 0.03, 11.0) * 1.7 * (1.0 - smoothstep(0.12, 0.24, off));
   let tint = mix(vec3f(1.0, 0.72, 0.48), vec3f(0.62, 0.80, 1.0), h.y);
   let tw = 0.85 + 0.15 * sin(view.time * (1.0 + 2.0 * h.y) + h.x * 40.0);
-  return tint * tw * mag * (2.6 * exp(-d * d / (px * px * 0.8)) + 0.10 * exp(-d / (px * 3.5)));
+  return tint * tw * mag * (1.9 * exp(-d * d / (px * px * 0.8)) + 0.10 * exp(-d / (px * 3.5)));
 }
 
 /// The part of a ball toward the viewer: normal, or z < 0 outside it.
@@ -81,7 +83,7 @@ fn filmic(x: vec3f) -> vec3f {
   let sr = view.mass[0].w;
 
   var col = textureSampleLevel(sky, samp, uv, 0.0).rgb;
-  col += stars(x, 42.0, 0.55, px) + stars(x + 3.3, 19.0, 0.35, px) * 1.7 + stars(x + 8.1, 90.0, 0.5, px) * 0.6;
+  col += stars(x, 37.0, 0.30, px) + stars(TURN * x + 3.3, 15.0, 0.30, px) * 2.0 + stars(TURN * TURN * x + 8.1, 78.0, 0.5, px) * 0.55;
 
   // The sun's glow and its streamers.
   let sd = x - sun;
@@ -90,7 +92,7 @@ fn filmic(x: vec3f) -> vec3f {
   let dirn = sd / max(sl, 1e-5);
   let ray = 0.5 + 0.5 * simplex2d(dirn * 2.2 + vec2f(t * 0.03, 0.0)) * 0.7 + 0.3 * simplex2d(dirn * 6.5 - vec2f(0.0, t * 0.05));
   let fall = max(sl - sr * 0.92, 0.0) / sr;
-  col += vec3f(1.0, 0.50, 0.20) * (1.15 * exp(-fall * 2.4) * (0.45 + ray) + 0.30 * exp(-fall * 0.62) * (0.35 + 0.9 * ray) + 0.035 * exp(-fall * 0.14));
+  col += vec3f(1.0, 0.50, 0.20) * (1.5 * exp(-fall * 2.6) * (0.45 + ray) + 0.30 * exp(-fall * 0.62) * (0.35 + 0.9 * ray) + 0.035 * exp(-fall * 0.14));
 
   // The exposure.
   let L = textureSampleLevel(plate, samp, uv, 0.0).rgb * view.aimOn.y;
@@ -99,16 +101,27 @@ fn filmic(x: vec3f) -> vec3f {
 
   // The sun's face: granules drifting on a ball, dark spots, a cooler limb.
   let sb = ball(sd, sr);
-  let sEdge = smoothstep(sr + px, sr - px, sl);
+  // Its rim is not a line: short flames stand on it, and the light swells out
+  // past them.
+  let flame = simplex2d(dirn * 9.0 + vec2f(t * 0.11, sl / sr * 1.5)) * 0.6 + simplex2d(dirn * 23.0 - vec2f(t * 0.17, sl / sr * 3.0 - t * 0.3)) * 0.4;
+  let spike = max(sl / sr - 0.985, 0.0) / (0.045 + 0.055 * max(flame + 0.25, 0.0));
+  col += vec3f(2.6, 0.72, 0.10) * exp(-spike * spike * 1.6 - spike * 0.6) * 1.1;
+  let sEdge = smoothstep(sr * 1.01 + px, sr * 0.90 - px, sl);
   if (sEdge > 0.0) {
     let z = max(sb.z, 0.05);
     let sp = sb.xy / (0.55 + 0.45 * z);
     let g = cloud(sp * 3.2 + vec2f(t * 0.05, t * 0.02), 3);
-    let cell = 0.5 + 0.5 * simplex2d(sp * 7.5 + g * 1.2 + vec2f(-t * 0.06, t * 0.09));
+    // Granules, fine and small, that melt into one glow where the ball turns
+    // away or the screen is too coarse for them.
+    let fine = 1.0 - smoothstep(0.10, 0.40, px / sr * 15.0 / z);
+    let cell = 1.0 - abs(simplex2d(sp * 8.0 + g * 1.4 + vec2f(-t * 0.06, t * 0.09)));
+    let grit = simplex2d(sp * 19.0 + g * 2.0 - vec2f(t * 0.12, t * 0.05)) * fine;
     let spot = smoothstep(0.30, 0.55, simplex2d(sp * 2.3 + vec2f(t * 0.02, 4.0)));
-    var f = mix(vec3f(1.9, 0.36, 0.045), vec3f(3.3, 1.55, 0.42), pow(z, 0.7));
-    f *= 0.84 + 0.20 * cell + 0.30 * g;
-    f *= 1.0 - 0.34 * spot * spot;
+    // White hot straight on, orange where we look along the surface.
+    var f = mix(vec3f(1.7, 0.36, 0.035), vec3f(2.7, 1.02, 0.17), smoothstep(0.05, 0.60, z));
+    f = mix(f, vec3f(3.9, 2.35, 0.85), smoothstep(0.45, 1.0, z) * 0.85);
+    f *= 0.80 + 0.22 * cell * cell + 0.10 * g + 0.34 * grit;
+    f = mix(f, f * vec3f(0.62, 0.42, 0.28), spot * spot * 0.7 * smoothstep(0.15, 0.5, z));
     col = mix(col, f, sEdge);
   }
 
@@ -168,11 +181,11 @@ fn filmic(x: vec3f) -> vec3f {
       let n = ball(d, m.w * 1.002);
       let nz = max(n.z, 0.02);
       let s = n.xy / (0.45 + 0.55 * nz) + vec2f(t * 0.03, 0.0);
-      let land = cloud(s * 1.35 + 2.0, 4);
-      let wx = cloud(s * vec2f(1.7, 2.6) + vec2f(t * 0.012, 9.0) + land * 0.35, 4);
+      let land = cloud(s * 1.15 + 2.0, 3);
+      let wx = cloud(s * vec2f(1.3, 2.0) + vec2f(t * 0.012, 9.0) + land * 0.35, 3);
       var c = mix(vec3f(0.010, 0.060, 0.170), vec3f(0.030, 0.19, 0.27), smoothstep(-0.25, 0.05, land));
-      c = mix(c, mix(vec3f(0.10, 0.17, 0.055), vec3f(0.40, 0.27, 0.13), smoothstep(0.08, 0.4, land)), smoothstep(0.04, 0.09, land));
-      c = mix(c, vec3f(0.80, 0.86, 0.90), smoothstep(0.02, 0.34, wx) * 0.92);
+      c = mix(c, mix(vec3f(0.10, 0.17, 0.055), vec3f(0.40, 0.27, 0.13), smoothstep(0.08, 0.4, land)), smoothstep(0.0, 0.14, land));
+      c = mix(c, vec3f(0.80, 0.86, 0.90), smoothstep(0.0, 0.42, wx) * 0.92);
       let nn = vec3f(n.xy, nz);
       let nd = dot(nn, toSun);
       c *= smoothstep(-0.06, 0.85, nd) * 2.0 + 0.008;
@@ -219,10 +232,10 @@ fn filmic(x: vec3f) -> vec3f {
     let along = clamp(dot(x - view.aim.xy, ab) / (al * al), 0.0, 1.0);
     let band = segD(x, view.aim.xy, view.aim.zw);
     // It thins as it stretches.
-    let bw = mix(0.0042, 0.0018, clamp(al / 0.35, 0.0, 1.0)) * mix(0.55, 1.0, along);
+    let bw = mix(0.0024, 0.0010, clamp(al / 0.35, 0.0, 1.0)) * mix(0.45, 1.0, along);
     col = mix(col, mix(vec3f(1.5, 1.35, 1.1), vec3f(1.9, 0.62, 0.22), along), smoothstep(bw + px, bw - px * 0.3, band) * aimK);
     let gl = length(x - view.aim.zw);
-    col += vec3f(1.6, 0.6, 0.25) * exp(-pow((gl - 0.013) / 0.0016, 2.0)) * aimK;
+    col += vec3f(1.6, 0.6, 0.25) * exp(-pow((gl - 0.011) / 0.0010, 2.0)) * aimK;
     let ad = length(x - view.aim.xy);
     col += vec3f(3.0) * exp(-ad * ad / 0.000022) * aimK + vec3f(0.5, 0.6, 0.7) * exp(-ad / 0.012) * aimK;
     for (var i = 0; i < 20; i++) {
@@ -230,7 +243,7 @@ fn filmic(x: vec3f) -> vec3f {
       let k = f32(i) / 20.0;
       let d0 = length(x - e.xy);
       let d1 = length(x - e.zw);
-      let r = mix(0.0040, 0.0017, k);
+      let r = max(mix(0.0023, 0.0010, k), px * 0.8);
       let dots = smoothstep(r + px * 0.7, r - px * 0.7, d0) + smoothstep(r + px * 0.7, r - px * 0.7, d1);
       col += vec3f(1.3, 1.25, 1.1) * dots * (1.0 - k * 0.85) * aimK;
     }

@@ -10,6 +10,7 @@ struct Sim {
   time: f32,
   dt: f32,
   calm: vec4f,              // centre x, y and radii of the quiet field
+  heart: vec4f,             // where the tide always gathers x, y, reach, _
   ptr: vec4f,               // hand on the board x, y, presence, colour
   rings: array<vec4f, 8>,   // wave origin x, y, start time, strength
 }
@@ -98,6 +99,9 @@ fn lit(g: u32, c: u32, r: u32) -> bool {
   let q = vec2f(dot2.x, sim.size.y - dot2.y) * 0.029;
   let warp = vec2f(fbm(q * 0.7 + vec2f(tq * 0.05, -tq * 0.03)), fbm(q * 0.7 + vec2f(5.2, 1.3) - vec2f(tq * 0.03, tq * 0.045)));
   var dens = smoothstep(0.33, 0.60, fbm(q + 2.2 * warp + vec2f(-tq * 0.09, tq * 0.05)));
+  // It always gathers somewhere near the middle of the view.
+  let hd = (vec2f(dot2.x, sim.size.y - dot2.y) - sim.heart.xy) / sim.heart.z;
+  dens = max(dens, smoothstep(0.30, 0.52, fbm(q + 2.2 * warp + vec2f(-tq * 0.09, tq * 0.05)) + 0.17 * exp(-dot(hd, hd)) - 0.06));
   // A calm field where the headline sits.
   dens *= smoothstep(0.55, 1.15, length((vec2f(dot2.x, sim.size.y - dot2.y) - sim.calm.xy) / sim.calm.zw));
 
@@ -107,13 +111,17 @@ fn lit(g: u32, c: u32, r: u32) -> bool {
 
   // Waves: a front that runs out from each origin and what it leaves behind.
   var wave = 0.0;
+  var fresh = 99.0;
   for (var i = 0; i < 8; i++) {
     let w = sim.rings[i];
     let age = t - w.z;
     if (age < 0.0 || age > 5.0 || w.w <= 0.0) { continue; }
     let since = age - length(c - w.xy) / SPEED;
     if (since < 0.0) { continue; }
-    wave = max(wave, w.w * exp(-since * 0.75) * exp(-(age - since) * 0.55));
+    let force = w.w * exp(-since * 0.75) * exp(-(age - since) * 0.55);
+    // Only the first wave to arrive shuffles; the words then stand still.
+    if (force > 0.26) { fresh = select(99.0, since, fresh > 98.0 && wave <= 0.26); }
+    wave = max(wave, force);
   }
 
   // The halftone of the tide, through an ordered 8 x 8 screen.
@@ -124,7 +132,7 @@ fn lit(g: u32, c: u32, r: u32) -> bool {
   if (wave > 0.26 + 0.12 * h) {
     let n = i32(cell.x) + i32(cell.y) * 23;
     var g = WORDS[u32(((n % 56) + 56) % 56)];
-    if (wave > 0.86) { g = 10u + u32(hash21(cell * 1.37 + floor(t * 5.0) * 0.123) * 25.99); }
+    if (fresh < 0.40) { g = 10u + u32(hash21(cell * 1.37 + floor(t * 5.0) * 0.123) * 25.99); }
     hue = 2.0 * sim.ptr.w;
     on = d.x < 5.0 && d.y >= 1.0 && d.y < 8.0 && lit(g, min(u32(d.x), 4u), u32(clamp(d.y - 1.0, 0.0, 6.0)));
   }

@@ -83,7 +83,9 @@ fn studio(d: vec3f) -> vec3f {
   let el = d.y;
   let win = smoothstep(-1.30, -1.26, a) * smoothstep(-0.52, -0.56, a) * smoothstep(-0.28, -0.25, el) * smoothstep(0.66, 0.63, el);
   let bars = smoothstep(0.012, 0.022, abs(a + 0.91)) * smoothstep(0.012, 0.022, abs(el - 0.20));
-  c += vec3f(7.0, 6.8, 6.4) * win * bars;
+  // Sky at the top of the panes, the building opposite lower down.
+  let pane = mix(0.42, 1.0, smoothstep(-0.12, 0.52, el)) * mix(0.72, 1.0, smoothstep(-1.28, -0.70, a));
+  c += mix(vec3f(6.4, 5.6, 4.6), vec3f(6.4, 7.0, 7.4), smoothstep(0.0, 0.5, el)) * win * bars * pane;
   let strip = smoothstep(1.02, 1.05, a) * smoothstep(1.26, 1.23, a) * smoothstep(-0.55, -0.5, el) * smoothstep(0.80, 0.75, el);
   c += vec3f(3.8, 4.3, 4.8) * strip;
   c += vec3f(1.3, 1.25, 1.15) * smoothstep(0.80, 0.86, el);
@@ -110,7 +112,7 @@ fn thrown(p: vec3f) -> vec3f {
     let q = p.xz + L.xz * ((y + PLATE) / L.y);
     let r = profile(y).x;
     let d = length(q);
-    let soft = 0.022 + 0.045 * y;
+    let soft = 0.040 + 0.045 * y;
     let within = smoothstep(r + soft, r - soft, d);
     thick += within;
     stain += dye(y, view.tool.w) * within;
@@ -219,10 +221,13 @@ fn filmic(x: vec3f) -> vec3f {
     let spin = view.look.x;
     var t = tn;
     var hits = 0;
-    for (var i = 0; i < 90; i++) {
+    var clear = true;       // off the skin it last met
+    for (var i = 0; i < 150; i++) {
       let p = ro + rd * t;
       let d = shell(p);
-      if (d < 0.0008) {
+      if (d > 0.0022) { clear = true; }
+      if (d < 0.0008 && clear) {
+        clear = false;
         let y = clamp(p.y, 0.0, 1.0);
         let pr = profile(y);
         let rr = max(length(p.xz), 1e-4);
@@ -232,7 +237,7 @@ fn filmic(x: vec3f) -> vec3f {
         let facing = max(-dot(n, rd), 0.02);
 
         // Seen edge on the wall is thick, so its colour deepens there.
-        let path = min(0.42 / facing, 2.6);
+        let path = min(0.42 / facing, 1.7);
         let body = pow(dye(y, hue), vec3f(path));
 
         // Reticello: one set of threads leans one way in the outer skin and
@@ -250,10 +255,11 @@ fn filmic(x: vec3f) -> vec3f {
         let ta = smoothstep(wa + 1.2 * lw, wa - 0.6 * lw, da * mix(1.0, seen, 0.5));
         let tb = smoothstep(wa * 0.8 + 1.2 * lw, wa * 0.8 - 0.6 * lw, db * mix(1.0, seen, 0.5));
         let gold = step(fract(floor(ua) / 4.0), 0.1);
-        let cane = mix(vec3f(0.96, 0.95, 0.90), vec3f(1.0, 0.72, 0.26), gold);
+        // The outer skin's cane lies on top, so at a crossing it keeps its colour.
+        let cane = mix(vec3f(0.96, 0.95, 0.90), vec3f(1.0, 0.72, 0.26), gold * smoothstep(-0.1, 0.1, ta * 0.86 - tb * 0.4));
         // Threads are lit like little round rods.
         let lit = 0.34 + 0.72 * max(dot(n, normalize(vec3f(-0.62, 0.55, 0.56))), 0.0);
-        let thread = max(ta * 0.86, tb * 0.55);
+        let thread = mix(tb * 0.55, 0.86, ta);
         let mesh = vec2f(fract(ua + 0.5) - 0.5, fract(ub + 0.5) - 0.5) * arc;
         let bubble = smoothstep(0.0038 + lw, 0.0030, length(mesh)) * step(0.05, y) * step(y, 0.97);
 
@@ -277,7 +283,7 @@ fn filmic(x: vec3f) -> vec3f {
         if (hits >= 4) { break; }
         t += 0.010;
       } else {
-        t += max(d * 0.82, 0.0012);
+        t += max(d * 0.82, select(0.0032, 0.0012, clear));
       }
       if (t > tf) { break; }
     }
@@ -293,7 +299,9 @@ fn filmic(x: vec3f) -> vec3f {
 
   // The torch: a brass nozzle beside the vessel, its flame laid on the wall.
   if (pres > 0.004) {
-    let q = vec2f((x.x - tp.x) * side, x.y - tp.y);   // along the torch, away from the glass
+    // Along the torch, away from the glass; a smaller one on a narrow screen.
+    let ts = clamp(view.aspect * 1.15, 0.52, 1.0);
+    let q = vec2f((x.x - tp.x) * side, x.y - tp.y) / ts;
     let len = mix(0.070, 0.125, burn);
     let wob = 0.0035 * simplex2d(vec2f(q.x * 26.0 + view.time * 11.0, 2.0)) * smoothstep(len, 0.0, q.x);
     let u = q.x / len;
@@ -308,7 +316,7 @@ fn filmic(x: vec3f) -> vec3f {
     // Nozzle and hose.
     let nx = q.x - len;
     let rad = mix(0.0065, 0.0125, smoothstep(0.0, 0.016, nx)) + 0.0035 * smoothstep(0.050, 0.052, nx) * smoothstep(0.074, 0.072, nx);
-    let in_ = smoothstep(rad + px, rad - px, abs(q.y)) * smoothstep(-px, px, nx) * smoothstep(0.215, 0.205, nx);
+    let in_ = smoothstep(rad + px / ts, rad - px / ts, abs(q.y)) * smoothstep(-px, px, nx);
     let h = clamp(q.y / rad, -1.0, 1.0);
     let nn = vec3f(0.0, h, sqrt(max(1.0 - h * h, 0.0)));
     var metal = vec3f(0.92, 0.70, 0.36) * (0.10 + 1.5 * smoothstep(0.35, 0.55, nn.y) * smoothstep(0.85, 0.72, nn.y) + 0.35 * smoothstep(-0.75, -0.6, nn.y) * smoothstep(-0.35, -0.5, nn.y) + 0.22 * nn.z);
@@ -316,7 +324,7 @@ fn filmic(x: vec3f) -> vec3f {
     let knurl = 0.75 + 0.25 * sin(nx * 2600.0) * step(0.052, nx) * step(nx, 0.072);
     metal *= knurl;
     metal += vec3f(0.9, 0.45, 0.2) * burn * smoothstep(0.03, 0.0, nx) * 0.5;
-    let shade = smoothstep(0.034, 0.0, abs(q.y + 0.012) - 0.006) * smoothstep(-0.01, 0.03, nx) * smoothstep(0.23, 0.18, nx) * 0.22;
+    let shade = smoothstep(0.034, 0.0, abs(q.y + 0.012) - 0.006) * smoothstep(-0.01, 0.03, nx) * 0.22;
     col *= 1.0 - shade * pres * (1.0 - in_);
     col = mix(col, metal, in_ * smoothstep(0.0, 0.35, pres));
   }

@@ -1,5 +1,6 @@
 import { effect, pingPong } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
@@ -44,6 +45,7 @@ export function createGlyph(setup: EffectSetup, src: GlyphSources): EffectInstan
   const b = state.write
   const board = effect(gpu, src.board)
   const scene = effect(gpu, src.scene)
+  const edges = smoothEdges(setup)
   let flip = false
 
   const rings: [number, number, number, number][] = Array.from({ length: SLOTS }, () => [0, 0, -99, 0])
@@ -99,7 +101,7 @@ export function createGlyph(setup: EffectSetup, src: GlyphSources): EffectInstan
         last = [mx, my]
       }
       if (pressed && (!wasPressed || t - pressT > 0.7)) {
-        emit(mx, my, t, 1.5)
+        emit(mx, my, t, 2.4)
         pressT = t
       }
     } else {
@@ -112,14 +114,16 @@ export function createGlyph(setup: EffectSetup, src: GlyphSources): EffectInstan
     if (t > idleT) {
       const n = Math.floor(t * 10)
       const [x, y] = wide > 0.5 ? reach(0.1 + 0.8 * hash(n), -0.3 + 1.1 * hash(n + 3.7)) : reach(-0.8 + 1.6 * hash(n), 0.1 + 0.8 * hash(n + 3.7))
-      emit(x, y, t, 1.3)
-      idleT = t + (live ? 7 : 4.2) + 1.5 * hash(n + 9.1)
+      emit(x, y, t, 2.6)
+      idleT = t + (live ? 7 : 3.6) + 1.2 * hash(n + 9.1)
     }
 
     // The quiet field under the headline.
     const calm = wide > 0.5 ? reach(-0.95, -0.95) : reach(-0.2, -1.0)
     const span = wide > 0.5 ? reach(0.05, 0.35) : reach(1.4, -0.1)
     const colour = inputs.controls.colour ?? 1
+
+    const heart = wide > 0.5 ? reach(0.35, 0.25) : reach(0.0, 0.3)
 
     const from = flip ? b : a
     const to = flip ? a : b
@@ -131,6 +135,7 @@ export function createGlyph(setup: EffectSetup, src: GlyphSources): EffectInstan
         time: t,
         dt,
         calm: [calm[0], calm[1], Math.abs(span[0] - calm[0]), Math.abs(span[1] - calm[1])],
+        heart: [heart[0], heart[1], (20 * wide + 13 * (1 - wide)) / zoom, 0],
         ptr: [mx, my, presence, colour],
         rings,
       },
@@ -150,13 +155,15 @@ export function createGlyph(setup: EffectSetup, src: GlyphSources): EffectInstan
         res: tgt.size,
       },
     })
-    frame.pass(tgt, scene)
+    frame.pass(edges.flat, scene)
+    edges.draw(frame, tgt)
   }
 
   return {
     render,
-    resize() {},
+    resize: edges.resize,
     dispose() {
+      edges.dispose()
       release(a, b)
     },
   }
