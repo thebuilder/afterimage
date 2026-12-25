@@ -96,7 +96,9 @@ float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 float viewZ(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
 float coc(vec2 uv) {
   float z = viewZ(texture2D(tDepth, uv).x);
-  return clamp(abs(1.0 / uFocus - 1.0 / z) * uAperture, 0.0, 9.0);
+  float d = 1.0 / uFocus - 1.0 / z;
+  // The grass at our feet softens, it does not dissolve.
+  return clamp(abs(d) * uAperture * (d < 0.0 ? 0.45 : 1.0), 0.0, 9.0);
 }
 void main() {
   float c0 = coc(vUv);
@@ -217,9 +219,9 @@ function petalPath(ctx: CanvasRenderingContext2D, R: number) {
 
 function paintPetal(ctx: CanvasRenderingContext2D, R: number, r: () => number) {
   const g = ctx.createRadialGradient(0, 0, 0, 0, 0, R)
-  g.addColorStop(0, "#d8648a")
-  g.addColorStop(0.14, "#f2b0c4")
-  g.addColorStop(0.42, "#fbe0e8")
+  g.addColorStop(0, "#e79ab4")
+  g.addColorStop(0.14, "#f6c9d7")
+  g.addColorStop(0.42, "#fce9ee")
   g.addColorStop(0.85, "#fff4f7")
   g.addColorStop(1, "#ffe6ee")
   petalPath(ctx, R)
@@ -289,7 +291,7 @@ function flowerTexture(): THREE.DataTexture {
   }
   // The eye and the stamens with their pollen.
   const eye = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.15)
-  eye.addColorStop(0, "rgba(178, 52, 92, 0.8)")
+  eye.addColorStop(0, "rgba(196, 84, 118, 0.55)")
   eye.addColorStop(1, "rgba(200, 60, 100, 0)")
   ctx.fillStyle = eye
   ctx.beginPath()
@@ -408,7 +410,7 @@ function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean, 
     instanceSway(sh, swayed)
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\n${PETAL_GLSL}\nvarying float vOpen;`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\n  // Light bounced from flower to flower turns pinker, never grey.\n  diffuseColor.rgb *= mix(vec3(0.74, 0.36, 0.47), vec3(1.0, 0.965, 0.97), smoothstep(0.05, 0.85, vOpen));")
+      .replace("#include <color_fragment>", "#include <color_fragment>\n  // Light bounced from flower to flower turns pinker, never grey.\n  diffuseColor.rgb *= mix(vec3(0.74, 0.36, 0.47), vec3(1.0, 0.965, 0.97), smoothstep(0.02, 0.72, vOpen));")
       .replace(
         "#include <aomap_fragment>",
         `#include <aomap_fragment>
@@ -450,14 +452,15 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.2, 400)
 
   const ROOT = new THREE.Vector3(2.5, -0.06, -0.6)
-  const tree = growTree(SEED, ROOT, 30000)
   const crown = new THREE.Vector3(ROOT.x - 0.9, ROOT.y + 4.2, ROOT.z)
   const sunW = new THREE.Vector3(-0.46, 0.36, -0.81).normalize()
+  const tree = growTree(SEED, ROOT, 34000, sunW)
   const wind = new THREE.Vector3()
   const shared: Record<string, THREE.IUniform> = {
     uWind: { value: wind },
     uTime: { value: 0 },
     uCrown: { value: crown },
+    uSunG: { value: sunW },
     uRoot: { value: ROOT },
     uSunV: { value: new THREE.Vector3() },
     uSunCol: { value: new THREE.Color(1.0, 0.82, 0.64) },
@@ -503,10 +506,21 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
         `#include <common>
 uniform vec3 uCrown;
 uniform vec3 uRoot;
+uniform vec3 uSunG;
 varying vec3 vGW;
 float gh(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`
+      )
+      .replace(
+        "#include <fog_fragment>",
+        `{
+    // The far meadow goes into the same mist the woods stand in.
+    vec3 d = vGW - cameraPosition;
+    vec3 mist = mix(vec3(0.56, 0.64, 0.80), vec3(1.02, 0.78, 0.58), pow(max(dot(normalize(d.xz), normalize(uSunG.xz)), 0.0), 6.0));
+    float far = length(d.xz);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, mist, 1.0 - exp(-pow(far / 120.0, 2.0)));
+  }`
       )
       .replace(
         "#include <color_fragment>",
@@ -516,6 +530,8 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     float fw = length(fwidth(q));
     float n = gn(q * 0.35) * 0.5 + gn(q * 1.7 + 4.0) * 0.3 + gn(q * 7.0) * 0.2;
     diffuseColor.rgb = mix(vec3(0.060, 0.100, 0.028), vec3(0.215, 0.255, 0.070), n);
+    // Beyond the blades the eye sees only their lit tips.
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.34, 0.085) * (0.6 + 0.8 * n) * (0.75 + 0.5 * gn(q * vec2(0.5, 1.6) + 3.0)), smoothstep(12.0, 30.0, distance(vGW, cameraPosition)));
     diffuseColor.rgb *= 0.8 + 0.4 * gn(q * 38.0) * (1.0 - smoothstep(0.01, 0.05, fw));
     // Fallen petals gather in drifts under the crown.
     float under = 1.0 - smoothstep(2.0, 7.5, length((q - uCrown.xz - vec2(0.0, 1.0)) * vec2(0.8, 1.1)));
@@ -574,14 +590,14 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   totalEmissiveRadiance += diffuseColor.rgb * uSunCol * vec3(1.0, 1.1, 0.5) * sh_ * vH * (0.5 + 1.6 * pow(max(dot(-V, uSunV), 0.0), 4.0));`
         )
     }
-    const N = 56000
+    const N = 84000
     const grass = new THREE.InstancedMesh(blade, mat, N)
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color()
     let i = 0
     while (i < N) {
       // Tufts, thick near us, thinning into the distance and under the trunk.
-      const z = 11.2 - 21 * Math.pow(rg(), 1.2)
-      const x = 1 + (rg() - 0.5) * (12 + (11.2 - z) * 1.1)
+      const z = 11.2 - 44 * Math.pow(rg(), 1.6)
+      const x = 1 + (rg() - 0.5) * (12 + (11.2 - z) * 1.45)
       const bare = Math.hypot(x - ROOT.x, z - ROOT.z)
       if (bare < 0.7 + rg() * 0.9) continue
       const tall = 0.10 + 0.17 * rg() * (0.5 + 0.5 * Math.sin(x * 1.3) * Math.sin(z * 1.1 + 1))
@@ -589,7 +605,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
         const a = rg() * 6.28
         e.set((rg() - 0.5) * 0.5, a, (rg() - 0.5) * 0.5)
         const hgt = tall * (0.7 + 0.6 * rg())
-        m.compose(new THREE.Vector3(x + Math.cos(a) * 0.11 * rg(), 0, z + Math.sin(a) * 0.09 * rg()), q.setFromEuler(e), new THREE.Vector3(1, hgt, hgt))
+        m.compose(new THREE.Vector3(x + Math.cos(a) * 0.11 * rg(), 0, z + Math.sin(a) * 0.09 * rg()), q.setFromEuler(e), new THREE.Vector3(1 + Math.max(0, 7 - z) * 0.075, hgt, hgt))
         grass.setMatrixAt(i, m)
         const g = rg()
         col.setRGB(0.20 + 0.16 * g, 0.31 + 0.12 * rg(), 0.075 + 0.05 * g)
@@ -606,10 +622,11 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   barkMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared)
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", `#include <common>\n${SWAY_GLSL}\nvarying vec3 vBW;`)
+      .replace("#include <common>", `#include <common>\n${SWAY_GLSL}\nvarying vec3 vBW;\nattribute float aThick;\nvarying float vThick;`)
       .replace(
         "#include <project_vertex>",
-        `vec4 wp = modelMatrix * vec4(transformed, 1.0);
+        `vThick = aThick;
+  vec4 wp = modelMatrix * vec4(transformed, 1.0);
   vBW = wp.xyz;
   wp.xyz += sway(wp.xyz);
   vec4 mvPosition = viewMatrix * wp;
@@ -620,6 +637,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
         "#include <common>",
         `#include <common>
 varying vec3 vBW;
+varying float vThick;
 float bh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(mix(bh(i), bh(i + vec3(1,0,0)), f.x), mix(bh(i + vec3(0,1,0)), bh(i + vec3(1,1,0)), f.x), f.y),
@@ -632,14 +650,16 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
     // Cherry bark: a satin red-grey skin ringed with pale lenticels, split
     // into rough plates low on the trunk, moss and lichen where rain runs.
     float old = smoothstep(3.6, 0.4, vBW.y);
-    float ring = bn(vBW * vec3(3.0, 34.0, 3.0));
+    float ring = bn(vBW * vec3(5.0, 26.0, 5.0) + bn(vBW * 5.0) * 1.5);
     float bands = smoothstep(0.62, 0.86, ring) * smoothstep(0.35, 0.6, bn(vBW * vec3(9.0, 5.0, 9.0)));
     float plate = bn(vBW * vec3(24.0, 5.0, 24.0) + bn(vBW * 9.0) * 0.8);
     float crack = smoothstep(0.40, 0.16, plate);
     diffuseColor.rgb *= 0.70 + 0.65 * bn(vBW * 13.0);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 0.95, 0.88), 1.0 - old);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.26, 0.22), bands * (1.0 - 0.6 * old) * 0.75);
-    diffuseColor.rgb *= 1.0 - 0.60 * crack * (0.25 + 0.75 * old);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.26, 0.22), bands * (1.0 - 0.6 * old) * 0.35);
+    diffuseColor.rgb *= 1.0 - 0.38 * crack * (0.25 + 0.75 * old);
+    // Young wood is red-brown and smooth, and light comes to it from the blossom all round.
+    diffuseColor.rgb = mix(diffuseColor.rgb * 1.25, vec3(0.42, 0.26, 0.23) * (0.7 + 0.5 * bn(vBW * 21.0)), smoothstep(0.11, 0.025, vThick));
     float wetSide = bn(vBW * 1.7 + 7.0) * 0.6 + bn(vBW * 6.0) * 0.4;
     float lic = smoothstep(0.55, 0.66, wetSide);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.33, 0.26) * (0.6 + 0.7 * bn(vBW * 30.0)), lic * 0.55);
@@ -655,7 +675,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
     // Relief: rings standing proud, plates split apart.
     vec3 e = vec3(0.006, 0.0, 0.0);
     float old = smoothstep(3.6, 0.4, vBW.y);
-    #define RELIEF(P) (bn((P) * vec3(3.0, 34.0, 3.0)) * 0.45 + smoothstep(0.16, 0.42, bn((P) * vec3(24.0, 5.0, 24.0) + bn((P) * 9.0) * 0.8)) * (0.4 + 0.9 * old) + bn((P) * 28.0) * 0.35)
+    #define RELIEF(P) (bn((P) * vec3(5.0, 26.0, 5.0) + bn((P) * 5.0) * 1.5) * 0.30 + smoothstep(0.16, 0.42, bn((P) * vec3(24.0, 5.0, 24.0) + bn((P) * 9.0) * 0.8)) * (0.4 + 0.9 * old) + bn((P) * 28.0) * 0.35)
     float r0 = RELIEF(vBW);
     vec3 g = vec3(RELIEF(vBW + e.xyy), RELIEF(vBW + e.yxy), RELIEF(vBW + e.yyx)) - r0;
     float fade = 1.0 - smoothstep(0.006, 0.03, length(fwidth(vBW)));
@@ -693,8 +713,10 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
       s.setScalar(0.098 * f[i * 4 + 3])
       m.compose(p, q, s)
       flowers.setMatrixAt(i, m)
-      const pink = r()
-      col.setRGB(1, 0.86 + 0.13 * pink, 0.90 + 0.10 * pink)
+      // Whole sprays differ: some just opening and deep pink, some fading to white.
+      const spray = 0.5 + 0.5 * Math.sin(p.x * 2.1 + 1.3 * Math.sin(p.z * 1.7)) * Math.sin(p.y * 2.6 + 1.1 * Math.sin(p.x * 1.3))
+      const pink = Math.min(1, 0.15 + 0.6 * spray + 0.4 * r())
+      col.setRGB(1, 0.74 + 0.25 * pink, 0.82 + 0.17 * pink)
       flowers.setColorAt(i, col)
     }
     flowers.instanceColor!.needsUpdate = true

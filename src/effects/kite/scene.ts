@@ -81,8 +81,9 @@ float density(vec3 p, int fine) {
   if (room < 0.0) return 0.0;
   float tall = clamp(room * 5.0, 0.0, 1.0);
   float d = room * 5.5 - h * mix(5.5, 1.9, tall);
-  if (d < -0.5) return 0.0;
+  if (d < -0.97) return 0.0;
   float a = 0.5, s = 0.0;
+  if (fine == 0) return max(d + 0.36 * (1.15 + 1.5 * h), 0.0);
   vec3 r = p * 1.55;
   for (int i = 0; i < 5; i++) {
     if (i >= fine) break;
@@ -104,13 +105,31 @@ void main() {
   float T = 1.0;
   float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (t0 < t1) {
-    float n = 110.0;
-    float dt = (t1 - t0) / n;
+    float t = t0;
+    float ds = 0.0;
+    bool in_ = false;
+    int idle = 0;
     float mu = dot(d, uSunW);
     float phase = 0.55 + 0.45 * mu * mu + 1.3 * pow(max(mu, 0.0), 10.0);
-    for (float i = 0.0; i < 110.0; i++) {
-      float t = t0 + (i + 0.35 + 0.3 * jit) * dt;
+    // Long strides through clear air, and a step back to take the cloud's skin
+    // finely: a coarse step there tears its edge into combs.
+    for (int i = 0; i < 420; i++) {
+      float fine = 0.022 + t * 0.0045;
+      if (!in_) {
+        t += fine * 5.0;
+        if (t > t1) break;
+        if (density(d * t, 0) <= 0.0) continue;
+        in_ = true;
+        idle = 0;
+        t -= fine * 5.0;
+        ds = fine * jit;
+      }
+      t += ds;
+      ds = fine;
+      if (t > t1) break;
       vec3 p = d * t;
+      if (density(p, 0) <= 0.0) { idle++; if (idle > 7) in_ = false; continue; }
+      idle = 0;
       float k = density(p, 5);
       if (k > 0.0) {
         float o = 0.0;
@@ -121,7 +140,7 @@ void main() {
         lit += mix(vec3(0.25, 0.31, 0.44), vec3(0.42, 0.52, 0.72), smoothstep(0.0, 0.55, h)) * 0.50;
         // Far ones sink into the haze.
         lit = mix(vec3(0.60, 0.70, 0.83), lit, exp(-t * 0.026));
-        float a = 1.0 - exp(-k * dt * 9.0);
+        float a = 1.0 - exp(-k * fine * 9.0);
         col += T * a * lit;
         T *= 1.0 - a;
         if (T < 0.02) break;
@@ -224,7 +243,7 @@ vec3 crossed(vec2 p) {
 vec4 sea(vec2 p, float t, float dist) {
   vec2 g = vec2(0.0);
   float lost = 0.0, hh = 0.0;
-  float wl = 11.0, st = 0.105;
+  float wl = 13.0, st = 0.135;
   for (int i = 0; i < 8; i++) {
     float fi = float(i);
     float ang = (kh(vec2(fi, 8.0)) - 0.5) * (0.35 + 0.17 * fi);
@@ -266,7 +285,7 @@ void main() {
   float far = smoothstep(1.0, 60.0, sd) * (1.0 - bar);
   vec3 body = mix(vec3(0.20, 0.42, 0.38), vec3(0.030, 0.235, 0.290), smoothstep(0.0, 26.0, sd));
   body = mix(body, vec3(0.010, 0.085, 0.200), far * smoothstep(10.0, 110.0, sd));
-  body *= 0.70 + 0.55 * kfbm(vW.xz * vec2(0.012, 0.03) + 3.0) + w.w * 1.6;
+  body *= 0.70 + 0.55 * kfbm(vW.xz * vec2(0.012, 0.03) + 3.0) + w.w * 2.6;
   vec3 sky = mix(skyBase(normalize(R + vec3(0.0, 0.12, 0.0))), vec3(0.60, 0.70, 0.82), 0.25) * 0.85;
   vec3 c = mix(body, sky, fres * 0.85);
   // Sun on the water, broken up by every wave there is.
@@ -285,16 +304,20 @@ void main() {
     float along = smoothstep(0.32, 0.62, kn(vec2(vW.x * 0.05 + fi * 5.0, fi * 3.0 + uTime * 0.05)));
     float live = along * smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.86, cyc);
     float len = mix(2.0, 8.0, cyc);
-    foam = max(foam, live * smoothstep(-0.35, 0.1, o) * smoothstep(len, 0.2, o + (lace - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.1, 0.55, cells + 0.55 * exp(-o * 0.9)), smoothstep(0.2, 1.6, o)));
+    foam = max(foam, live * smoothstep(-0.35, 0.1, o) * smoothstep(len, 0.2, o + (lace - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.0, 0.95, cells + 0.55 * exp(-o * 0.9)), smoothstep(0.2, 1.6, o)));
     face += live * smoothstep(-1.5, -0.25, o) * smoothstep(0.05, -0.15, o);
   }
   c = mix(c, vec3(0.10, 0.42, 0.40), min(face, 1.0) * 0.55);
   // The thin sheet on the sand ends in a line of froth.
   float froth = smoothstep(0.55, 0.1, abs(inn - 0.25) + (lace - 0.5) * 0.7);
-  froth = max(froth, 0.75 * smoothstep(0.62, 0.35, cells + 0.10 * inn) * smoothstep(4.5, 0.5, inn));
+  froth = max(froth, 0.6 * smoothstep(0.75, 0.15, cells + 0.10 * inn) * smoothstep(4.5, 0.5, inn));
   foam = clamp(max(foam, froth * 0.9), 0.0, 1.0);
-  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.74 + 0.34 * lace + 0.25 * cells);
-  c = mix(c, foamCol, foam * 0.94);
+  // Bubbles have thickness: the sunny side of each heap is bright, thin water
+  // between them stays green.
+  float heap = kn(vW.xz * vec2(5.0, 9.0) + vec2(0.0, uTime * 0.2)) - kn(vW.xz * vec2(5.0, 9.0) + vec2(0.45, -0.3 + uTime * 0.2));
+  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.66 + 0.30 * lace + 0.22 * cells + 0.5 * heap * smoothstep(60.0, 12.0, dist));
+  foamCol = mix(vec3(0.42, 0.66, 0.66), foamCol, smoothstep(0.15, 0.75, foam));
+  c = mix(c, foamCol, foam * 0.92);
   float haze = 1.0 - exp(-dist * 0.0009);
   c = mix(c, skyBase(normalize(vec3(-V.x, 0.015, -V.z))), haze);
   float sheet = smoothstep(-0.1, 0.5, inn) * mix(0.35, 1.0, smoothstep(-0.5, 7.0, sd));
@@ -450,6 +473,10 @@ function sailGeometry() {
 /** Which way the sun lies from the camera, for cloth that lets it through. */
 const sunV: THREE.IUniform<THREE.Vector3> = { value: new THREE.Vector3() }
 
+/** Rows drawn for each length of tail that is simulated, and points across it. */
+const FINE = 4
+const ACROSS = 5
+
 /** A ribbon tail: verlet nodes, drawn as a strip that flutters as it twists. */
 class Tail {
   readonly n: number
@@ -460,6 +487,7 @@ class Tail {
   private pos: Float32Array
   private nor: Float32Array
   private width: number
+  private rows: number
 
   constructor(n: number, seg: number, width: number, color: THREE.Color, start: THREE.Vector3) {
     this.n = n
@@ -471,13 +499,18 @@ class Tail {
       this.p.set([start.x, start.y - i * seg * 0.3, start.z - i * seg * 0.9], i * 3)
       this.q.set([start.x, start.y - i * seg * 0.3, start.z - i * seg * 0.9], i * 3)
     }
-    this.pos = new Float32Array(n * 2 * 3)
-    this.nor = new Float32Array(n * 2 * 3)
+    this.rows = (n - 1) * FINE + 1
+    this.pos = new Float32Array(this.rows * ACROSS * 3)
+    this.nor = new Float32Array(this.rows * ACROSS * 3)
     const g = new THREE.BufferGeometry()
     g.setAttribute("position", new THREE.BufferAttribute(this.pos, 3))
     g.setAttribute("normal", new THREE.BufferAttribute(this.nor, 3))
     const idx: number[] = []
-    for (let i = 0; i < n - 1; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+    for (let i = 0; i < this.rows - 1; i++)
+      for (let k = 0; k < ACROSS - 1; k++) {
+        const a = i * ACROSS + k
+        idx.push(a, a + 1, a + ACROSS, a + 1, a + ACROSS + 1, a + ACROSS)
+      }
     g.setIndex(idx)
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.42, side: THREE.DoubleSide })
     m.onBeforeCompile = (sh) => {
@@ -487,7 +520,7 @@ class Tail {
         `#include <aomap_fragment>
   // Thin satin: the side in shade is lit through from the sunny one.
   float thru = max(-dot(normal, uSunV), 0.0);
-  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.75) * (thru * 0.75 + 0.06);`
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.9, 0.75) * (thru * 0.42 + 0.03);`
       )
     }
     this.mesh = new THREE.Mesh(g, m)
@@ -532,34 +565,43 @@ class Tail {
   }
 
   draw(t: number, cam: THREE.Vector3) {
-    const { p, n, pos, nor } = this
+    const { p, n, pos, nor, rows } = this
+    const at = new THREE.Vector3()
     const d = new THREE.Vector3()
     const toCam = new THREE.Vector3()
     const side = new THREE.Vector3()
     const nn = new THREE.Vector3()
+    const v = new THREE.Vector3()
     const tw = new THREE.Quaternion()
-    for (let i = 0; i < n; i++) {
-      const o = i * 3
-      const i0 = Math.max(0, i - 1), i1 = Math.min(n - 1, i + 1)
-      d.set(p[i1 * 3] - p[i0 * 3], p[i1 * 3 + 1] - p[i0 * 3 + 1], p[i1 * 3 + 2] - p[i0 * 3 + 2]).normalize()
-      toCam.set(cam.x - p[o], cam.y - p[o + 1], cam.z - p[o + 2]).normalize()
+    const node = (i: number, a: number) => p[Math.min(n - 1, Math.max(0, i)) * 3 + a]
+    for (let r = 0; r < rows; r++) {
+      const i = Math.min(n - 2, Math.floor(r / FINE))
+      const u = r / FINE - i
+      const s = i + u
+      // A smooth curve through the simulated points, and its direction.
+      for (let a = 0; a < 3; a++) {
+        const p0 = node(i - 1, a), p1 = node(i, a), p2 = node(i + 1, a), p3 = node(i + 2, a)
+        const c1 = (p2 - p0) / 2, c2 = p0 - 2.5 * p1 + 2 * p2 - p3 / 2, c3 = (p3 - p0) / 2 + 1.5 * (p1 - p2)
+        at.setComponent(a, p1 + u * (c1 + u * (c2 + u * c3)))
+        d.setComponent(a, c1 + u * (2 * c2 + u * 3 * c3))
+      }
+      d.normalize()
+      toCam.subVectors(cam, at).normalize()
       side.crossVectors(d, toCam).normalize()
       // Flutter: a twist wave running down the ribbon.
-      tw.setFromAxisAngle(d, Math.sin(t * 9 - i * 0.42) * (0.25 + 1.1 * (i / n)) + i * 0.05)
+      tw.setFromAxisAngle(d, 0.35 + Math.sin(t * 9 - s * 0.42) * (0.25 + 1.1 * (s / n)) + s * 0.05)
       side.applyQuaternion(tw)
       nn.crossVectors(side, d).normalize()
-      // Cut to a swallow point at the end.
-      const w = this.width * Math.min(1, (n - 1 - i) / 9 + 0.02, 0.35 + i / 4) * 0.5
-      pos[i * 6] = p[o] + side.x * w
-      pos[i * 6 + 1] = p[o + 1] + side.y * w
-      pos[i * 6 + 2] = p[o + 2] + side.z * w
-      pos[i * 6 + 3] = p[o] - side.x * w
-      pos[i * 6 + 4] = p[o + 1] - side.y * w
-      pos[i * 6 + 5] = p[o + 2] - side.z * w
-      for (let k = 0; k < 2; k++) {
-        nor[i * 6 + k * 3] = nn.x
-        nor[i * 6 + k * 3 + 1] = nn.y
-        nor[i * 6 + k * 3 + 2] = nn.z
+      // Eased in from the knot, cut to a swallow point at the end.
+      const root = Math.min(1, s / 6)
+      const w = this.width * Math.min(1, (n - 1 - s) / 9 + 0.02) * (0.3 + 0.7 * root * root * (3 - 2 * root)) * 0.5
+      // The wind cups it, a little this way and a little that.
+      const cup = 0.55 + 0.35 * Math.sin(t * 5 - s * 0.3)
+      for (let k = 0; k < ACROSS; k++) {
+        const x = 1 - (2 * k) / (ACROSS - 1)
+        const o = (r * ACROSS + k) * 3
+        v.copy(at).addScaledVector(side, x * w).addScaledVector(nn, -x * x * cup * w * 0.5).toArray(pos, o)
+        v.copy(nn).addScaledVector(side, x * cup).normalize().toArray(nor, o)
       }
     }
     const g = this.mesh.geometry
@@ -578,7 +620,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 3000)
-  const cloudMap = new THREE.WebGLRenderTarget(2048, 640, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.MirroredRepeatWrapping })
+  const cloudMap = new THREE.WebGLRenderTarget(3072, 900, { type: THREE.HalfFloatType, depthBuffer: false, wrapS: THREE.MirroredRepeatWrapping })
   const sunW = new THREE.Vector3(0.80, 0.47, -0.36).normalize()
   const shared: Record<string, THREE.IUniform> = { uSunW: { value: sunW }, uTime: { value: 0 }, uClouds: { value: cloudMap.texture } }
 
@@ -700,49 +742,72 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   ocean.renderOrder = 1
   scene.add(ocean)
 
-  // ---- Groyne: a line of weathered posts running out into the sea.
+  // ---- Groyne: weathered posts and rails running out into the sea.
   {
-    const postGeo = new THREE.CylinderGeometry(0.13, 0.15, 2.6, 10)
-    const wood = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.24, 0.19, 0.15), roughness: 0.9 })
-    const N = 34
-    const posts = new THREE.InstancedMesh(postGeo, wood, N)
+    const wood = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.30, 0.235, 0.18), roughness: 0.9 })
+    wood.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vWo;")
+        .replace("#include <project_vertex>", "#include <project_vertex>\n  vWo = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;")
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vWo;\nfloat wh(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }\nfloat wv(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }")
+        .replace(
+          "#include <color_fragment>",
+          `#include <color_fragment>
+  // Silvered on top, split along the grain, dark and green with weed below the tide.
+  float grain = wv(vec2(dot(vWo.xz, vec2(23.0, 17.0)), vWo.y * 2.2));
+  diffuseColor.rgb *= 0.62 + 0.75 * grain;
+  float tide = smoothstep(0.62, 0.30, vWo.y + (wv(vWo.xz * 5.0) - 0.5) * 0.25);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.075, 0.035) * (0.6 + 0.8 * grain), tide * 0.85);`
+        )
+    }
+    const N = 30
+    const x0 = (i: number) => -8.6 - i * 0.03
+    const z0 = (i: number) => -4.5 - i * 1.15
+    const topAt = (i: number) => 1.12 - i * 0.012 + Math.sin(i * 2.3) * 0.1
+    const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.115, 0.14, 2.6, 12), wood, N)
+    const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.2, 1.17), wood, (N - 1) * 3)
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
+    const one = new THREE.Vector3(1, 1, 1)
     for (let i = 0; i < N; i++) {
-      const z = -4 - i * 1.05
-      const x = -13 + i * 0.08 + Math.sin(i * 1.7) * 0.06
-      const top = 0.75 - i * 0.004 + Math.sin(i * 2.3) * 0.18
-      const y = sandH(x, z)
       q.setFromEuler(new THREE.Euler(Math.sin(i * 3.1) * 0.05, i, Math.sin(i * 1.3) * 0.05))
-      m.compose(new THREE.Vector3(x, y + top - 1.3, z), q, new THREE.Vector3(1, 1, 1))
-      posts.setMatrixAt(i, m)
+      posts.setMatrixAt(i, m.compose(new THREE.Vector3(x0(i), topAt(i) - 1.3, z0(i)), q, one))
+      if (i === N - 1) break
+      for (let k = 0; k < 3; k++) {
+        q.setFromEuler(new THREE.Euler(Math.sin(i * 5.3 + k * 2.1) * 0.025, 0.026, 0))
+        rails.setMatrixAt(i * 3 + k, m.compose(new THREE.Vector3(x0(i + 0.5) + 0.13, 0.72 - k * 0.24 - i * 0.012, z0(i + 0.5)), q, one))
+      }
     }
-    posts.castShadow = posts.receiveShadow = true
-    scene.add(posts)
+    for (const o of [posts, rails]) {
+      o.castShadow = o.receiveShadow = true
+      scene.add(o)
+    }
   }
 
   // ---- Marram grass on the dunes.
   const grassUniforms = { uTime: shared.uTime, uGust: { value: 1 } }
   {
-    const blade = new THREE.PlaneGeometry(0.028, 1, 1, 6)
+    const blade = new THREE.PlaneGeometry(0.024, 1, 1, 6)
     blade.translate(0, 0.5, 0)
     const p = blade.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i)
-      p.setX(i, p.getX(i) * (1 - y * 0.85))
+      p.setX(i, p.getX(i) * (1 - y * 0.6))
       p.setZ(i, -0.18 * y * y)
     }
     blade.computeVertexNormals()
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide })
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, grassUniforms)
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uGust;").replace(
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTime;\nuniform float uGust;\nvarying float vUp;").replace(
         "#include <project_vertex>",
         `vec4 mvPosition = vec4(transformed, 1.0);
   mvPosition = instanceMatrix * mvPosition;
   vec4 wp = modelMatrix * mvPosition;
   vec3 root = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
   float hh = clamp(transformed.y, 0.0, 1.0);
+  vUp = hh;
   float ph = uTime * 2.2 + root.x * 0.6 + root.z * 0.3;
   float sway = (0.35 + 0.25 * sin(ph) + 0.1 * sin(ph * 2.7)) * uGust;
   wp.z -= sway * hh * hh * 0.55 * (wp.y - root.y + 0.2);
@@ -750,8 +815,14 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;`
       )
+      // Dark where the clump is thick, and the sun coming through the blades above.
+      sh.uniforms.uSunV = sunV
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vUp;\nuniform vec3 uSunV;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.rgb *= mix(0.35, 1.25, smoothstep(0.0, 0.7, vUp));\n  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.50, 0.28), 0.55 * smoothstep(0.55, 1.0, vUp));")
+        .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.92, 0.6) * (0.12 + 0.55 * max(-dot(normal, uSunV), 0.0)) * vUp;")
     }
-    const N = 9000
+    const N = 7000
     const grass = new THREE.InstancedMesh(blade, mat, N)
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
@@ -765,14 +836,14 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
       const cx = (right ? 1 : -1) * (5 + rnd() * 10)
       const cz = -12 + rnd() * 13
       if (sandH(cx, cz) < 0.6) continue
-      const k = 20 + Math.floor(rnd() * 50)
+      const k = 14 + Math.floor(rnd() * 30)
       for (let j = 0; j < k && i < N; j++, i++) {
-        const r = Math.sqrt(rnd()) * 0.45
+        const r = rnd() * 0.5
         const a = rnd() * 6.28
         const x = cx + Math.cos(a) * r
         const z = cz + Math.sin(a) * r
         q.setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.5, rnd() * 6.28, (rnd() - 0.5) * 0.5))
-        const hgt = 0.45 + rnd() * 0.6
+        const hgt = (0.5 + rnd() * 0.6) * (1 - r * 0.5)
         m.compose(new THREE.Vector3(x, sandH(x, z) - 0.03, z), q, new THREE.Vector3(1, hgt, 1))
         grass.setMatrixAt(i, m)
         col.setRGB(0.34 + rnd() * 0.18, 0.40 + rnd() * 0.14, 0.17 + rnd() * 0.08)
@@ -1032,7 +1103,7 @@ void main() {
       quad.frustumCulled = false
       await compileFor(quad, fsCam, cloudMap)
       while (cloudsTo < cloudMap.width) {
-        drawClouds(128)
+        drawClouds(64)
         await new Promise((r) => setTimeout(r))
       }
       const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {

@@ -172,11 +172,11 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
   for (var i = 0; i <= N; i++) {
     var a = root;
     var b = root + axis * 1.86;
-    var rad = 0.0105;
+    var rad = 0.0125;
     if (i < N) {
       b = view.ball[i].xyz;
       a = root + axis * dot(b - root, axis);
-      rad = 0.0042;
+      rad = 0.0066;
       if (view.tint[i].w > 0.5) { continue; }
     }
     let ba = b - a;
@@ -197,7 +197,7 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
     let n = normalize(side * k - rd * sqrt(1.0 - k * k));
     let r = reflect(rd, n);
     let soft = studio(q, normalize(r + vec3f(0.0, 0.25, 0.0)));
-    c = mix(c, vec3f(0.55, 0.54, 0.53) * min(soft, vec3f(3.0)) + vec3f(0.16, 0.15, 0.15), cover);
+    c = mix(c, vec3f(0.55, 0.54, 0.53) * min(soft, vec3f(1.7)) + vec3f(0.13, 0.12, 0.12), cover);
   }
   return c;
 }
@@ -225,12 +225,12 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
   // floor and climbs the wall, and falls away into the room.
   let tf = select(1e9, (FLOOR - ro.y) / rd.y, rd.y < 0.0);
   let pf = ro + rd * tf;
-  let turnUp = smoothstep(-1.2, -9.0, pf.z);
+  let turnUp = smoothstep(-0.4, -8.0, pf.z);
   let onWall = select(turnUp, 1.0, tf > 1e8);
   let wallP = vec2f(o.x + 0.10, o.y + 0.02);
-  let wallLight = 0.26 + 0.88 * exp(-dot(wallP * vec2f(0.95, 1.15), wallP * vec2f(0.95, 1.15)) * 1.5);
+  let wallLight = 0.32 + 0.90 * exp(-dot(wallP * vec2f(0.95, 1.15), wallP * vec2f(0.95, 1.15)) * 1.5);
   let fq = pf.xz - vec2f(-0.35, 0.35);
-  let floorLight = 0.20 + 1.02 * exp(-dot(fq, fq) * 0.055);
+  let floorLight = 0.42 + 0.80 * exp(-dot(fq, fq) * 0.030);
   let fibre = 1.0 + 0.012 * (hash21(floor(uv * view.res * 0.7)) - 0.5);
   var col = g * mix(floorLight, wallLight, onWall) * fibre;
 
@@ -250,7 +250,7 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
       let m = trace(pf, rr, -1);
       if (m.id != MISS) {
         let f = 0.035 + 0.6 * pow(1.0 - max(-rd.y, 0.0), 6.0);
-        col = mix(col, plain(pf + rr * m.t, m, rr), min(f, 0.35) * exp(-m.t * 1.7) * near * min(gloss, 1.5));
+        col = mix(col, min(plain(pf + rr * m.t, m, rr), vec3f(0.9)), min(f, 0.35) * exp(-m.t * 1.7) * near * min(gloss, 1.5));
       }
     }
   }
@@ -261,8 +261,13 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
     let skip = select(h.id, -1, h.id == PLINTH);
     let sh = shade(p + n * 0.002, skip);
     let ao = open(p, n, skip);
-    let bounce = g * (0.50 * max(-n.y, 0.0) * exp(-(p.y - FLOOR) * 0.9) + 0.16);
-    let light = vec3f(1.0, 0.97, 0.93) * keyOn(p, n) * sh + (bounce + vec3f(0.085, 0.080, 0.085)) * mix(0.35, 1.0, ao);
+    // The lit paper throws its colour back up under everything near it.
+    let bounce = g * (1.15 * smoothstep(0.45, -1.0, n.y) * exp(-(p.y - FLOOR) * 0.7) + 0.16);
+    let light = vec3f(1.0, 0.97, 0.93) * keyOn(p, n) * mix(0.24, 1.0, sh)
+      // The strip on the right and the low lamp on the left keep the balls round where the key is hidden.
+      + (vec3f(0.92, 0.97, 1.05) * pow(max(dot(n, vec3f(0.93, 0.26, 0.26)), 0.0), 1.5) * 0.34
+      + vec3f(1.0, 0.90, 0.82) * pow(max(dot(n, vec3f(-0.76, 0.05, 0.65)), 0.0), 1.5) * 0.24) * mix(0.5, 1.0, ao)
+      + (bounce + vec3f(0.075, 0.068, 0.072)) * mix(0.35, 1.0, ao);
     let c = max(-dot(rd, n), 0.0);
     if (h.id == PLINTH) {
       var tone = plinthTone(p, n);
@@ -277,18 +282,23 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
         let hub = smoothstep(0.050, 0.047, r);
         col = tone * light * (1.0 + 0.25 * smoothstep(0.012, 0.0, PLINTH_R - r));
         col = mix(col, vec3f(0.55) * mirror(p, reflect(rd, normalize(n + vec3f(p.x, 0.0, p.z) * 6.0)), -1), hub);
-        col += mirror(p + n * 0.002, reflect(rd, n), -1) * 0.05 * gloss;
+        col += min(mirror(p + n * 0.002, reflect(rd, n), -1), vec3f(1.2)) * 0.05 * gloss;
       }
     } else {
       let tint = view.tint[h.id];
       let d = reflect(rd, n);
-      let seen = mirror(p + n * 0.001, d, h.id);
+      var seen = mirror(p + n * 0.001, d, h.id);
+      if (tint.w > 0.5) {
+        // Brushed, not chromed: what it mirrors is drawn out a little up and down.
+        seen = seen * 0.4 + (mirror(p + n * 0.001, reflect(rd, normalize(n + vec3f(0.0, 0.055, 0.0))), h.id)
+          + mirror(p + n * 0.001, reflect(rd, normalize(n - vec3f(0.0, 0.055, 0.0))), h.id)) * 0.3;
+      }
       if (tint.w > 0.5) {
         col = mix(tint.rgb, vec3f(1.0), pow(1.0 - c, 5.0)) * seen * mix(0.55, 1.0, ao);
       } else {
         // Many coats of lacquer: the colour lies deep, richer where the eye
         // looks along it, under a hard clear skin.
-        let f = 0.045 + 0.955 * pow(1.0 - c, 5.0);
+        let f = 0.045 + 0.55 * pow(1.0 - c, 5.0);
         let deep = mix(tint.rgb * tint.rgb * 1.1 + tint.rgb * 0.18, tint.rgb, smoothstep(0.05, 0.75, c));
         col = deep * light * (1.0 - f) + seen * f * gloss * mix(0.6, 1.0, ao);
       }

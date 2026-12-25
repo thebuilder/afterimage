@@ -61,13 +61,14 @@ vec3 sunAt(vec3 p, bool tinted) {
   if (!tinted || o <= 0.0 || p.z < -0.3) return vec3(o);
   vec4 t = uTintM * vec4(p, 1.0);
   vec2 uv = t.xy * 0.5 + 0.5;
-  float w = 0.0015 + 0.0011 * max(p.z, 0.0);
+  float w = 0.0018 + 0.0022 * max(p.z, 0.0);
   vec3 c = texture2D(uTint, uv).rgb * 0.28;
   c += texture2D(uTint, uv + vec2(w, w * 0.6)).rgb * 0.18;
   c += texture2D(uTint, uv + vec2(-w, -w * 0.6)).rgb * 0.18;
   c += texture2D(uTint, uv + vec2(-w * 0.6, w)).rgb * 0.18;
   c += texture2D(uTint, uv + vec2(w * 0.6, -w)).rgb * 0.18;
-  return o * c;
+  vec3 c2 = texture2D(uTint, uv + vec2(w * 2.1, 0.0)).rgb + texture2D(uTint, uv - vec2(w * 2.1, 0.0)).rgb + texture2D(uTint, uv + vec2(0.0, w * 2.1)).rgb + texture2D(uTint, uv - vec2(0.0, w * 2.1)).rgb;
+  return o * mix(c, c2 * 0.25, 0.45);
 }
 // Soft daylight from the row of windows on a surface facing n.
 vec3 daylight(vec3 p, vec3 n) {
@@ -85,7 +86,10 @@ uniform vec3 uTop; uniform vec3 uHem; uniform vec3 uPale; uniform float uSeed;
 // and where one stood a while it left a slightly deeper margin.
 vec3 dye(vec2 uv) {
   float v = 1.0 - uv.y;
-  float creep = (tfbm(vec2(uv.x * 5.0 + uSeed * 7.0, v * 2.0)) - 0.5) * 0.10 + (tn(vec2(uv.x * 46.0 + uSeed * 3.0, v * 5.0)) - 0.5) * 0.022;
+  // It wicks up some threads much further than others, so no front is a line.
+  float creep = (tfbm(vec2(uv.x * 3.1 + uSeed * 7.0, v * 1.6)) - 0.5) * 0.26
+    + (tfbm(vec2(uv.x * 34.0 + uSeed * 3.0, v * 2.6)) - 0.5) * 0.075
+    + (tn(vec2(uv.x * 190.0, v * 9.0 + uSeed)) - 0.5) * 0.020;
   float t = v + creep;
   vec3 c = mix(uPale, uTop, smoothstep(0.12, 0.34, t));
   c = mix(c, uHem, smoothstep(0.52, 0.86, t));
@@ -93,7 +97,7 @@ vec3 dye(vec2 uv) {
   for (int i = 0; i < 3; i++) {
     float at = i == 0 ? 0.20 : i == 1 ? 0.63 : 0.79;
     float d = t - at - 0.02 * sin(uSeed * 5.0 + float(i));
-    m += (d > 0.0 ? exp(-d * 26.0) : exp(d * 260.0)) * (i == 0 ? 0.30 : 0.22);
+    m += (d > 0.0 ? exp(-d * 15.0) : exp(d * 48.0)) * (i == 1 ? 0.10 : 0.16);
   }
   c = pow(c, vec3(1.0 + m));
   c *= 0.90 + 0.20 * tfbm(vec2(uv.x * 9.0, v * 14.0) + uSeed);
@@ -165,7 +169,7 @@ void main() {
   float tree = 3.4 + 2.6 * tn(vec2(q.x * 0.22 + 1.0, 1.0)) + 1.1 * tn(vec2(q.x * 0.9, 4.0)) + 0.35 * tn(q * 3.1);
   float leaf = tfbm(q * 1.25 + 3.0);
   vec3 sky = mix(vec3(2.5, 2.25, 1.75), vec3(1.55, 1.95, 2.45), smoothstep(2.0, 9.0, q.y));
-  vec3 green = mix(vec3(0.16, 0.24, 0.07), vec3(1.15, 1.20, 0.38), smoothstep(0.30, 0.72, leaf));
+  vec3 green = mix(vec3(0.16, 0.24, 0.07), vec3(1.45, 1.42, 0.78), smoothstep(0.30, 0.72, leaf));
   float in_ = smoothstep(0.5, -0.5, q.y - tree) * smoothstep(0.20, 0.36, leaf + 0.16);
   vec3 c = mix(sky, green, in_ * 0.88);
   // Old glass, a little dirty toward the bars.
@@ -459,18 +463,22 @@ void main() {
   if (uKind < 0.5) {
     // Old oak: grain along its length, checks, worn arrises.
     float g = tfbm(vec2(vUv.x * 9.0, vUv.y * 1.2) + vC.x * 30.0);
-    a *= 0.62 + 0.75 * g;
-    a *= 1.0 - 0.55 * smoothstep(0.62, 0.70, tn(vec2(vUv.x * 26.0 + vC.x * 90.0, vUv.y * 2.2)));
+    float keep = 1.0 - smoothstep(0.25, 0.9, fwidth(vUv.x * 26.0));
+    a *= 0.80 + 0.40 * g;
+    a *= 1.0 - 0.38 * keep * smoothstep(0.58, 0.80, tn(vec2(vUv.x * 26.0 + vC.x * 90.0, vUv.y * 1.3)));
+    a = mix(a, vec3(dot(a, vec3(0.4))) * vec3(1.05, 1.0, 0.92), 0.25);
   } else if (uKind < 1.5) {
     gloss = 0.35;
   } else {
     // Beaten copper gone brown, bright where hands and ladles rub it.
-    float beat = tn(vec2(vUv.x * 60.0, vW.y * 22.0));
+    // Told by place, not by angle, so nothing meets itself in a seam.
+    vec2 rd = vec2(dot(vW.xz, vec2(0.80, 0.60)), dot(vW.xz, vec2(-0.60, 0.80)));
+    float beat = tn(rd * 20.0 + vW.y * 22.0);
     n = normalize(n + (vec3(beat, tn(vW.yx * 24.0), tn(vW.zy * 24.0)) - 0.5) * 0.14);
     r = reflect(-v, n);
-    float worn = smoothstep(0.35, 0.65, tfbm(vec2(vUv.x * 14.0, vW.y * 3.0)));
-    a = mix(vec3(0.11, 0.042, 0.022), vec3(0.78, 0.36, 0.19), worn);
-    a = mix(a, vec3(0.16, 0.40, 0.34), smoothstep(0.62, 0.74, tfbm(vec2(vUv.x * 9.0 + 4.0, vW.y * 5.0))) * 0.35);
+    float worn = smoothstep(0.35, 0.65, tfbm(rd * 2.4 + vW.y * vec2(3.0, 1.2)));
+    a = mix(vec3(0.24, 0.090, 0.045), vec3(0.86, 0.42, 0.23), worn);
+    a = mix(a, vec3(0.16, 0.40, 0.34), smoothstep(0.62, 0.74, tfbm(rd * 3.1 + vW.y * vec2(1.0, 4.0) + 4.0)) * 0.35);
     gloss = 0.9;
   }
   vec3 lit = daylight(vW, n) + vec3(0.12, 0.125, 0.14) + vec3(1.0, 0.8, 0.6) * 0.14 * max(-n.y, 0.0);
@@ -506,8 +514,8 @@ void main() {
   float joint = smoothstep(0.012 + foot, 0.004, gap);
   float relief = tfbm(q * 2.3) * 0.6 + tfbm(q * 9.0) * 0.4;
   float low = tfbm(q * 0.42 + 2.0) + 0.10 * (th(id) - 0.5) + 0.16 * (relief - 0.5) + 0.05 * joint;
-  float pool = smoothstep(0.500, 0.525, low);
-  float wet = smoothstep(0.34, 0.50, low);
+  float pool = smoothstep(0.490, 0.550, low);
+  float wet = smoothstep(0.30, 0.52, low);
   vec3 a = mix(vec3(0.30, 0.275, 0.24), vec3(0.42, 0.40, 0.355), th(id + 4.0)) * (0.62 + 0.70 * relief);
   a = mix(a, vec3(0.075, 0.068, 0.06), joint * 0.85);
   // Years of drips, a little of every colour.
@@ -522,7 +530,7 @@ void main() {
   // flat water in the puddles with a shiver from the drips.
   float hx = tfbm((q + vec2(0.012, 0.0)) * 9.0) - tfbm((q - vec2(0.012, 0.0)) * 9.0);
   float hz = tfbm((q + vec2(0.0, 0.012)) * 9.0) - tfbm((q - vec2(0.0, 0.012)) * 9.0);
-  vec2 slope = vec2(hx, hz) * mix(1.3, 0.5, wet) * (1.0 - pool);
+  vec2 slope = vec2(hx, hz) * mix(1.2, 0.16, wet) * (1.0 - pool);
   slope += pool * 0.006 * vec2(sin(q.x * 31.0 + uTime * 2.1 + 3.0 * tn(q * 5.0)), cos(q.y * 37.0 - uTime * 1.7));
   slope += (vec2(0.0, 1.0) * 0.4) * smoothstep(0.05, 0.0, gap) * (e.y < e.x ? sign(fract(w.y / 0.92) - 0.5) : 0.0) * (1.0 - pool) * 0.4;
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -532,7 +540,7 @@ void main() {
   vec3 c = a * light;
   // Mirrored room, dragged long by the roughness.
   vec2 m = vM.xy / vM.w;
-  float rough = mix(0.030, 0.0015, pool) * mix(1.6, 1.0, wet);
+  float rough = mix(0.050, 0.0040, pool) * mix(1.6, 1.0, wet);
   vec2 off = slope * vec2(0.16, 0.34);
   vec3 mir = vec3(0.0);
   float j = th(gl_FragCoord.xy) - 0.5;
@@ -565,7 +573,7 @@ void main() {
   float d1 = tn(k + vec2(0.12, 0.0)) - tn(k - vec2(0.12, 0.0));
   float d2 = tn(k * vec2(2.4, 3.0) + vec2(0.15, 0.0)) - tn(k * vec2(2.4, 3.0) - vec2(0.15, 0.0));
   float d3 = tn(vec2(k.x * 0.35, k.y * 5.0) + vec2(0.0, 0.12)) - tn(vec2(k.x * 0.35, k.y * 5.0) - vec2(0.0, 0.12));
-  vec3 n = normalize(n0 + T * (d1 * 0.55 + d2 * 0.22) + vec3(0.0, d3 * 0.16, 0.0));
+  vec3 n = normalize(n0 + T * (d1 * 0.32 + d2 * 0.20) + vec3(0.0, d3 * 0.16, 0.0));
   float nv = max(dot(n, V), 0.0);
   vec3 c = dye(vUv);
   // Seen edge on there is more cloth to come through, so folds run deeper.
@@ -585,7 +593,13 @@ void main() {
   float th_ = dot(n, H);
   col += c * vec3(1.0, 0.93, 0.85) * (0.10 + 0.22 * max(dot(n, key), 0.0));
   float sheen = pow(1.0 - nv, 3.5);
-  col += mix(vec3(1.0), c, 0.35) * (pow(max(th_, 0.0), 26.0) * 0.16 + sheen * (0.10 + 0.32 * glow));
+  col += mix(vec3(1.0), c, 0.35) * (pow(max(th_, 0.0), 9.0) * 0.07 + sheen * (0.04 + 0.08 * glow));
+  // Raw silk: a thicker thread here and there, both ways of the weave.
+  vec2 fuv = fwidth(vUv);
+  float slubW = (tn(vec2(vUv.x * 230.0, vUv.y * 5.0)) - 0.5) * (1.0 - smoothstep(0.35, 1.0, fuv.x * 230.0));
+  float slubH = (tn(vec2(vUv.x * 3.0, vUv.y * 620.0)) - 0.5) * (1.0 - smoothstep(0.35, 1.0, fuv.y * 620.0));
+  col *= 1.0 + 0.20 * slubW + 0.24 * slubH;
+  col *= 0.93 + 0.14 * tfbm(vUv * vec2(26.0, 90.0));
   // Threads, while they are wide enough to see.
   vec2 wv = vUv * vec2(520.0, 1700.0);
   float seen = 1.0 - smoothstep(0.25, 0.6, max(fwidth(wv.x), fwidth(wv.y)));
@@ -946,10 +960,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       sway.y += (sy - sway.y) * (1 - Math.exp(-dt * 1.2))
       const tall = camera.aspect < 1
       // Standing off to the right, looking along the row so the silks overlap in depth.
-      const dist = tall ? 8.4 : 8.9
+      const dist = tall ? 7.9 : 8.9
       const yaw = (tall ? 0.2 : 0.24) + sway.x * 0.06
       camera.position.set(Math.sin(yaw) * dist, 1.75 - sway.y * 0.15, Math.cos(yaw) * dist)
-      camLook.set(sway.x * 0.1, tall ? 2.75 : 2.28, -0.3)
+      camLook.set(sway.x * 0.1 - (tall ? 0.1 : 0), tall ? 2.45 : 2.28, -0.3)
       camera.lookAt(camLook)
       camera.updateMatrixWorld()
 
@@ -994,10 +1008,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
           handInit = true
         }
         gust.v.subVectors(hit, lastHand).divideScalar(dt).clampLength(0, 6)
-        gust.v.z += gust.v.length() * 0.4
+        gust.v.z += gust.v.length() * 0.7
         gust.p.copy(hit)
         lastHand.copy(hit)
-        gust.k = live && !grab ? 0.35 : 0
+        gust.k = live && !grab ? 0.75 : 0
       }
 
       simulate(dt)

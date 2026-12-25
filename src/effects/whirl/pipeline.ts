@@ -47,6 +47,8 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
   let lean = 0
   let leanV = 0
   let flare = 0
+  let open = 0
+  let openY = 0
   let wasPressed = false
   let lastX = 0
   let handW = 0
@@ -58,7 +60,7 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
     const dt = Math.min(Math.max(inputs.dt, 1 / 240), 1 / 20)
     const aspect = tgt.size[0] / Math.max(tgt.size[1], 1)
     const wide = smooth(0.9, 1.4, aspect)
-    const zoom = Math.min(0.92, aspect * 1.15)
+    const zoom = Math.min(0.92, aspect * 1.72)
     const live = inputs.pointer > 0.05
     const pressed = (inputs.pressed ?? false) && live
     const mx = inputs.mouse[0] * aspect
@@ -102,6 +104,13 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
     const wantFlare = smooth(1.2, 11, Math.abs(omega))
     flare += (wantFlare - flare) * (1 - Math.exp(-dt * 3))
 
+    // The hand near it opens the turns level with it, before it is touched.
+    const cx = aspect * (0.5 + 0.18 * wide)
+    const reach = live ? smooth(0.62 * zoom, 0.25 * zoom, Math.abs(mx - cx)) : 0
+    open += (reach - open) * (1 - Math.exp(-dt * 7))
+    const handY = (0.5 + 0.1 * (1 - wide) - inputs.mouse[1]) / zoom / 0.45
+    openY += (handY - 0.02 - openY) * (1 - Math.exp(-dt * 10))
+
     const ball: [number, number, number, number][] = []
     const tint: [number, number, number, number][] = []
     const cl = Math.cos(lean)
@@ -113,9 +122,9 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
       const r = bead ? [0.058, 0.04, 0.05, 0.036][j % 4] * (1.12 - 0.4 * u) : 0.128 - 0.072 * u
       const y = bead ? -0.84 + 1.66 * (u - 0.12 * u * u) / 0.88 : -0.795 + 1.6 * Math.pow(u, 0.88)
       const swell = Math.sin(Math.min(1, u * 1.15) * Math.PI)
-      const R = bead ? 0 : 0.4 - 0.17 * u + 0.05 * swell + flare * (0.06 + 0.42 * u * u)
+      const R = bead ? 0 : 0.4 - 0.17 * u + 0.05 * swell + flare * (0.06 + 0.42 * u * u) + open * 0.13 * Math.exp(-((y - openY) ** 2) / 0.05)
       const th = bead ? 0 : j * (0.46 + 0.1 * u) + angle + lag * u * u
-      const lift = flare * 0.05 * u
+      const lift = flare * 0.10 * u
       let px = Math.cos(th) * R
       const pz = Math.sin(th) * R
       let py = y + lift

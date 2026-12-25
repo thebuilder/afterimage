@@ -189,11 +189,11 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   sc.near = 1
   sc.far = 120
   key.shadow.bias = -0.0004
-  key.shadow.normalBias = 0.02
+  key.shadow.normalBias = 0.05
   key.position.set(-34, 15, -20)
   key.target.position.set(0, 0, 0)
   scene.add(key, key.target)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.36, 0.52, 0.95), new THREE.Color(0.05, 0.06, 0.1), 0.55))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.36, 0.52, 0.95), new THREE.Color(0.30, 0.17, 0.10), 0.62))
 
   // ---- Floor: polished grey concrete with trowel marks and pores.
   const floorMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.05, 0.06, 0.082), roughness: 0.42, metalness: 0, envMap: env, envMapIntensity: 0.35, transparent: true })
@@ -260,6 +260,11 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
     vec3 c = mix(ivory, paintC, back * margin * vReveal);
     float groove = back * smoothstep(0.008, 0.0, abs(fp.y)) * step(abs(fp.x), ${(W / 2 - 0.05).toFixed(3)});
     c *= 1.0 - groove * 0.45;
+    // Boards this close shade one another: darker down between them, darkest
+    // where they meet the floor, open to the sky along the top.
+    float up = fp.y / ${H.toFixed(3)} + 0.5;
+    c *= mix(vec3(1.0), mix(0.32, 1.12, smoothstep(0.0, 0.8, up)) * mix(vec3(1.10, 0.95, 0.80), vec3(1.0), smoothstep(0.0, 0.55, up)), (1.0 - vReveal) * step(abs(vON.y), 0.7));
+    c *= 0.95 + 0.10 * tn(fp * vec2(9.0, 23.0) + vColor.rg * 40.0);
     diffuseColor.rgb = c;
   }`
       )
@@ -292,7 +297,7 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
       .replace("#include <project_vertex>", "#include <project_vertex>\n  vDown = -(modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;")
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", "#include <common>\nvarying float vDown;")
-      .replace("#include <opaque_fragment>", "outgoingLight *= exp(-max(vDown, 0.0) * 1.5);\n#include <opaque_fragment>")
+      .replace("#include <opaque_fragment>", "outgoingLight *= 0.75 * smoothstep(0.0, 0.22, vDown) * exp(-max(vDown, 0.0) * 2.4);\n#include <opaque_fragment>")
   }
   mirrorMat.customProgramCacheKey = () => "topple-mirror"
   const mirror = new THREE.InstancedMesh(boxGeo, mirrorMat, COUNT)
@@ -396,11 +401,19 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
     return [camera.position.x + ray.x * t, camera.position.z + ray.z * t]
   }
 
+  const hover = new THREE.Vector2(99, 99)
+  let hoverOn = 0
+  const tmp2 = new THREE.Vector2()
+  let hoverT = 0
+
   function updateBoards() {
     const ra = reveal.array as Float32Array
     for (let i = 0; i < COUNT; i++) {
       qy.setFromAxisAngle(yAxis, chain.yaw[i] + jitterYaw[i])
-      qx.setFromAxisAngle(xAxis, chain.theta[i])
+      // Boards still standing rock a little as the hand passes over them.
+      const near = (chain.x[i] - hover.x) ** 2 + (chain.z[i] - hover.y) ** 2
+      const rock = near < 9 && chain.theta[i] < 0.01 ? 0.13 * hoverOn * Math.exp(-near * 0.6) * (0.75 + 0.25 * Math.sin(hoverT * 9 - i * 0.9)) : 0
+      qx.setFromAxisAngle(xAxis, chain.theta[i] + rock)
       qv.copy(qy).multiply(qx)
       // The board pivots on its front bottom edge.
       off.set(0, H / 2, -T / 2).applyQuaternion(qv)
@@ -445,9 +458,9 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
       par.x += (inputs.mouse[0] - 0.5 - par.x) * kPar
       par.y += (inputs.mouse[1] - 0.5 - par.y) * kPar
       const orbit = -0.55 + Math.sin(t * 0.03) * 0.12 + par.x * 0.12
-      const dist = 35 + tall * 17
-      const elev = 0.52 + tall * 0.62 - par.y * 0.07
-      look.set(-5.5 + tall * 5.5, 0, 2.5 - tall * 2.5)
+      const dist = 35 + tall * 9
+      const elev = 0.52 + tall * 0.34 - par.y * 0.07
+      look.set(-5.5 + tall * 5.5, 0, 2.5 + tall * 1.6)
       camera.position.set(look.x + Math.sin(orbit) * Math.cos(elev) * dist, Math.sin(elev) * dist, look.z + Math.cos(orbit) * Math.cos(elev) * dist)
       camera.lookAt(look)
       camera.updateMatrixWorld()
@@ -459,6 +472,10 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
       const pressed = inputs.pressed ?? false
       const mx = inputs.mouse[0]
       const my = inputs.mouse[1]
+      const over = (inputs.pointer ?? 0) > 0.05 ? floorPoint(mx, my) : null
+      if (over) hover.lerp(tmp2.set(over[0], over[1]), hoverOn < 0.05 ? 1 : 1 - Math.exp(-dt * 16))
+      hoverOn += ((over ? 1 : 0) - hoverOn) * (1 - Math.exp(-dt * 9))
+      hoverT = t
       if (pressed && !wasPressed) {
         pressAt = t
         pressMouse = [mx, my]

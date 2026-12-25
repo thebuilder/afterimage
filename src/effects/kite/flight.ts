@@ -19,7 +19,7 @@ export interface Flight {
 
 export const LINE = 22
 /** As high as it climbs, still in the same picture as the sea. */
-const TOP = 0.64
+const TOP = 0.56
 
 export function newFlight(): Flight {
   return { phi: -0.35, theta: 0.45, psi: 0.9, speed: 8, turn: 0 }
