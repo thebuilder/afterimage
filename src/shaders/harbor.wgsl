@@ -326,7 +326,7 @@ fn above(q: vec2f) -> vec3f {
     let onVane = cyy >= 0.165 && cyy < 0.186 && abs(ch) < PU * 0.5;
     let onTower = abs(ch) < 0.0125 && cyy > 0.0 && cyy < 0.088;
     if (onTower) {
-      col = select(DUSK[4], DUSK[5], ch * sign(MOON.x - q.x) > 0.0);
+      col = select(DUSK[3], DUSK[4], ch * sign(MOON.x - q.x) > 0.0);
       if (length(vec2f(ch, cyy - 0.070)) < 0.0062) { col = DUSK[9]; }
       if (abs(ch) < PU * 0.9 && cyy > 0.030 && cyy < 0.045) { col = DUSK[15]; }
       if (cyy > 0.084) { col = DUSK[2]; }
@@ -340,7 +340,7 @@ fn above(q: vec2f) -> vec3f {
       let clock = length(vec2f(ch, cyy - 0.070)) < 0.0062;
       // It comes up through the dither, never through the colour of the sky.
       let hit = beamHits(tx, CHURCH) * smoothstep(0.17, 0.05, abs(q.y - LAMP.y));
-      if (near && !clock && !onVane && hit > bayer4(floor(q / PU)) * 0.85 + 0.08) { col = DUSK[select(7, 9, onTower)]; }
+      if (near && !clock && !onVane && hit > bayer4(floor(q / PU)) * 0.85 + 0.08) { col = DUSK[select(7, 8, onTower)]; }
     }
     let span = smoothstep(0.40, 0.36, abs(tx - A * 0.80));
     if (span > 0.5) {
