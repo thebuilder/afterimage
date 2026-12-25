@@ -56,9 +56,9 @@ export function createVigil(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
   /** Candles nobody has lit yet: they keep the corner behind the title quiet. */
   const waiting = (row: number, col: number, narrow: boolean) => {
     const off = col - (COLS >> 1)
-    if (narrow) return (row === 0 && hash(col + 9) < 0.6) || (row === 1 && hash(col) < 0.2)
-    if (row === 0) return off < -1 || hash(col + 40) < 0.15
-    if (row === 1) return off < -2 || (off < 1 && hash(col) < 0.3)
+    if (narrow) return row === 0 && off < 0
+    if (row === 0) return off < -1
+    if (row === 1) return off < -2 || (off < 0 && hash(col) < 0.3)
     return hash(row * 31 + col) < 0.07
   }
 
@@ -118,7 +118,7 @@ export function createVigil(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           const x = row.x + (c - (COLS >> 1)) * SPACING * row.scale
           const y = row.y + R * 1.9
           const dist = Math.hypot(hand[0] - x, hand[1] - y)
-          const reach = live ? 1 / (1 + (dist / 0.2) ** 4) : 0
+          const reach = live ? 1 / (1 + (dist / 0.27) ** 4) : 0
 
           let wind = v[0] * reach * breath * 1.7
           wind += 0.10 * Math.sin(t * 0.8 + seed * 20) + 0.06 * Math.sin(t * 2.1 + seed * 50)
@@ -146,7 +146,7 @@ export function createVigil(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           }
 
           flicker[i] = Math.max((flicker[i] ?? 0) * Math.exp(-dt * 2.4), Math.min(1.2, Math.abs(wind) * 0.42))
-          const want = lit[i] ? 1 - Math.min(0.6, Math.max(0, air - 0.5) * 0.5) + 0.85 * hold * reach : 0
+          const want = lit[i] ? 1 - Math.min(0.6, Math.max(0, air - 0.5) * 0.5) + 1.5 * hold * reach : 0
           const b = bright[i] ?? 0
           bright[i] = b + (want - b) * (1 - Math.exp(-dt * (want < b ? 12 : 3.4)))
           smoke[i] = Math.max(0, (smoke[i] ?? 0) * Math.exp(-dt * 0.42) - (lit[i] ? dt * 0.8 : dt * 0.02))

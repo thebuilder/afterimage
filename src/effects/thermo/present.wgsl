@@ -41,69 +41,84 @@ fn crystal(t: f32) -> vec3f {
   return mix(k[i], k[i + 1u], f);
 }
 
-/// Height of one straight fold: a sharp ridge that settles to flat on each side.
-fn crease(p: vec2f, a: f32, at: f32, high: f32) -> f32 {
-  let d = p.x * cos(a) + p.y * sin(a) - at + simplex2d(p * 3.1 + at * 40.0) * 0.0035;
-  let along = p.y * cos(a) - p.x * sin(a);
-  let worn = 0.65 + 0.35 * simplex2d(vec2f(along * 2.7, at * 30.0));
-  return high * worn * (exp(-sqrt(d * d + 0.0000035) * 26.0) * 0.75 + exp(-d * d * 60.0) * 0.55);
+/// Crumpled foil is flat everywhere but at its creases: a patchwork of little
+/// planes, each tipped its own way. xy is the tilt at p, z how close the
+/// nearest crease is.
+fn facets(p: vec2f, seed: f32) -> vec3f {
+  let c = floor(p);
+  var d1 = 9.0;
+  var d2 = 9.0;
+  var a = vec2f(0.0);
+  var b = vec2f(0.0);
+  var pa = vec2f(0.0);
+  var pb = vec2f(0.0);
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let id = c + vec2f(f32(i), f32(j));
+      let h = vec2f(hash21(id + seed), hash21(id * 1.37 + seed + 5.1));
+      let at = id + 0.08 + 0.84 * h;
+      let d = dot(p - at, p - at);
+      if (d < d1) { d2 = d1; pb = pa; b = a; d1 = d; a = id; pa = at; } else if (d < d2) { d2 = d; b = id; pb = at; }
+    }
+  }
+  let edge = (d2 - d1) / (2.0 * max(length(pb - pa), 1e-4));
+  let ta = vec2f(hash21(a + seed + 21.0), hash21(a * 1.21 + seed + 33.0)) * 2.0 - 1.0;
+  let tb = vec2f(hash21(b + seed + 21.0), hash21(b * 1.21 + seed + 33.0)) * 2.0 - 1.0;
+  let k = 0.5 * smoothstep(0.035, 0.0, edge);
+  return vec3f(mix(ta, tb, k), edge);
 }
 
-/// Height of the film: it has been folded in quarters and opened again, with
-/// one bad crease from a careless hand, and it bellies a little in between.
-fn film(p: vec2f) -> f32 {
-  let slow = simplex2d(p * 0.62 + 8.0) * 0.013 + simplex2d(TURN * p * 1.5 + 2.0) * 0.0034;
-  // Handled often: a web of small sharp crinkles, thick in some places.
-  let much = 0.35 + 0.65 * smoothstep(-0.3, 0.6, simplex2d(p * 1.3 + 31.0));
-  let q = TURN * p + 0.05 * vec2f(simplex2d(p * 2.7), simplex2d(p * 2.7 + 9.0));
-  let crinkle = (abs(simplex2d(q * vec2f(3.1, 2.3) + 4.0)) * 0.0050 + abs(simplex2d(q.yx * vec2f(6.3, 5.1) + 12.0)) * 0.0020) * much;
-  return slow + crinkle + crease(p, 0.045, 0.17, 0.0125) + crease(p, 1.60, -0.03, 0.0110) + crease(p, 0.93, 0.47, 0.0070) + crease(p, 2.45, -0.36, -0.0055);
-}
-
-/// The room in the gloss: two tall windows and a lamp, over a dark ceiling.
-fn room(n: vec2f, p: vec2f) -> vec3f {
-  let r = n * 2.6 + vec2f(p.x * 0.55 - 0.25, p.y * 0.70 + 0.05);
+/// The room in the metal: tall windows with hard edges over a dark ceiling,
+/// and one warm lamp, so every facet is either bright or black.
+fn room(r: vec2f) -> vec3f {
   let q = vec2f(r.x * 0.94 + r.y * 0.34, r.y * 0.94 - r.x * 0.34);
-  let x = abs(abs(q.x + 0.12) - 0.20);
-  let pane = smoothstep(0.200, 0.080, x) * smoothstep(0.66, 0.36, abs(q.y - 0.08)) * mix(0.55, 1.15, smoothstep(-0.5, 0.6, q.y));
-  let lamp = exp(-dot((q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6), (q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6)) * 9.0);
-  return vec3f(0.86, 0.95, 1.10) * pane * 1.5 + vec3f(1.2, 0.72, 0.36) * lamp * 0.8 + vec3f(0.030, 0.034, 0.045) * (1.0 + 0.8 * q.y);
+  let x = abs(abs(q.x + 0.10) - 0.30);
+  let pane = smoothstep(0.300, 0.040, x) * smoothstep(1.05, 0.55, abs(q.y - 0.10)) * mix(0.5, 1.2, smoothstep(-0.7, 0.7, q.y));
+  let l = (q - vec2f(1.05, -0.30)) * vec2f(1.0, 1.5);
+  let lamp = smoothstep(0.62, 0.15, length(l));
+  let floor_ = smoothstep(-0.2, -1.2, q.y);
+  return vec3f(0.84, 0.95, 1.12) * pane * 1.9 + vec3f(1.25, 0.74, 0.38) * lamp * 1.2 + vec3f(0.30, 0.34, 0.42) * (0.75 + 0.6 * q.y) + vec3f(0.12, 0.075, 0.05) * floor_;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = vec2f((uv.x - 0.5) * view.aspect, 0.5 - uv.y);
-  let e = 0.0035;
-  let h = film(p);
-  let g = vec2f(film(p + vec2f(e, 0.0)) - h, film(p + vec2f(0.0, e)) - h) / e;
+  // Big planes from being folded, smaller ones from being crushed, and fine
+  // wrinkles that come thick in some places and hardly at all in others.
+  let warp = vec2f(simplex2d(p * 1.6 + 3.0), simplex2d(p * 1.6 - 8.0)) * 0.10;
+  let much = smoothstep(-0.45, 0.55, simplex2d(p * 1.05 + 31.0));
+  let f1 = facets(TURN * (p + warp) * vec2f(3.3, 2.5), 3.0);
+  let f2 = facets((p + warp * 0.7) * vec2f(7.0, 9.4) + f1.xy * 0.10, 17.0);
+  let f3 = facets(TURN * p * vec2f(25.0, 18.0) + f2.xy * 0.18, 41.0);
+  let roll = vec2f(simplex2d(p * 2.4 + 12.0), simplex2d(p * 2.4 - 5.0));
+  let g = f1.xy * 0.17 + f2.xy * (0.07 + 0.13 * much) + f3.xy * (0.025 + 0.075 * much) + roll * 0.10;
 
-  // Where the film is puckered it lifts off the warmth beneath it, and its
-  // answer to heat drifts a little from place to place.
-  let raised = smoothstep(0.002, 0.012, h - 0.003 - simplex2d(p * 0.62 + 8.0) * 0.013);
+  // Where a crease stands up it lifts off the warmth beneath it.
+  let px1 = 2.2 * 1.5 / view.res.y;
+  let ridge = 0.55 * smoothstep(0.030 + px1, 0.0, f1.z) + 0.40 * smoothstep(0.045 + px1 * 2.0, 0.0, f2.z) * (0.4 + 0.6 * much);
+  let raised = clamp(ridge, 0.0, 1.0);
   let drift = simplex2d(p * 5.0);
-  var t = textureSampleLevel(state, samp, uv + g * 0.030, 0.0).r;
+  var t = textureSampleLevel(state, samp, uv + g * 0.012, 0.0).r;
   // The room is never one temperature: slow warm air crosses the table.
   let air = simplex2d(p * 1.15 + vec2f(view.time * 0.045, -view.time * 0.030)) * 0.6 + simplex2d(p * 2.6 - vec2f(view.time * 0.05, 9.0)) * 0.4;
   let quiet = smoothstep(-0.25, 0.45, p.x / max(view.aspect, 0.8) * 1.6 + p.y * 0.9 + 0.12);
   t += 0.110 * smoothstep(-0.25, 0.85, air) * quiet;
   t *= (1.0 - 0.30 * raised) * (0.985 + 0.045 * drift);
 
-  // Microcapsules: a pressed honeycomb of tiny lenses, each its own shade.
-  let count = min(330.0, view.res.y / 4.2);
-  let cell = p * count;
-  let hexA = vec2f(cell.x, cell.y * 1.1547);
-  let row = floor(hexA.y);
-  let at = vec2f(fract(hexA.x + 0.5 * (row - 2.0 * floor(row * 0.5))), fract(hexA.y)) - 0.5;
-  let id = hash21(vec2f(floor(hexA.x + 0.5 * (row - 2.0 * floor(row * 0.5))), row));
-  let fine = 0.75;
-  let bead = 1.0 + (0.30 * (0.30 - dot(at, at) * 2.6) + 0.12 * (id - 0.5)) * fine;
-
-  var col = crystal(t + (id - 0.5) * 0.018 * fine) * bead * 0.92;
-  // Relief under a raking light, then the gloss over everything.
+  // The coating is a stain in the varnish over bright metal, so its colour is
+  // as light or dark as whatever the facet under it mirrors.
+  let grain = simplex2d(p * vec2f(60.0, 900.0)) * 0.5 + simplex2d(p * 330.0) * 0.5;
+  let r = g * 2.3 + vec2f(p.x * 0.55 - 0.20, p.y * 0.60 + 0.05) + grain * 0.006;
+  let seen = room(r);
+  let lit = dot(seen, vec3f(0.30, 0.45, 0.25));
+  let ink = crystal(t);
+  let warm = smoothstep(0.08, 0.30, t);
   let lean = dot(g, vec2f(-0.60, 0.80));
-  col *= clamp(1.0 + lean * 2.6, 0.35, 1.9);
-  let fres = 0.050 + 0.10 * clamp(length(g) * 1.4, 0.0, 1.0);
-  col += room(-g, p) * fres * 1.15;
-  col += vec3f(0.9, 0.95, 1.05) * pow(clamp(lean * 2.8, 0.0, 1.0), 2.0) * 0.12;
+  let steel = seen * vec3f(0.088, 0.093, 0.106) + vec3f(0.007, 0.008, 0.011);
+  var col = mix(steel, ink * (0.52 + 0.60 * min(lit, 1.6)) * clamp(1.0 + lean * 0.9, 0.55, 1.5), warm);
+  col += seen * seen * 0.030 * warm;
+  // Creases: the coating has cracked along them and the bare metal glints.
+  let glint = smoothstep(0.012 + px1, 0.0, f1.z) * (0.35 + 0.65 * smoothstep(-0.2, 0.6, simplex2d(p * 7.0 + 2.0))) + 0.55 * smoothstep(0.012 + px1 * 2.0, 0.0, f2.z) * much * smoothstep(0.0, 0.6, simplex2d(p * 9.0 - 4.0));
+  col += vec3f(0.80, 0.88, 1.0) * glint * (0.05 + 0.32 * smoothstep(-0.2, 0.7, lean + 0.4 * lit));
 
   col *= 1.0 - 0.45 * smoothstep(0.45, 1.05, length((uv - vec2f(0.55, 0.48)) * vec2f(1.1, 1.0)));
   col = pow(filmic(col * 1.12), vec3f(1.0 / 1.55));

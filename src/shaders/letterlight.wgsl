@@ -197,7 +197,8 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
   let t = params.time;
 
   // The type grid. Cells are taller than wide, like a monospaced face.
-  let rows = max(params.size, 8.0);
+  // A phone shows fewer columns, so its letters are set smaller.
+  let rows = max(params.size, 8.0) * mix(1.30, 1.0, smoothstep(0.5, 1.0, aspect));
   let cs = vec2f(0.6, 1.0) / rows;
   let cell = floor(p / cs);
   let pc = (cell + 0.5) * cs;
@@ -220,7 +221,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
   let aside = vec2f(-0.95, 0.62) * exp(-dot(held, held) * 0.55);
   let lampXY = mix(wander, held + aside, params.hand.x);
   let L = vec3f(lampXY, 1.55);
-  let lampK = params.lamp * (1.0 + 0.55 * params.hand.y);
+  let lampK = params.lamp * (1.22 + 0.45 * params.hand.y);
 
   // One ray per cell, from the cell centre.
   let ro = vec3f(0.0, 0.0, 3.2);
@@ -273,7 +274,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let v = 1.32 * pow(1.0 - exp(-raw * 1.20), 1.75);
     let rim = 1.0 - abs(dot(n, rd));
     // The ramp is laid out so equal steps of light look like equal steps of ink.
-    let lvl = floor(pow(v, 0.80) * RAMP * 0.94 + churn);
+    let lvl = max(floor(pow(v, 0.80) * RAMP * 0.94 + churn), select(-1.0, 1.0, v > 0.035));
     let share = warm / max(warm + cool, 1e-3);
     ink = mix(COLD, TYPE, smoothstep(0.10, 0.75, share));
     if (rim > 0.80 && v > 0.10) {
@@ -299,7 +300,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let toL = L - w;
     let dist = length(toL);
     let lat = length(toL.xy);
-    let pool = lampK * exp(-lat * lat * 0.62);
+    let pool = lampK * 0.72 * exp(-lat * lat * 0.80);
     let sh = shadow(w, toL / dist, dist, turn);
     let v = pool * mix(0.05, 1.0, sh);
     let lvl = floor(v * 5.6 + (h0 - 0.5) * 1.5 + churn * 0.6 - 0.55 + 2.5 * ring);

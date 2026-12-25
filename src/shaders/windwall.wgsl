@@ -141,7 +141,7 @@ fn dusk(r: vec3f) -> vec3f {
     let v = dot(hit, down);
     let foot = max(px, px / max(abs(den), 0.08) * 0.8);
     let edge = min(min(HALF - abs(hit.x), v), LONG - v);
-    let cover = clamp(0.5 + edge / foot, 0.0, 1.0) * step(0.0, t);
+    let cover = clamp(0.5 + edge / foot, 0.0, 1.0) * step(0.0, t) * smoothstep(0.020, 0.085, abs(den));  // edge on, a flap is thinner than a pixel
     if (cover > 0.0) {
       var c = vec3f(0.0);
       let u = hit.x / HALF;

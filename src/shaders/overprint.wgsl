@@ -58,7 +58,7 @@ fn scene(p: vec2f, t: f32, m: vec2f) -> vec3f {
   let orbit = c + rot2(t * 0.09) * vec2f(0.33, 0.0) * vec2f(1.0, 0.6);
   let oc = mix(orbit, m, 0.22);
   let disc = 1.0 - smoothstep(select(0.155, 0.115, tall), select(0.161, 0.121, tall), length(p - oc));
-  blue += disc * 0.5;
+  blue += disc * 0.42;
 
   // Two ranges of hills across the water, and a headland near by, each its own
   // mix of the same three inks. They stand clear of the sun's face.
@@ -98,7 +98,8 @@ fn scene(p: vec2f, t: f32, m: vec2f) -> vec3f {
     let ring = sin(dm * 70.0 - t * 4.0) * exp(-dm * 6.0) * 0.6;
     let k = below * 1.4 + 0.02;
     let phase = log(k) * 9.0 + sin(p.x * 4.0 + t * 0.7 + below * 9.0) * 0.6 + ring - t * 0.35;
-    let band = 0.5 + 0.5 * sin(phase * TAU * 0.5);
+    // The bands run together toward the horizon, where the screen could not hold them.
+    let band = 0.5 + 0.5 * sin(phase * TAU * 0.5) * smoothstep(0.004, 0.075, below);
     blue = 0.26 + 0.5 * depth + 0.3 * band;
     pink = 0.10 + 0.12 * (1.0 - depth) + 0.10 * band;
     yellow = 0.0;
@@ -110,16 +111,19 @@ fn scene(p: vec2f, t: f32, m: vec2f) -> vec3f {
     blue -= glint * smoothstep(0.35, 0.85, band) * 0.45;
   }
 
-  // A boat, its sail left as bare paper.
+  // One line of blue holds the horizon, as a printer would draw it.
+  blue = mix(blue, 0.86, smoothstep(0.0040, 0.0022, abs(p.y - hz)));
+
+  // A boat with a tanned sail.
   let sail = p - vec2f(select(0.47, 0.13, tall) + 0.03 * sin(t * 0.05), hz - 0.020 + 0.0022 * sin(t * 1.1));
   let lean = vec2f(sail.x + sail.y * (0.05 + 0.03 * sin(t * 0.9)), sail.y);
   let hull = max(abs(lean.y - 0.002) - 0.008, abs(lean.x) - 0.036 - lean.y * 0.9);
   let mainS = max(max(-lean.x + 0.0025, lean.x - 0.036 * (1.0 - (lean.y - 0.014) / 0.098)), 0.014 - lean.y);
   let jib = max(max(lean.x + 0.0020, -lean.x - 0.026 * (1.0 - (lean.y - 0.014) / 0.078)), 0.014 - lean.y);
   let cloth = smoothstep(0.0012, -0.0012, min(mainS, jib));
-  pink = mix(pink, 0.10 + 0.20 * step(lean.x, 0.0), cloth);
+  pink = mix(pink, 0.96 - 0.40 * step(lean.x, 0.0), cloth);
   blue = mix(blue, 0.0, cloth);
-  yellow = mix(yellow, 0.0, cloth);
+  yellow = mix(yellow, 0.92, cloth);
   let wood = smoothstep(0.0012, -0.0012, min(hull, max(abs(lean.x) - 0.0013, max(-lean.y, lean.y - 0.116))));
   pink = mix(pink, 0.95, wood);
   blue = mix(blue, 0.90, wood);

@@ -53,13 +53,18 @@ fn palm(p: vec2f) -> f32 {
     let u = clamp(q.x / long, 0.0, 1.0);
     // The rib bends down under its own weight.
     q.y -= 0.42 * u * u * (1.0 - 0.3 * f);
-    let along = q.x - abs(q.y) * 0.85;
-    let k = along / 0.105;
+    // Leaflets sweep forward and droop at their ends, none spaced quite alike.
+    let along = q.x - abs(q.y) * 0.72 - q.y * q.y * (0.55 + 0.5 * u) + 0.05 * (vnoise(vec2f(q.x * 5.0, abs(q.y) * 1.5 + f * 7.0 + sign(q.y))) - 0.5);
+    let k = along / 0.118;
     let id = floor(k);
-    let reach = 0.62 * sin(clamp(along / long, 0.0, 1.0) * 2.7 + 0.35) * (0.70 + 0.5 * hash21(vec2f(id, f + sign(q.y))));
+    let reach = 0.62 * sin(clamp(along / long, 0.0, 1.0) * 2.7 + 0.35) * (0.52 + 0.70 * hash21(vec2f(id, f + sign(q.y))));
     let v = abs(q.y) / max(reach, 0.01);
-    let leaf = smoothstep(0.50, 0.02 + 0.10 * hash21(vec2f(id, f + 3.0)), abs(fract(k) - 0.5) + 0.26 * v * v) * smoothstep(1.05, 0.80, v) * step(0.0, along) * step(along, long);
-    let rib = smoothstep(0.030, 0.012, abs(q.y)) * step(0.0, q.x) * step(q.x, long);
+    // The higher a leaf hangs the softer its shade.
+    let high = 0.10 + 0.34 * u + 0.22 * v;
+    let slim = 0.30 + 0.12 * hash21(vec2f(id, f + 3.0));
+    let leaf = (1.0 - 0.35 * high) * smoothstep(slim + high * 0.5, slim - high * 0.5, abs(fract(k) - 0.5) + 0.24 * v * v) * smoothstep(1.05, 0.62, v) * step(0.0, along) * step(along, long);
+    let stem = 0.030 * (1.0 - 0.85 * u);
+    let rib = smoothstep(stem + 0.012, stem - 0.008, abs(q.y)) * smoothstep(1.0, 0.86, u) * step(0.0, q.x) * step(q.x, long);
     shade = max(shade, max(leaf, rib));
   }
   return shade;

@@ -144,10 +144,10 @@ fn pot(p: vec3f, rd: vec3f, px: f32) -> vec3f {
   let skew = mat2x2f(0.80, 0.60, -0.60, 0.80);
   let stir = vec2f(vnoise(at * 3.1 + 1.0), vnoise(at * 3.1 + 6.0)) - 0.5;
   let way = skew * out.xz + stir * 0.16;
-  let curtain = vnoise(way * 3.4 + vec2f(s * 0.8, 3.3)) * 0.52 + vnoise(way * 7.5 + vec2f(s * 1.6, 8.6)) * 0.28 + vnoise(way * 21.0 + vec2f(s * 2.4, 5.4)) * 0.14 + vnoise(way * 58.0 + vec2f(s * 4.0, 2.7)) * 0.06;
+  let curtain = vnoise(way * 3.4 + vec2f(s * 0.8, 3.3)) * 0.52 + vnoise(way * 7.5 + vec2f(s * 1.6, 8.6)) * 0.28 + vnoise(way * 21.0 + vec2f(s * 2.4, 5.4)) * 0.17 + vnoise(way * 58.0 + vec2f(s * 4.0, 2.7)) * 0.03;
   let cloud = fbm(at * 3.4 + 11.0);
   let deep = smoothstep(0.62, 0.12, s + (cloud - 0.5) * 0.30);
-  let thin = smoothstep(0.78, 1.02, s + (curtain - 0.5) * 0.26 + (vnoise(at * 9.0) - 0.5) * 0.05 + (vnoise(at * 62.0) - 0.5) * 0.045 + (vnoise(way * 58.0 + s * 3.0) - 0.5) * 0.05);
+  let thin = smoothstep(0.70, 1.06, s + (curtain - 0.5) * 0.26 + (vnoise(at * 9.0) - 0.5) * 0.05 + (vnoise(at * 62.0) - 0.5) * 0.016 + (vnoise(way * 58.0 + s * 3.0) - 0.5) * 0.018);
   var glaze = mix(vec3f(0.080, 0.250, 0.205), vec3f(0.028, 0.150, 0.160), smoothstep(0.30, 0.68, curtain) * smoothstep(0.2, 0.5, s));
   glaze = mix(glaze, vec3f(0.003, 0.046, 0.085), deep);
   glaze = mix(glaze, vec3f(0.014, 0.105, 0.125), 0.55 * smoothstep(0.46, 0.70, cloud) * (1.0 - deep * 0.6));
@@ -165,7 +165,7 @@ fn pot(p: vec3f, rd: vec3f, px: f32) -> vec3f {
   // Pinholes and iron specks.
   let sc = at * 34.0;
   let h = hash21(floor(sc));
-  let speck = smoothstep(0.05 + 0.13 * h, 0.03, length(fract(sc) - 0.5 - (vec2f(hash21(floor(sc) + 3.3), hash21(floor(sc) + 7.1)) - 0.5) * 0.6)) * step(0.80, h);
+  let speck = smoothstep(0.05 + 0.13 * h, 0.03, length(fract(sc) - 0.5 - (vec2f(hash21(floor(sc) + 3.3), hash21(floor(sc) + 7.1)) - 0.5) * 0.6)) * step(0.93, h);
   glaze = mix(glaze, vec3f(0.050, 0.024, 0.014), speck * 0.7);
 
   var open = 1.0;
@@ -299,7 +299,7 @@ fn table(p: vec2f) -> vec4f {
       shade = smoothstep(0.0, 1.0, shade);
     }
     // Little of the room gets in under the curve of the wall.
-    let under = mix(0.10, 1.0, smoothstep(0.35, 1.45, r));
+    let under = mix(0.24, 1.0, smoothstep(0.35, 1.45, r));
     let fall = 0.32 + 0.85 * exp(-length((p.xz - vec2f(-1.0, -1.5)) * vec2f(0.55, 0.60)) * 0.62);
     col = wood.rgb * (vec3f(1.0, 0.95, 0.88) * KEY.y * 2.1 * shade * fall + vec3f(0.16, 0.18, 0.22) * under * fall);
     let hand = view.hand.xyz - p;

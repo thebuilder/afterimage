@@ -17,14 +17,12 @@ const MAX_EDGE = 900
  * print that cools through every colour the film has.
  */
 const PRESSES: readonly (readonly [number, number, number, number])[] = [
-  [0.60, 0.56, 0.16, -1],
-  [0.82, 0.62, -0.20, 1],
-  [0.68, 0.40, -0.42, 1],
-  [0.86, 0.36, 0.34, -1],
-  [0.55, 0.66, -0.08, 1],
-  [0.75, 0.52, 0.10, -1],
+  [0.80, 0.60, -0.14, 1],
+  [0.47, 0.62, 0.16, -1],
+  [0.88, 0.66, 0.10, -1],
+  [0.56, 0.58, -0.24, 1],
 ]
-const EVERY = 3.7
+const EVERY = 6.5
 
 function palm(t: number, aspect: number): { at: [number, number, number, number]; mirror: number } {
   const i = Math.floor(t / EVERY)
@@ -32,8 +30,9 @@ function palm(t: number, aspect: number): { at: [number, number, number, number]
   const [x, y, a, mirror] = PRESSES[i % PRESSES.length]
   // On a narrow screen the hand sits in the middle, a little high.
   const wide = Math.min(1, Math.max(0, (aspect - 0.9) / 0.4))
-  const at = [0.5 + (x - 0.5) * (wide + (1 - wide) * 0.55) - 0.1 * (1 - wide), y - 0.10 * (1 - wide)]
-  const firm = k < 0.3 ? k / 0.3 : k < 1.5 ? 1 : k < 1.8 ? (1.8 - k) / 0.3 : 0
+  const high = i % 2 === 0 ? 0.36 : 0.64
+  const at = [0.5 + (x - 0.5) * (wide + (1 - wide) * 0.4) - 0.07 * (1 - wide), y * wide + high * (1 - wide)]
+  const firm = k < 0.3 ? k / 0.3 : k < 1.9 ? 1 : k < 2.2 ? (2.2 - k) / 0.3 : 0
   return { at: [at[0], at[1], a, firm], mirror }
 }
 
@@ -78,9 +77,10 @@ export function createThermo(setup: EffectSetup, src: ThermoSources): EffectInst
     laid += ((inputs.pressed && live ? 1 : 0) - laid) * (1 - Math.exp(-inputs.dt * 14))
     // It stays where it came down until it is lifted, so it leaves one clean
     // print; carried further, it steps and presses again.
-    const far = Math.hypot((hand[0] - print[0]) * aspect, hand[1] - print[1]) > 0.34
+    const far = Math.hypot((hand[0] - print[0]) * aspect, Math.max(0, hand[1] - print[1])) > 0.34
     if (inputs.pressed && live && (!wasPressed || far)) {
-      print = hand
+      // The fingers reach well above the palm: keep their tips on the sheet.
+      print = [hand[0], Math.min(0.86, Math.max(0.1 + 0.42 * Math.min(1, aspect), hand[1]))]
       if (far) laid = 0
     }
     wasPressed = Boolean(inputs.pressed && live)

@@ -149,7 +149,8 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       let ty = dy / height;
       if (ty > 1.40) { continue; }
       // Each has its own lean and its own droop at the tip.
-      let own = clamp((h1 - 0.5) * 0.85 + (h2 - 0.5) * select(3.4, 0.45, headed) * ty * ty * ty, -free, free) * select(1.0, 0.50, headed);
+      // Eased into its limit, or the leaf would show a kink where it is reached.
+      let own = free * tanh(((h1 - 0.5) * 0.85 + (h2 - 0.5) * select(3.0, 0.45, headed) * ty * ty * ty) / free) * select(1.0, 0.50, headed);
       let bend = field(root, t, l) + own;
       let off = bend * lean;
       let slope = 1.1 * bend * dy / r.y;
@@ -158,13 +159,13 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       if (d > r.w * 12.0 + soft * 2.0) { continue; }
 
       // A leaf: narrow at the foot, widest a third of the way up, then a point.
-      var w = r.w * (0.45 + 1.15 * h2 * h2 + 0.5 * step(0.86, h1)) * pow(clamp(1.0 - ty, 0.0, 1.0), 0.62) * (0.55 + 0.45 * smoothstep(0.0, 0.35, ty));
+      var w = r.w * (0.34 + 0.85 * h2 * h2 + 0.45 * step(0.88, h1)) * pow(clamp(1.0 - ty, 0.0, 1.0), 0.62) * (0.55 + 0.45 * smoothstep(0.0, 0.35, ty));
       if (headed) { w = r.w * 0.34 * step(ty, 1.0); }
       var c = smoothstep(w + soft, w - soft, d) * min(1.0, 0.25 + w / soft) * step(ty, 1.0);
 
       // The light: green near the foot, straw and gold where the sun is behind
       // it, one half of the leaf always a step brighter than the other.
-      let tone = mix(vec3f(0.30, 0.40, 0.055), vec3f(1.10, 0.56, 0.10), clamp(0.15 + 0.75 * h1 * ty + 0.45 * exp(-sunD * 3.0), 0.0, 1.0));
+      let tone = mix(vec3f(0.36, 0.33, 0.070), vec3f(1.15, 0.60, 0.15), clamp(0.22 + 0.75 * h1 * ty + 0.45 * exp(-sunD * 3.0), 0.0, 1.0));
       let toSunSide = select(-1.0, 1.0, s.x < view.sun.x);
       let half = mix(0.26, 1.0, smoothstep(-w * 0.5, w * 0.8, dx * toSunSide)) * select(1.0, 0.62, headed);
       let foot = 0.20 + 0.80 * smoothstep(0.02, 0.60, ty);
@@ -185,17 +186,17 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
           let fall = clamp(1.0 - up2 * 0.32, 0.0, 1.0);
           // Bristles leave the ear side by side; follow this one back to where
           // it starts.
-          let spread = (0.10 + 0.09 * h2) * select(1.0, 1.6, wheat);
+          let spread = (0.15 + 0.11 * h2) * select(1.0, 1.4, wheat);
           let out1 = max(abs(ex) - wide * 0.30, 0.0);
           var fan = 0.0;
           for (var m = 0; m < 2; m++) {
             let g = spread * select(1.0, 0.42, m == 1);
             let start = (above - out1 / g) / long;
-            let n = start * 6.0 + select(0.0, 0.5, ex > 0.0);
-            let miss = abs(fract(n) - 0.5) / 6.0 * long * g;
+            let n = start * 3.5 + select(0.0, 0.5, ex > 0.0);
+            let miss = abs(fract(n) - 0.5) / 3.5 * long * g;
             let len = select(1.75, 0.55, wheat) * (0.75 + 0.45 * hash21(vec2f(floor(n), h1 * 50.0)));
             let run = up2 - start;
-            fan = max(fan, smoothstep(soft * 1.15, 0.0, miss) * step(0.0, start) * step(start, 1.0) * smoothstep(len, len * 0.35, run) * step(0.02, out1 / wide + 0.02));
+            fan = max(fan, smoothstep(max(soft, px) * 1.5, 0.0, miss) * step(0.0, start) * step(start, 1.0) * smoothstep(len, len * 0.35, run) * step(0.02, out1 / wide + 0.02));
           }
           fan *= select(0.62, 0.20, l < 2);
           skin = mix(skin, vec3f(1.55, 0.86, 0.26) * through * (0.7 + 0.5 * fall), fan);

@@ -68,10 +68,10 @@ fn maple(p: vec2f) -> vec2f {
   let x = abs(sin(m)) * r;
   let y = cos(m) * r / long;
   let saw = 0.012 * abs(fract(y * 15.0) - 0.5);
-  let blade = x - 0.315 * pow(clamp(y, 0.0, 1.0), 0.75) * pow(clamp(1.0 - y, 0.0, 1.0), 0.80) - saw * step(0.25, y);
+  let blade = x - 0.400 * pow(clamp(y, 0.0, 1.0), 0.70) * pow(clamp(1.0 - y, 0.0, 1.0), 0.92) - saw * step(0.25, y);
   let d = max(blade, y - 1.0);
   let stalk = max(abs(p.x + 0.12 * p.y * p.y) - 0.014, max(p.y, -p.y - 0.75));
-  return vec2f(min(min(d, r - 0.27), stalk), x);
+  return vec2f(min(min(d, r - 0.33), stalk), x);
 }
 
 const LEAVES: i32 = 8;
@@ -124,7 +124,7 @@ fn leafAt(i: i32) -> vec4f {
     var a = mix(vec3f(0.115, 0.125, 0.140), vec3f(0.245, 0.240, 0.235), bedding * 0.7 + 0.3 * noise3(p * 12.0));
     a *= 0.72 + 0.55 * g2;
     // Lichen in pale rosettes, moss where the wet sits.
-    let ros = noise3(p * 26.0 + 5.0) + 0.35 * noise3(p * 80.0);
+    let ros = noise3(p * 26.0 + 5.0) + 0.42 * noise3(p * 74.0) + 0.34 * noise3(p * 230.0) - 0.20;
     a = mix(a, vec3f(0.46, 0.47, 0.36) * (0.75 + 0.4 * g1), smoothstep(0.90, 1.02, ros) * smoothstep(-0.1, 0.5, n.y) * 0.8);
     let wetness = noise3(p * 9.0 + 2.0) * 0.8 + 0.30 * n.y - p.y * 4.2;
     let moss = smoothstep(0.18, 0.40, wetness + 0.25 * (g1 - 0.5));
@@ -177,7 +177,7 @@ fn leafAt(i: i32) -> vec4f {
     if (moss > 0.01) {
       let m1 = vnoise(p * 260.0);
       let m2 = vnoise(p * 620.0 + 4.0);
-      let green = mix(vec3f(0.055, 0.090, 0.016), vec3f(0.230, 0.270, 0.050), m1 * 0.5 + m2 * 0.3 + 0.35 * vnoise(p * 18.0));
+      let green = mix(vec3f(0.040, 0.062, 0.016), vec3f(0.150, 0.172, 0.044), m1 * 0.5 + m2 * 0.3 + 0.35 * vnoise(p * 18.0));
       a = mix(a, green, moss);
       n = normalize(n + vec3f(m1 - 0.5, 0.0, m2 - 0.5) * 0.9 * moss);
     }
@@ -186,7 +186,7 @@ fn leafAt(i: i32) -> vec4f {
     var self1 = 1.0;
     for (var i = 1; i <= 9; i++) {
       let w = f32(i) * 0.0052;
-      self1 = min(self1, 0.5 + (here.r + 0.0006 + w * steep - high(p + flatL * w)) / (0.0020 + w * 0.13));
+      self1 = min(self1, 0.5 + (here.r + 0.0006 + w * steep - high(p + flatL * w)) / (0.0034 + w * 0.17));
     }
     self1 = clamp(self1, 0.0, 1.0);
     let stand = vec3f(p.x, here.r + 0.002, p.y);
@@ -206,7 +206,7 @@ fn leafAt(i: i32) -> vec4f {
       let sn = sin(f.z);
       let turn = mat2x2f(cs, sn, -sn, cs);
       let under = maple(turn * (o + flatL * 0.0075) / f.w).x * f.w;
-      lift = max(lift, smoothstep(0.004, -0.003, under));
+      lift = max(lift, smoothstep(0.003, -0.002, under));
     }
     let sunny = max(dot(n, L), 0.0) * self1 * shade * (1.0 - 0.80 * lift);
     col = a * (view.tone.rgb * sunny * 3.5 + sky * (0.55 + 0.45 * n.y) * 0.72 * near * low * (1.0 - 0.35 * lift));
@@ -221,12 +221,12 @@ fn leafAt(i: i32) -> vec4f {
       let on = smoothstep(px * 0.7, -px * 0.7, m.x * f.w);
       if (on <= 0.0) { continue; }
       let hh = hash21(vec2f(f32(i), 4.0));
-      var red = mix(vec3f(0.60, 0.030, 0.012), vec3f(0.80, 0.170, 0.018), hh * 0.8 + 0.35 * vnoise(lf * 3.0 + f32(i) * 5.0) - 0.1);
+      var red = mix(vec3f(0.330, 0.022, 0.016), vec3f(0.520, 0.105, 0.026), hh * 0.8 + 0.35 * vnoise(lf * 3.0 + f32(i) * 5.0) - 0.1);
       red *= 0.80 + 0.35 * vnoise(lf * 12.0);
-      red = mix(red, vec3f(0.85, 0.36, 0.10), smoothstep(0.022, 0.004, m.y) * 0.55 * step(-0.1, lf.y));
+      red = mix(red, vec3f(0.56, 0.22, 0.09), smoothstep(0.016, 0.002, m.y) * 0.45 * step(-0.1, lf.y));
       // It curls: each finger is a shallow gutter.
       let ln = normalize(vec3f(lf.x * 0.5 + 0.35 * sin(atan2(lf.x, lf.y) * 7.85), 1.0, -lf.y * 0.4));
-      col = mix(col, red * (view.tone.rgb * (max(dot(ln, L), 0.0) * 2.6 + 0.55) * shade + sky * 0.42), on);
+      col = mix(col, red * (view.tone.rgb * (max(dot(ln, L), 0.0) * 2.9 + 0.40) * shade + sky * 0.42), on);
     }
   }
 

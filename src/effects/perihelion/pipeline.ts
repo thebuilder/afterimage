@@ -92,7 +92,7 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
     ]
     return spots.map(([[x, y], m], i) => {
       const d = drift(i)
-      return [x + d[0], y + d[1], m, (0.008 + 0.006 * m) * (0.6 + 0.4 * u)] as V4
+      return [x + d[0], y + d[1], m, [0.056, 0.037, 0.026][i] * (0.55 + 0.45 * u)] as V4
     })
   }
 
@@ -105,7 +105,7 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       const dx = m[0] - x
       const dy = m[1] - y
       const r2 = dx * dx + dy * dy
-      if (r2 < m[3] * m[3]) hit = true
+      if (r2 < m[3] * m[3] * 0.8) hit = true
       const f = (G * scale * m[2]) / Math.pow(r2 + SOFT * SOFT, 1.5)
       ax += dx * f
       ay += dy * f
@@ -162,7 +162,7 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       if (t > nextAuto) {
         const m = ms[Math.floor(rnd() * 2)]
         const ang = rnd() * Math.PI * 2
-        const r = 0.18 + 0.12 * rnd()
+        const r = 0.2 + 0.12 * rnd()
         const sx = m[0] + Math.cos(ang) * r
         const sy = m[1] + Math.sin(ang) * r
         const v = Math.sqrt((G * scale * m[2]) / r) * (0.85 + 0.45 * rnd())
@@ -195,9 +195,9 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
         const p = PAL[c.hue]
         // Fades in over its first moments and out at the end of its life.
         const life = smooth(0, 0.3, c.age) * (1 - smooth(22, 26, c.age))
-        const k = bright * life * 0.75
+        const k = bright * life * 0.42
         seg.push([x0, y0, c.x, c.y])
-        col.push([p[0] * k, p[1] * k, p[2] * k, 0.0034])
+        col.push([p[0] * k, p[1] * k, p[2] * k, 0.0026])
         if (hit) {
           // A flare where it strikes.
           seg.push([c.x, c.y, c.x, c.y])
