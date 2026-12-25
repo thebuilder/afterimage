@@ -83,7 +83,9 @@ fn n1(x: f32) -> f32 {
   let medium = max(water, 0.8 * smoothstep(0.15, 0.6, here.g));
   let stir = 0.45 + min(sim.speed / reach * 0.1, 3.0) * 0.9;
   let r = reach * (1.0 + 0.3 * min(sim.speed / reach * 0.05, 1.5));
-  h += exp(-dHand * dHand / (r * r)) * sim.touch * medium * stir * sim.dt * 11.0 * sim.glow;
+  // Far out a touch is lost in the dark long before the horizon.
+  let near = smoothstep(26.0, 9.0, w.y);
+  h += near * exp(-dHand * dHand / (r * r)) * sim.touch * medium * stir * sim.dt * 11.0 * sim.glow;
 
   let wetNow = max(here.g * exp(-sim.dt / 7.0), water);
   return vec4f(min(g, 3.0), wetNow, min(h, 3.0), 1.0);

@@ -1,12 +1,17 @@
-import { effect, pingPong, sampler } from "vgpu"
+import { effect, pingPong, sampler, target as makeTarget } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface NoctilucaSources {
   readonly sim: Wgsl
+  readonly crests: Wgsl
   readonly present: Wgsl
 }
+
+/** As many as shore.wgsl rolls in. */
+const WAVES = 4
 
 /** The glow field is soft, so it lives at a fraction of the screen. */
 const MAX_EDGE = 560
@@ -41,7 +46,13 @@ export function createNoctiluca(setup: EffectSetup, src: NoctilucaSources): Effe
     addressModeV: "clamp-to-edge",
   })
   const step = effect(gpu, src.sim, { set: { samp: linear } })
+  // One texel per column of the picture and one row per wave.
+  const rows = makeTarget(gpu, { size: [Math.max(8, target.size[0]), WAVES], format: "rgba16float" })
+  const crests = effect(gpu, src.crests)
   const present = effect(gpu, src.present, { set: { samp: linear } })
+
+  // Wave tops and heads of foam are found by marching, so their edges need it.
+  const edges = smoothEdges(setup)
 
   let prev: [number, number] | null = null
   let lastGesture = 0
@@ -85,8 +96,11 @@ export function createNoctiluca(setup: EffectSetup, src: NoctilucaSources): Effe
     frame.pass(state.write, step)
     state.swap()
 
+    crests.set({ strip: { time: inputs.time, surf, aspect } })
+    frame.pass(rows, crests)
     present.set({
       state: state.read.color,
+      rows: rows.color,
       view: {
         res: tgt.size,
         time: inputs.time,
@@ -96,12 +110,15 @@ export function createNoctiluca(setup: EffectSetup, src: NoctilucaSources): Effe
         glow,
       },
     })
-    frame.pass(tgt, present)
+    frame.pass(edges.flat, present)
+    edges.draw(frame, tgt)
   }
 
   return {
     render,
     resize(width, height) {
+      if (rows.size[0] !== Math.max(8, width)) rows.resize([Math.max(8, width), WAVES])
+      if (edges.flat.size[0] !== width || edges.flat.size[1] !== height) edges.resize(width, height)
       const [w, h] = dims(width, height)
       if (w === lastDims[0] && h === lastDims[1]) return
       lastDims = [w, h]
@@ -109,7 +126,8 @@ export function createNoctiluca(setup: EffectSetup, src: NoctilucaSources): Effe
       state.write.resize([w, h])
     },
     dispose() {
-      release(state.read, state.write)
+      edges.dispose()
+      release(state.read, state.write, rows)
     },
   }
 }

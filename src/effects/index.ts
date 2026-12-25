@@ -90,6 +90,7 @@ import meadowSpring from "./meadow/spring.wgsl"
 import meadowPresent from "./meadow/present.wgsl"
 import { createNoctiluca } from "./noctiluca/pipeline"
 import noctilucaSim from "./noctiluca/sim.wgsl"
+import noctilucaCrests from "./noctiluca/crests.wgsl"
 import noctilucaPresent from "./noctiluca/present.wgsl"
 import { createKintsugi } from "./kintsugi/pipeline"
 import kintsugiFlow from "./kintsugi/flow.wgsl"
@@ -1526,25 +1527,26 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       "A dark beach where the plankton flash blue, so every breaker lights up along its lip and the swash carries the glow up the sand. Move over the water and you leave a trail of blue sparks.",
     explanation: [
       { title: "Stand on the beach", body: "The camera stands a step up the sand looking out to sea, so every pixel below the horizon maps to a point on the ground, from the sand at your feet to the far water." },
-      { title: "Roll the waves in", body: "Three waves cycle in turn. Each crest travels in, rises and breaks, then runs up the sand as swash at exactly the speed it arrived, slows to a stop and drains back, so the motion never jumps." },
-      { title: "Stand the faces up", body: "Each view ray is walked along the ground until it runs into a wave, so a breaker is a real ridge that hides the sea behind it, with a ragged glowing lip and light pouring down its face. It sinks into the swash as it comes ashore." },
+      { title: "Roll the waves in", body: "Four waves take turns. Each crest travels in, rises and breaks, then runs up the sand as swash at exactly the speed it arrived, slows to a stop and drains back, so the motion never jumps." },
+      { title: "Break them at the peaks", body: "No wave is level: it has peaks and low shoulders. The peaks trip on the bottom first, spill, and the break runs out along the shoulders, so there is dark, glassy face next to tumbling white water. Each view ray is walked along the ground until it runs into that surface." },
       { title: "Remember the light", body: "A small texture holds how brightly the water glows, how wet the sand is, and the pointer's own trail. Each frame the glow fades, rides up and down with the swash, and is topped up wherever a wave breaks or the pointer moves." },
       { title: "Make it sparkle", body: "The glow is drawn as a soft haze plus single points of light: a fine grid of plankton, each with its own threshold, lights once the glow there is high enough and twinkles. Two turned grids keep the sparks from lining up." },
     ],
     rationale: {
       idea: "A beach at night where the breaking surf glows blue, and so does your touch.",
-      firstSeconds: "The Milky Way over a black sea and one lit window on the headland, and a wave standing up along the whole beach, its face burning electric blue from the lip down before it washes light up the sand.",
+      firstSeconds: "The Milky Way over a black sea and one lit window on the headland, and a dark swell rearing up that spills at its peaks, rolls in as a step of electric blue foam and washes light up the sand.",
       interaction: "The pointer stirs the water, and the plankton answer instantly with a trail of blue sparks that brightens the faster you move, drifts with the swash and fades over a couple of seconds. On wet sand a touch makes the stranded plankton sparkle, the way footsteps glow on a real bioluminescent beach.",
       headline: "The dark sand across the bottom third, the lower left included, and the starry sky above the horizon, both dim and nearly flat.",
       nearest: "Lido, the other water you touch. Lido is a sunlit pool seen from above whose caustics bend around a fingertip wake; here it is night at the shore, the sea is black until it is disturbed, and the light comes from the water itself.",
-      risks: "Waves that stop and restart would look mechanical, so the crest arrives at the speed the swash leaves with and the swash slows evenly. Glow that lingers too long turns into a blue wash, so surf light fades in under a second and only the pointer trail lasts longer. Smooth glow would look like paint, so it is torn into foam lace and broken into sparks that must not line up at 1:1. It is one small sim pass and one picture pass.",
+      risks: "Waves that stop and restart would look mechanical, so the crest arrives at the speed the swash leaves with and the swash slows evenly. Glow that lingers too long turns into a blue wash, so surf light fades in under a second and only the pointer trail lasts longer. Smooth glow would look like paint, so it is torn into foam lace and broken into sparks that must not line up at 1:1. It is one small sim pass, a four-row strip for the crests and one picture pass.",
     },
     technical: {
       insight: "The sim only needs to hold a soft field of how much light there is; the sparkle that makes it read as living plankton is added at full resolution by thresholding that field per grid cell.",
       pipeline: [
         "cpu · pointer projected onto the ground, its segment since the last frame and smoothed speed; horizon height for wide or tall screens",
         "fragment · glow state, up to 560 px on the long edge, rgba16float ping-pong in screen space but worked out on the ground: surf glow, sand wetness and pointer trail, carried back along the swash and the pointer's drag, decayed, set off behind breaking fronts and along the pointer segment",
-        "fragment · Milky Way and stars, headland, sand, wet sand mirroring the sky, rays run into three wave ridges with lit face and lip, foam lace, glow haze plus two rotated spark grids, filmic tonemap",
+        "fragment · a strip with one texel per column and one row per wave: where the crest crosses that column, how high it stands and how hard it breaks",
+        "fragment · Milky Way and stars, headland, sand, wet sand mirroring the sky, rays run into four waves with glassy face and tumbling white water, foam patches, glow haze plus two rotated spark grids, filmic tonemap",
       ],
       techniques: [
         "ground-plane projection",
@@ -1555,16 +1557,17 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "shared WGSL module",
       ],
       notes:
-        "The camera is one unit above the sand with a focal length of one, so a pixel's height below the horizon gives the ground distance directly and its offset from centre gives the sideways position. The shore lives in a shared WGSL module used by both passes. Distance out to sea is measured from a waterline 3.3 units ahead that wanders with two sines. Each of three waves has a phase that varies slightly along the beach, so crests break in a run. For the first 62 percent of a cycle the crest travels in from 16 units out on a curve that slows it but arrives at exactly the speed the swash sets off with: twice the run-up height over the run-up time. The swash then decelerates evenly to the top of its run and drains back on a smoothstep, so position and speed are both continuous. Face height grows as the crest nears shore and shrinks to nothing before it lands. The picture walks each view ray over the ground against the wave profile, a steep front and a long back, and closes in where the ray first dips under it, so near waves cover far ones by themselves. The glow on a face is strongest at the lip and runs down it in ragged streaks. The sim traces each texel back along the swash speed and the pointer's drag on the ground and reprojects, so glow rides with the water. Surf glow decays in a third of a second on sand and under a second in water; the pointer trail sits in its own channel and lasts about twice as long. Sparks come from two rotated grids, about 3 and 5 pixels across, each cell holding a plankton with a random threshold and twinkle rate.",
+        "The camera is one unit above the sand with a focal length of one, so a pixel's height below the horizon gives the ground distance directly and its offset from centre gives the sideways position. The shore lives in a shared WGSL module used by both passes. Distance out to sea is measured from a waterline 3.3 units ahead that wanders with two sines. Each of four waves has a phase that bends its crest its own way along the beach. For the first 70 percent of a cycle the crest travels in from 17 units out on a curve that slows it but arrives at exactly the speed the swash sets off with: twice the run-up height over the run-up time. The swash then decelerates evenly to the top of its run and drains back on a smoothstep, so position and speed are both continuous. How high a wave stands varies along it, and so does how far in it breaks: peaks go first. An unbroken swell is a smooth hill; as it breaks its front turns into a blunt step covered in heads of foam, three octaves of creased noise that both displace the surface and shade it. The picture walks each view ray over the ground against that surface and closes in where the ray first dips under it, so near waves cover far ones by themselves. The sim traces each texel back along the swash speed and the pointer's drag on the ground and reprojects, so glow rides with the water. Surf glow decays in a third of a second on sand and under a second in water; the pointer trail sits in its own channel and lasts about twice as long. Sparks come from two rotated grids, about 3 and 5 pixels across, each cell holding a plankton with a random threshold and twinkle rate.",
       source: "src/effects/noctiluca",
     },
+    maxDpr: 1.25,
     accent: "#3ad4ff",
     controls: [
       ctl("surf", "Surf", 0, 2, 0.01, 1),
       ctl("glow", "Glow", 0.3, 2, 0.01, 1),
       ctl("linger", "Linger", 0.4, 3, 0.01, 1),
     ],
-    create: (setup) => createNoctiluca(setup, { sim: noctilucaSim, present: noctilucaPresent }),
+    create: (setup) => createNoctiluca(setup, { sim: noctilucaSim, crests: noctilucaCrests, present: noctilucaPresent }),
   },
   {
     id: "kintsugi",
