@@ -223,7 +223,10 @@ export function multipassSpecs(gpu, tgt) {
     },
     raking: async () => {
       const { createRaking } = await import(path.join(root, "src/effects/raking/pipeline.ts"))
-      return createRaking({ gpu, target: tgt, quality: 1 }, await load("src/effects/raking/garden.wgsl"))
+      return createRaking({ gpu, target: tgt, quality: 1 }, {
+        bed: await load("src/effects/raking/bed.wgsl"),
+        garden: await load("src/effects/raking/garden.wgsl"),
+      })
     },
     reaction: async () => {
       const { createReaction } = await import(path.join(root, "src/effects/reaction/pipeline.ts"))

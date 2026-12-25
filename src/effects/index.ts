@@ -51,6 +51,7 @@ import mistedStep from "./misted/step.wgsl"
 import mistedPresent from "./misted/present.wgsl"
 
 import { createRaking } from "./raking/pipeline"
+import rakingBed from "./raking/bed.wgsl"
 import rakingGarden from "./raking/garden.wgsl"
 
 import { createFerro } from "./ferro/pipeline"
@@ -822,7 +823,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     accent: "#ffdf7a",
     controls: [
       ctl("palette", "Palette", 0, 2, 0.01, 0),
-      ctl("rows", "Resolution", 90, 320, 1, 180),
+      ctl("rows", "Resolution", 90, 360, 1, 225),
       ctl("beam", "Lamp", 0, 1.6, 0.01, 1),
     ],
   },
@@ -1018,6 +1019,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
   },
   {
     id: "raking",
+    touch: "drag",
     // Heavy per pixel on a retina screen; capped so laptop GPUs stay calm.
     maxDpr: 1.5,
     name: "Raking Light",
@@ -1062,7 +1064,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("depth", "Depth", 0.3, 2, 0.01, 1),
       ctl("drift", "Drift", 0, 3, 0.01, 1),
     ],
-    create: (setup) => createRaking(setup, rakingGarden),
+    create: (setup) => createRaking(setup, { bed: rakingBed, garden: rakingGarden }),
   },
   {
     id: "ferro",

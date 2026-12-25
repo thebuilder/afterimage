@@ -107,7 +107,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     let through = (1.75 * exp(-sunD * mix(3.4, 2.3, f)) + 0.17) * view.glow;
 
     // The mass of stems and shade under this row, so no sky shows at its feet.
-    let tuft = r.x + r.y * (0.22 + 0.16 * vnoise(vec2f(s.x / sp * 0.21, f * 9.0)) + 0.10 * vnoise(vec2f(s.x / sp * 0.9, f * 5.0)));
+    let tuft = r.x + r.y * (0.22 + 0.16 * vnoise(vec2f(s.x / sp * 0.21, f * 9.0)) + 0.10 * vnoise(vec2f(s.x / sp * 0.9, f * 5.0)) + select(0.0, 0.34, l < 2) * pow(vnoise(vec2f(s.x / sp * 2.6, f * 3.0 + 1.0)), 2.0));
     let up = clamp((s.y - r.x) / (r.y * 0.5), 0.0, 1.0);
     // Under the blades that stand clear lies a thatch of others, leaning every
     // way, drawn as slanted grain in three directions.
@@ -149,7 +149,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       let ty = dy / height;
       if (ty > 1.40) { continue; }
       // Each has its own lean and its own droop at the tip.
-      let own = clamp((h1 - 0.5) * 0.85 + (h2 - 0.5) * select(1.50, 0.35, headed) * ty * ty, -free, free) * select(1.0, 0.50, headed);
+      let own = clamp((h1 - 0.5) * 0.85 + (h2 - 0.5) * select(3.4, 0.45, headed) * ty * ty * ty, -free, free) * select(1.0, 0.50, headed);
       let bend = field(root, t, l) + own;
       let off = bend * lean;
       let slope = 1.1 * bend * dy / r.y;
@@ -165,56 +165,69 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       // The light: green near the foot, straw and gold where the sun is behind
       // it, one half of the leaf always a step brighter than the other.
       let tone = mix(vec3f(0.30, 0.40, 0.055), vec3f(1.10, 0.56, 0.10), clamp(0.15 + 0.75 * h1 * ty + 0.45 * exp(-sunD * 3.0), 0.0, 1.0));
-      let half = mix(0.62, 1.18, smoothstep(-w * 0.35, w * 0.35, dx * select(-1.0, 1.0, h1 > 0.5)));
+      let toSunSide = select(-1.0, 1.0, s.x < view.sun.x);
+      let half = mix(0.26, 1.0, smoothstep(-w * 0.5, w * 0.8, dx * toSunSide)) * select(1.0, 0.62, headed);
       let foot = 0.20 + 0.80 * smoothstep(0.02, 0.60, ty);
-      var skin = tone * through * foot * half * (0.65 + 0.7 * h2) + vec3f(0.030, 0.036, 0.040) * ty;
+      var skin = tone * through * foot * half * (0.65 + 0.7 * h2) + vec3f(0.022, 0.026, 0.034) * ty;
 
       if (headed && !poppy) {
-        // Three grasses. Barley: a packed ear with long bristles. Wheat: short
-        // and fat, hardly bearded. Brome: loose spikelets hung out on threads.
-        let kind = select(select(2, 1, loose < 0.68), 0, loose < 0.40);
-        let long = r.y * (0.115 + 0.055 * h2) * select(select(1.25, 0.80, kind == 1), 1.0, kind == 0);
-        let up2 = (dy - height * 0.90) / long;
-        if (up2 > -0.5 && up2 < 1.95) {
-          let wide = r.w * (1.15 + 0.7 * h1) * select(1.0, 1.25, kind == 1);
-          let rows = select(9.0, 6.0, kind == 2);
+        // Barley, its ear lost in a fan of long bristles that hold the light,
+        // and here and there a stouter head of wheat.
+        let wheat = loose > 0.78;
+        let long = r.y * (0.100 + 0.075 * h2) * select(1.0, 0.85, wheat);
+        let nods = (h1 - 0.5) * 0.9 + slope * 0.35;
+        let above = dy - height * 0.90;
+        // The ear hangs over to one side under its own weight.
+        let ex = dx - nods * above * above / long * 0.32;
+        let up2 = above / long;
+        if (up2 > -0.3 && up2 < 2.7) {
+          let wide = r.w * (0.95 + 0.6 * h1) * select(1.0, 1.35, wheat);
+          let fall = clamp(1.0 - up2 * 0.32, 0.0, 1.0);
+          // Bristles leave the ear side by side; follow this one back to where
+          // it starts.
+          let spread = (0.10 + 0.09 * h2) * select(1.0, 1.6, wheat);
+          let out1 = max(abs(ex) - wide * 0.30, 0.0);
+          var fan = 0.0;
+          for (var m = 0; m < 2; m++) {
+            let g = spread * select(1.0, 0.42, m == 1);
+            let start = (above - out1 / g) / long;
+            let n = start * 6.0 + select(0.0, 0.5, ex > 0.0);
+            let miss = abs(fract(n) - 0.5) / 6.0 * long * g;
+            let len = select(1.75, 0.55, wheat) * (0.75 + 0.45 * hash21(vec2f(floor(n), h1 * 50.0)));
+            let run = up2 - start;
+            fan = max(fan, smoothstep(soft * 1.15, 0.0, miss) * step(0.0, start) * step(start, 1.0) * smoothstep(len, len * 0.35, run) * step(0.02, out1 / wide + 0.02));
+          }
+          fan *= select(0.62, 0.20, l < 2);
+          skin = mix(skin, vec3f(1.55, 0.86, 0.26) * through * (0.7 + 0.5 * fall), fan);
+          c = max(c, fan);
+          if (up2 < 1.35) {
           for (var m = 0; m < 9; m++) {
             // Two ranks at the sides, then the rank facing us over their seam.
             let rank = m / 3;
             let side = select(select(0.0, 1.0, rank == 1), -1.0, rank == 0);
-            if (kind == 2 && rank == 2) { continue; }
             let shift = select(0.0, 0.5, rank == 1);
-            let idx = floor(up2 * rows - shift + select(0.0, 1.0, kind == 2)) - f32(m % 3);
-            if (idx < 0.0 || idx > rows - 1.0) { continue; }
-            let part = (idx + shift) / rows;
+            let idx = floor(up2 * 9.0 - shift) - f32(m % 3);
+            if (idx < 0.0 || idx > 8.0) { continue; }
+            let part = (idx + shift) / 9.0;
             let any = hash21(vec2f(idx, h1 * 90.0 + side));
-            let full = (0.55 + 0.45 * smoothstep(0.0, 0.3, part)) * (1.0 - 0.62 * smoothstep(0.35, 1.0, part)) * (0.74 + 0.5 * any);
-            var off2 = wide * 0.50 * full;
-            var tilt = 0.30 * side;
-            if (kind == 2) { off2 = wide * (0.7 + 1.5 * any) * (1.15 - 0.8 * part); tilt = side * (0.55 + 0.5 * any); }
-            let q = vec2f(dx - side * off2, (up2 - part) * long);
+            let full = (0.55 + 0.45 * smoothstep(0.0, 0.3, part)) * (1.0 - 0.62 * smoothstep(0.35, 1.0, part)) * (0.70 + 0.55 * any);
+            let tilt = 0.30 * side;
+            let q = vec2f(ex - side * wide * 0.46 * full, (up2 - part) * long);
             let lie = vec2f(q.x * cos(tilt) - q.y * sin(tilt), q.x * sin(tilt) + q.y * cos(tilt));
-            let sl = long * (0.98 / rows) * (0.7 + 0.5 * full);
-            let sw = wide * select(0.60, 0.46, kind == 2) * full;
+            let sl = long * 0.109 * (0.7 + 0.5 * full);
+            let sw = wide * 0.58 * full;
             let e = length(vec2f(lie.x / sw * (0.80 + 0.35 * clamp(lie.y / (2.0 * sl), 0.0, 1.0)), (lie.y - sl) / sl));
             let k2 = soft / sw;
             let husk = smoothstep(1.0 + k2, 1.0 - k2, e) * min(1.0, 0.3 + sw / soft);
-            // A husk is thin at its rim and lets the light through there, and
-            // the grain in it is dark on the side away from the sun.
-            let rim = smoothstep(0.30, 1.0, e);
-            let toward = select(-1.0, 1.0, s.x < view.sun.x);
-            let lit3 = clamp(0.5 + 0.5 * lie.x / sw * toward + 0.25 * side * toward, 0.0, 1.0);
-            let ripe = mix(vec3f(0.40, 0.21, 0.045), vec3f(0.62, 0.29, 0.055), any);
-            let gold2 = mix(ripe, vec3f(2.1, 1.05, 0.28), pow(rim, 1.5) * (0.12 + 0.95 * lit3 * lit3)) * (0.70 + 0.6 * clamp(lie.y / (2.0 * sl), 0.0, 1.0));
-            // The bristle runs on from the tip.
-            let run = lie.y - sl * 1.7;
-            let beard = select(select(0.20, 0.30, kind == 1), 1.15, kind == 0) * (0.7 + 0.5 * any);
-            let hair = smoothstep(soft * 1.2, 0.0, abs(lie.x + run * 0.10 * side)) * step(0.0, run) * smoothstep(long * beard, long * beard * 0.2, run) * select(0.62, 0.10, l < 2);
-            // The thread that carries a brome spikelet.
-            var thread = 0.0;
-            if (kind == 2) { thread = smoothstep(soft * 1.2, 0.0, abs(lie.x)) * step(lie.y, 0.0) * step(-off2 * 2.2, lie.y) * 0.95; }
-            skin = mix(skin, gold2 * through + vec3f(0.02, 0.018, 0.02), max(husk, max(hair, thread) * 0.9));
-            c = max(c, max(husk, max(hair, thread)));
+            // The ear stands against the light: its body is nearly dark, and
+            // only the thin rims toward the sun burn.
+            let rim = smoothstep(0.35, 1.0, e);
+            let lit3 = clamp(0.5 + 0.5 * lie.x / sw * toSunSide + 0.35 * side * toSunSide, 0.0, 1.0);
+            let ripe = mix(vec3f(0.150, 0.066, 0.016), vec3f(0.260, 0.112, 0.022), any);
+            let gold2 = mix(ripe, vec3f(2.3, 1.08, 0.26), rim * (0.06 + 0.94 * lit3 * lit3));
+            skin = mix(skin, gold2 * through + vec3f(0.016, 0.014, 0.018), husk);
+            c = max(c, husk);
+          }
           }
         }
       }

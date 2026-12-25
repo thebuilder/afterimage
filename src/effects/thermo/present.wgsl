@@ -53,7 +53,11 @@ fn crease(p: vec2f, a: f32, at: f32, high: f32) -> f32 {
 /// one bad crease from a careless hand, and it bellies a little in between.
 fn film(p: vec2f) -> f32 {
   let slow = simplex2d(p * 0.62 + 8.0) * 0.013 + simplex2d(TURN * p * 1.5 + 2.0) * 0.0034;
-  return slow + crease(p, 0.045, 0.17, 0.0125) + crease(p, 1.60, -0.03, 0.0110) + crease(p, 0.93, 0.47, 0.0070) + crease(p, 2.45, -0.36, -0.0055);
+  // Handled often: a web of small sharp crinkles, thick in some places.
+  let much = 0.35 + 0.65 * smoothstep(-0.3, 0.6, simplex2d(p * 1.3 + 31.0));
+  let q = TURN * p + 0.05 * vec2f(simplex2d(p * 2.7), simplex2d(p * 2.7 + 9.0));
+  let crinkle = (abs(simplex2d(q * vec2f(3.1, 2.3) + 4.0)) * 0.0050 + abs(simplex2d(q.yx * vec2f(6.3, 5.1) + 12.0)) * 0.0020) * much;
+  return slow + crinkle + crease(p, 0.045, 0.17, 0.0125) + crease(p, 1.60, -0.03, 0.0110) + crease(p, 0.93, 0.47, 0.0070) + crease(p, 2.45, -0.36, -0.0055);
 }
 
 /// The room in the gloss: two tall windows and a lamp, over a dark ceiling.
@@ -63,23 +67,23 @@ fn room(n: vec2f, p: vec2f) -> vec3f {
   let x = abs(abs(q.x + 0.12) - 0.20);
   let pane = smoothstep(0.200, 0.080, x) * smoothstep(0.66, 0.36, abs(q.y - 0.08)) * mix(0.55, 1.15, smoothstep(-0.5, 0.6, q.y));
   let lamp = exp(-dot((q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6), (q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6)) * 9.0);
-  return vec3f(0.86, 0.95, 1.10) * pane * 0.95 + vec3f(1.2, 0.72, 0.36) * lamp * 0.8 + vec3f(0.030, 0.034, 0.045) * (1.0 + 0.8 * q.y);
+  return vec3f(0.86, 0.95, 1.10) * pane * 1.5 + vec3f(1.2, 0.72, 0.36) * lamp * 0.8 + vec3f(0.030, 0.034, 0.045) * (1.0 + 0.8 * q.y);
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = vec2f((uv.x - 0.5) * view.aspect, 0.5 - uv.y);
-  let e = 0.006;
+  let e = 0.0035;
   let h = film(p);
   let g = vec2f(film(p + vec2f(e, 0.0)) - h, film(p + vec2f(0.0, e)) - h) / e;
 
   // Where the film is puckered it lifts off the warmth beneath it, and its
   // answer to heat drifts a little from place to place.
-  let raised = smoothstep(0.002, 0.012, h - simplex2d(p * 0.62 + 8.0) * 0.013);
+  let raised = smoothstep(0.002, 0.012, h - 0.003 - simplex2d(p * 0.62 + 8.0) * 0.013);
   let drift = simplex2d(p * 5.0);
-  var t = textureSampleLevel(state, samp, uv + g * 0.012, 0.0).r;
+  var t = textureSampleLevel(state, samp, uv + g * 0.030, 0.0).r;
   // The room is never one temperature: slow warm air crosses the table.
   let air = simplex2d(p * 1.15 + vec2f(view.time * 0.045, -view.time * 0.030)) * 0.6 + simplex2d(p * 2.6 - vec2f(view.time * 0.05, 9.0)) * 0.4;
-  let quiet = smoothstep(-0.75, 0.15, p.x / max(view.aspect, 0.8) * 1.6 + p.y * 0.9 + 0.12);
+  let quiet = smoothstep(-0.25, 0.45, p.x / max(view.aspect, 0.8) * 1.6 + p.y * 0.9 + 0.12);
   t += 0.110 * smoothstep(-0.25, 0.85, air) * quiet;
   t *= (1.0 - 0.30 * raised) * (0.985 + 0.045 * drift);
 

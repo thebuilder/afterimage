@@ -21,7 +21,7 @@ export function layout(aspect: number): { base: V2; radius: number } {
   const halfW = 0.5 * aspect
   // On a narrow screen the pair sits in the middle, a little high, whole.
   const narrow = aspect < 0.9
-  const radius = narrow ? halfW * 0.86 : Math.min(0.43, halfW * 0.8)
+  const radius = narrow ? halfW * 0.84 : Math.min(0.43, halfW * 0.8)
   const x = narrow ? 0 : Math.max(0, halfW - radius - 0.045)
   const y = narrow ? 0.07 : 0.01
   return { base: [x, y], radius }
@@ -50,7 +50,7 @@ export function createMoire(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
       const { base, radius } = layout(aspect)
 
       // Idle: a slow, uneven loop, so the fringes keep turning over on their own.
-      const idle: V2 = [0.062 * Math.cos(t * 0.23) + 0.012 * Math.sin(t * 0.61), 0.044 * Math.sin(t * 0.31 + 0.5)]
+      const idle: V2 = [0.034 * Math.cos(t * 0.23 + 0.3) + 0.010 * Math.sin(t * 0.61), 0.026 * Math.sin(t * 0.31 + 0.5)]
       const hand: V2 = [(inputs.mouse[0] - 0.5) * aspect, 0.5 - inputs.mouse[1]]
       let shift: V2 = [(hand[0] - base[0]) * GAIN, (hand[1] - base[1]) * GAIN]
       const len = Math.hypot(shift[0], shift[1])

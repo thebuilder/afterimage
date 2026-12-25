@@ -18,22 +18,23 @@ struct Params {
 
 // A 5x7 font, rows top to bottom, five bits per row with the leftmost pixel
 // highest. x holds rows 0..3, y rows 4..6. The first fourteen are a ramp sorted
-// by how much ink each letter lays down; the last four are edge strokes.
+// by how much ink each letter lays down, capitals wherever there is light so the
+// lines close up; the last four are edge strokes.
 const FONT = array<vec2u, 18>(
-  vec2u(0u, 12672u),       // .
-  vec2u(12672u, 396u),     // :
-  vec2u(143364u, 14468u),  // i
-  vec2u(538624u, 14864u),  // c
-  vec2u(135308u, 14468u),  // l
-  vec2u(571392u, 14897u),  // o
-  vec2u(47104u, 15919u),   // a
-  vec2u(571392u, 14879u),  // e
-  vec2u(588304u, 31281u),  // b
+  vec2u(0u, 12672u), // .
+  vec2u(12672u, 396u), // :
+  vec2u(143364u, 14468u), // i
+  vec2u(135308u, 14468u), // l
+  vec2u(135327u, 4228u), // T
+  vec2u(541230u, 14896u), // C
+  vec2u(999967u, 16912u), // F
+  vec2u(475663u, 30753u), // S
+  vec2u(1033774u, 17969u), // A
+  vec2u(999967u, 32272u), // E
   vec2u(1001022u, 18004u), // R
-  vec2u(710449u, 17971u),  // N
-  vec2u(710513u, 17969u),  // M
-  vec2u(1001022u, 31281u), // B
-  vec2u(712238u, 15895u),  // @
+  vec2u(784177u, 17971u), // N
+  vec2u(710513u, 17973u), // M
+  vec2u(712238u, 15895u), // @
   vec2u(135300u, 4228u),   // |
   vec2u(133153u, 16904u),  // /
   vec2u(1015808u, 0u),     // -
@@ -138,7 +139,7 @@ fn sdf(p0: vec3f, t: f32) -> f32 {
   chest = max(chest, -(p.y + 1.02));
   d = smin(d, chest, 0.100);
 
-  // Hair: a cap of locks combed from the crown, bound by a band.
+  // Hair: a cap of short locks combed from the crown.
   let cap = egg(h, vec3f(0.0, 0.195, -0.085), vec3f(0.345, 0.355, 0.420));
   if (cap < 0.22) {
     let a = atan2(h.x, h.z + 0.08);
@@ -148,10 +149,8 @@ fn sdf(p0: vec3f, t: f32) -> f32 {
     // The hairline: over the forehead, round the ears, down to the nape.
     let line = max(0.205 - h.y + 0.020 * sin(a * 9.0), h.z - 0.02 + (0.05 - h.y) * 0.9);
     let edge = min(line, 0.205 - h.y);
-    let locks = max(cap - 0.032 * lock - 0.0035 * strand, min(edge, max(h.z + 0.02 - 0.35 * h.y, -0.34 - h.y)));
+    let locks = max(cap - 0.040 * lock - 0.0035 * strand, min(edge, max(h.z + 0.02 - 0.35 * h.y, -0.34 - h.y)));
     d = smin(d, locks, 0.012);
-    let band = max(abs(cap - 0.030) - 0.010, abs(h.y - 0.262 + 0.16 * (h.z + 0.08)) - 0.017);
-    d = min(d, band);
   }
   return d * 0.62;
 }
@@ -271,7 +270,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let cool = (cold * 0.62 + sky * 0.055 + 0.020) * hollow;
     // Rolled off at the top, so the brightest side still has form in it.
     let raw = warm * mix(1.0, hollow, 0.85) + cool;
-    let v = 1.15 * pow(1.0 - exp(-raw * 1.15), 1.35);
+    let v = 1.32 * pow(1.0 - exp(-raw * 1.20), 1.75);
     let rim = 1.0 - abs(dot(n, rd));
     // The ramp is laid out so equal steps of light look like equal steps of ink.
     let lvl = floor(pow(v, 0.80) * RAMP * 0.94 + churn);
@@ -285,16 +284,14 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
       bright = 0.40 + 0.75 * v;
     } else if (lvl >= 0.0) {
       id = u32(min(lvl, RAMP - 1.0));
-      bright = 0.26 + 0.95 * smoothstep(0.0, 1.0, v);
+      bright = 0.15 + 1.20 * smoothstep(0.0, 1.15, v);
     }
     haze = ink * v * v * 0.125;
-    // On a tall screen the bust thins out into the dark instead of ending.
-    let ebb = smoothstep(-1.02, -0.40, pos.y + (h0 - 0.5) * 0.10);
-    if (aspect < 0.9) {
-      bright *= ebb;
-      haze *= ebb * ebb * ebb;
-      if (ebb < h0) { id = 99u; }
-    }
+    // The bust thins out into loose type instead of ending.
+    let ebb = select(smoothstep(-0.95, -0.60, pos.y + (h0 - 0.5) * 0.10), smoothstep(-1.02, -0.40, pos.y + (h0 - 0.5) * 0.10), aspect < 0.9);
+    bright *= 0.25 + 0.75 * ebb;
+    haze *= ebb * ebb * ebb;
+    if (ebb < h0) { id = 99u; }
   } else {
     // The wall behind: lit only where the lamp reaches it and the head does not block it.
     let tw = (-1.1 - ro.z) / rd.z;
@@ -309,7 +306,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     ink = mix(vec3f(0.80, 0.47, 0.27), TYPE, smoothstep(0.2, 1.0, v));
     if (lvl >= 0.0) {
       id = u32(min(lvl, 6.0));
-      bright = 0.13 + 0.40 * v + 0.35 * ring;
+      bright = 0.09 + 0.20 * v + 0.35 * ring;
     }
     haze = vec3f(0.90, 0.46, 0.22) * v * 0.050;
   }

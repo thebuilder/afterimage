@@ -14,7 +14,7 @@ const COLUMNS = 384
 
 /** The sun sits low on the horizon, right of centre, away from the headline. */
 export function sunFor(aspect: number): [number, number] {
-  return aspect >= 1 ? [0.7 * aspect, 0.408] : [0.62 * aspect, 0.415]
+  return aspect >= 1 ? [0.7 * aspect, 0.408] : [0.62 * aspect, 0.396]
 }
 
 export function createMeadow(setup: EffectSetup, src: MeadowSources): EffectInstance {

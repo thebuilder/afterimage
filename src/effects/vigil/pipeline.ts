@@ -56,9 +56,9 @@ export function createVigil(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
   /** Candles nobody has lit yet: they keep the corner behind the title quiet. */
   const waiting = (row: number, col: number, narrow: boolean) => {
     const off = col - (COLS >> 1)
-    if (narrow) return row === 0 || (row === 1 && hash(col) < 0.2)
-    if (row === 0) return off < 0 || hash(col + 40) < 0.2
-    if (row === 1) return off < -1 || (off < 1 && hash(col) < 0.4)
+    if (narrow) return (row === 0 && hash(col + 9) < 0.6) || (row === 1 && hash(col) < 0.2)
+    if (row === 0) return off < -1 || hash(col + 40) < 0.15
+    if (row === 1) return off < -2 || (off < 1 && hash(col) < 0.3)
     return hash(row * 31 + col) < 0.07
   }
 

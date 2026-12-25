@@ -135,6 +135,12 @@ export function createLido(setup: EffectSetup, src: LidoSources): EffectInstance
       ring.at[0] = 0.62
       ring.v[0] = Math.abs(ring.v[0]) * 0.5
     }
+    // It never leaves the picture: the far side of the pool turns it back.
+    const halfW = ((0.5 * 9) / cam.focal) * aspect
+    const box: [number, number, number] = cam.wide ? [cam.eye[0] + cam.fwd[0] * 9 + halfW - 0.85, -1.9, 1.35] : [3.7, -halfW + 0.45, halfW - 0.45]
+    if (ring.at[0] > box[0]) { ring.at[0] = box[0]; ring.v[0] = -Math.abs(ring.v[0]) * 0.4 }
+    if (ring.at[1] < box[1]) { ring.at[1] = box[1]; ring.v[1] = Math.abs(ring.v[1]) * 0.4 }
+    if (ring.at[1] > box[2]) { ring.at[1] = box[2]; ring.v[1] = -Math.abs(ring.v[1]) * 0.4 }
     // Pressed on, it goes under and bobs back.
     const over = pressed && gap < 0.62 ? 1 : 0
     ring.sinkV += ((over * 0.10 - ring.sink) * 120 - ring.sinkV * 6) * dt
@@ -151,7 +157,7 @@ export function createLido(setup: EffectSetup, src: LidoSources): EffectInstance
       const first = i === 0
       steps[i].set({
         state: state.read.color,
-        sim: { ...sim, touch: first ? touch : 0, dunk: ring.sinkV * dt * 8, drop: first ? drop : [0, 0, 0.05, 0] },
+        sim: { ...sim, touch: first ? touch : 0, dunk: ring.sinkV * dt * 8 + 0.014 * Math.sin(t * 2.7), drop: first ? drop : [0, 0, 0.05, 0] },
       })
       frame.pass(state.write, steps[i])
       state.swap()

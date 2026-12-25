@@ -57,23 +57,25 @@ fn spill(row: i32, s: vec2f, squash: f32) -> vec3f {
 
 /// A flame standing on its wick at the origin; `q` in cup radii.
 fn flame(q: vec2f, c: vec4f, seed: f32, blur: f32) -> vec3f {
-  let H = (1.12 + 0.62 * fract(seed * 7.3)) * (0.35 + 0.65 * min(c.y, 1.0)) * (1.0 + 0.35 * max(c.y - 1.0, 0.0));
+  let H = (1.05 + 0.85 * fract(seed * 7.3)) * (0.35 + 0.65 * min(c.y, 1.0)) * (1.0 + 0.35 * max(c.y - 1.0, 0.0));
   let u = (q.y + 0.24) / H;
   if (u < -0.6 || u > 2.2) { return vec3f(0.0); }
   let uc = clamp(u, 0.0, 1.0);
   let t = params.time + seed * 40.0;
   let turb = (vnoise(vec2f(u * 2.6 - t * 4.6, t * 1.3)) - 0.5) * (0.07 + 0.55 * c.z);
   let x = q.x - c.x * H * pow(clamp(u, 0.0, 1.3), 1.7) * 0.75 - turb * uc;
-  let w = 0.235 * mix(0.7, 1.0, min(c.y, 1.0)) * pow(uc, 0.50) * pow(1.0 - uc, 1.05) * 2.85 + 0.012 + blur * 0.6;
+  let w = (0.150 + 0.060 * fract(seed * 13.7)) * mix(0.7, 1.0, min(c.y, 1.0)) * pow(uc, 0.50) * pow(1.0 - uc, 1.05) * 2.85 + 0.012 + blur * 0.6;
   let k = abs(x) / w;
   let soft = 0.05 + blur * 0.5;
   let ends = smoothstep(-soft, 0.10 + soft, u) * (1.0 - smoothstep(0.62, 1.02 + soft, u));
   let body = exp(-k * k * 1.5) * ends;
-  let core = exp(-k * k * 4.0) * smoothstep(0.10, 0.36, u) * (1.0 - smoothstep(0.46, 0.86, u));
+  let core = exp(-k * k * 3.4) * smoothstep(0.16, 0.46, u) * (1.0 - smoothstep(0.46, 0.86, u));
   let blue = exp(-k * k * 2.0) * smoothstep(-0.10, 0.02, u) * (1.0 - smoothstep(0.06, 0.26, u)) * (1.0 - min(blur * 3.0, 1.0));
   var col = mix(vec3f(1.0, 0.27, 0.030), vec3f(1.0, 0.46, 0.10), uc) * body * 2.9;
   col += vec3f(1.0, 0.80, 0.46) * core * 4.6;
-  col = mix(col, vec3f(0.12, 0.26, 1.0) * 1.2, blue * 0.75);
+  // Round the wick the wax has not caught yet: a dim, see-through cone.
+  col *= 1.0 - 0.62 * exp(-pow((uc - 0.10) / 0.11, 2.0)) * exp(-k * k * 2.2) * (1.0 - min(blur * 3.0, 1.0));
+  col = mix(col, vec3f(0.10, 0.22, 1.0) * 0.9, blue * 0.75);
   return col * smoothstep(0.02, 0.35, c.y);
 }
 
@@ -111,17 +113,25 @@ fn brass(p: vec2f) -> vec3f {
   let wq = vec2f(abs(s.x + 0.36 * min(aspect, 1.4)), s.y - 0.40);
   let arch = max(wq.x - 0.085, select(-1.0, length(vec2f(wq.x + 0.09, wq.y)) - 0.175, wq.y > 0.0));
   let bars = 1.0 - 0.8 * max(smoothstep(0.012, 0.0, wq.x), smoothstep(0.90, 1.0, abs(fract(wq.y * 9.0) - 0.5) * 2.0));
-  col += vec3f(0.018, 0.040, 0.085) * smoothstep(0.022, -0.022, arch) * bars * smoothstep(-0.62, -0.10, wq.y);
-  for (var i = 0; i < 22; i++) {
+  let pane = hash21(vec2f(floor(wq.y * 9.0 + 0.5), step(0.0, s.x + 0.36 * min(aspect, 1.4)) + 3.0));
+  let stainW = mix(mix(vec3f(0.016, 0.042, 0.105), vec3f(0.060, 0.020, 0.070), step(0.60, pane)), vec3f(0.090, 0.050, 0.022), step(0.86, pane));
+  col += stainW * 1.15 * smoothstep(0.022, -0.022, arch) * bars * smoothstep(-0.62, -0.10, wq.y);
+  // Two more stands far down the aisle, tier over tier.
+  for (var i = 0; i < 30; i++) {
     let f = f32(i);
     let h1 = hash21(vec2f(f, 1.3));
+    if (h1 < 0.22) { continue; }
     let h2 = hash21(vec2f(f, 7.9));
-    let r = 0.007 + 0.017 * h2;
-    let at = vec2f((h1 - 0.5) * 2.3, last.x + 0.15 + 0.11 * h2 * h2 + 0.02 * floor(h1 * 5.0));
+    let wing = i >= 20;
+    let tier = f32((i % 20) / 5);
+    let r = select(0.0125, 0.0095, wing) * (1.0 + 0.10 * h2);
+    let gap = select(0.043, 0.032, wing);
+    let at = vec2f(select(0.60, -0.02, wing) + (f32(i % 5) - 2.0 + 0.5 * (tier % 2.0) + 0.25 * (h2 - 0.5)) * gap, last.x + select(0.185, 0.215, wing) + tier * gap * 0.72);
     let d = length(s - at) / r;
     let disc = smoothstep(1.25, 0.70, d) * (0.80 + 0.20 * smoothstep(0.4, 0.95, d));
     let live = 0.75 + 0.25 * vnoise(vec2f(t * 2.4 + f * 5.0, f));
-    col += mix(vec3f(1.0, 0.16, 0.05), vec3f(1.0, 0.52, 0.17), step(0.45, fract(h1 * 7.0))) * disc * live * (0.06 + 0.13 * h1);
+    let hue = mix(vec3f(1.0, 0.13, 0.04), vec3f(1.0, 0.50, 0.16), step(0.5, fract(h1 * 7.0)));
+    col += hue * (disc * live * (0.10 + 0.16 * h2) + 0.020 * exp(-d * 0.45));
   }
 
   for (var row = ROWS - 1; row >= 0; row--) {
@@ -198,7 +208,7 @@ fn brass(p: vec2f) -> vec3f {
       let ang = asin(clamp(xr, -0.999, 0.999));
       let flute = sin(ang * (13.0 + 3.0 * floor(seed * 3.0)) + seed * 6.0) * (1.0 - min(bl * 5.0, 1.0)) * smoothstep(TALL - 0.35, TALL - 0.60, q.y) * smoothstep(0.02, 0.25, q.y);
       // Straight ahead the glass is nearly flat, so the flame itself stays whole.
-      let bend = vec2f(q.x * 0.92 + 0.085 * flute * curve * smoothstep(0.10, 0.45, abs(q.x)), q.y);
+      let bend = vec2f(q.x + 0.085 * flute * curve * smoothstep(0.10, 0.45, abs(q.x)), q.y);
       let path = min(0.75 + 0.55 / max(curve, 0.28), 2.4);
       let stain = pow(tint, vec3f(path));
 
@@ -207,10 +217,10 @@ fn brass(p: vec2f) -> vec3f {
       let near = exp(-dot(d, d) * 1.5);
       let hot = exp(-dot(d, d) * 5.0);
       // A dark glass lets the lights behind it through, stained.
-      var body = col * pow(tint, vec3f(0.5)) * (0.10 + 0.20 * curve) * (1.0 - 0.75 * min(L, 1.0));
+      var body = col * pow(tint, vec3f(0.5)) * (0.07 + 0.11 * curve) * (1.0 - 0.75 * min(L, 1.0));
       body += tint * total * (0.034 + 0.050 * curve + 0.10 * smoothstep(0.6, 0.95, abs(xr))) * (1.0 - min(L, 1.0));
       body += stain * L * (0.045 + 0.62 * near + 0.75 * hot);
-      body += tint * other * 0.050 * (0.4 + 0.6 * abs(xr));
+      body += tint * other * mix(0.13, 0.050, min(L, 1.0)) * (0.35 + 0.65 * abs(xr));
       // The wax: a pale block in the lower half that takes the glow in and
       // lets it die away toward the foot, with the bright pool on top.
       let pool = level + e * 0.72 * sqrt(max(1.0 - pow(bend.x / 0.9, 2.0), 0.0));
@@ -252,7 +262,7 @@ fn brass(p: vec2f) -> vec3f {
       body = mix(body, inside, mouth);
       let rimF = exp(-pow((q.y - front) / (0.028 + aa * 0.7), 2.0));
       let rimB = exp(-pow((q.y - back + 0.02) / (0.022 + aa * 0.7), 2.0));
-      body += mix(tint, vec3f(1.0, 0.72, 0.42), 0.6) * (rimF * 1.15 + rimB * 0.6) * (0.75 * L * (0.35 + 0.65 * curve) + 0.10 * other + 0.120 * total * (1.0 - min(L, 1.0)));
+      body += mix(tint, vec3f(1.0, 0.72, 0.42), 0.6) * (rimF * 1.15 + rimB * 0.6) * (0.75 * L * (0.35 + 0.65 * curve) + mix(0.42, 0.10, min(L, 1.0)) * other + 0.20 * total * (1.0 - min(L, 1.0)));
       // Edges of glass go dark, then catch one thin line of light.
       body *= 1.0 - 0.55 * smoothstep(0.80, 0.98, abs(xr)) * (1.0 - mouth);
       col = mix(col, body, inCup);

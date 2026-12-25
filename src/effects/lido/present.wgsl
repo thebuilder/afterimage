@@ -56,9 +56,9 @@ fn palm(p: vec2f) -> f32 {
     let along = q.x - abs(q.y) * 0.85;
     let k = along / 0.105;
     let id = floor(k);
-    let reach = 0.62 * sin(clamp(along / long, 0.0, 1.0) * 2.7 + 0.35) * (0.85 + 0.3 * hash21(vec2f(id, f + sign(q.y))));
+    let reach = 0.62 * sin(clamp(along / long, 0.0, 1.0) * 2.7 + 0.35) * (0.70 + 0.5 * hash21(vec2f(id, f + sign(q.y))));
     let v = abs(q.y) / max(reach, 0.01);
-    let leaf = smoothstep(0.46, 0.10, abs(fract(k) - 0.5) + 0.24 * v * v) * smoothstep(1.05, 0.80, v) * step(0.0, along) * step(along, long);
+    let leaf = smoothstep(0.50, 0.02 + 0.10 * hash21(vec2f(id, f + 3.0)), abs(fract(k) - 0.5) + 0.26 * v * v) * smoothstep(1.05, 0.80, v) * step(0.0, along) * step(along, long);
     let rib = smoothstep(0.030, 0.012, abs(q.y)) * step(0.0, q.x) * step(q.x, long);
     shade = max(shade, max(leaf, rib));
   }
@@ -79,8 +79,12 @@ fn ringShade(p: vec2f, soft: f32) -> f32 {
 }
 
 /// Vinyl in fat stripes, coral and white, with a welded seam round the inside.
-fn vinyl(q: vec3f, n: vec3f, rd: vec3f, sun: f32) -> vec3f {
+fn vinyl(q: vec3f, n0: vec3f, rd: vec3f, sun: f32) -> vec3f {
   let a = atan2(q.z, q.x) + view.ring.w;
+  // Soft vinyl is never quite tight: it puckers toward the welds.
+  let inner = smoothstep(0.02, 0.12, length(q.xz) - MAJOR + MINOR);
+  let pucker = (vnoise(vec2f(a * 13.0, q.y * 9.0)) - 0.5) * 0.10 + sin(a * 46.0 + 3.0 * vnoise(vec2f(a * 5.0, 1.0))) * 0.13 * (1.0 - inner);
+  let n = normalize(n0 + vec3f(-sin(a - view.ring.w), 0.0, cos(a - view.ring.w)) * pucker);
   let k = a / 6.2831853 * 12.0;
   let f = abs(fract(k) - 0.5);
   let red = smoothstep(0.235, 0.265, f) * 1.0;
@@ -178,8 +182,9 @@ fn mosaic(p: vec2f, px: f32, line: f32) -> vec3f {
       face = 0.42;
       sun = 0.30;
     } else {
-      let lane = step(abs(floor(along / TILE) + 0.5), 2.0) * step(0.93, hit.x);
-      let bar = step(abs(hit.x - 1.085), TILE * 2.0) * step(abs(floor(along / TILE) + 0.5), 8.0);
+      let ae = foot * 0.75;
+      let lane = smoothstep(ae, -ae, abs(along) - TILE * 2.0) * smoothstep(-ae, ae, hit.x - TILE * 15.0);
+      let bar = smoothstep(ae, -ae, abs(hit.x - TILE * 18.0) - TILE * 2.0) * smoothstep(ae, -ae, abs(along) - TILE * 8.0);
       tile = mosaic(vec2f(hit.x, along), foot, max(lane, bar));
       sun = 1.0;
       // It is dimmer in the corner where the floor meets the wall.

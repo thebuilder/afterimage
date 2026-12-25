@@ -31,15 +31,22 @@ fn vnoise(p: vec2f) -> f32 {
 
 fn toUv(p: vec2f) -> vec2f { return vec2f(p.x / view.aspect + 0.5, 0.5 - p.y); }
 
-/// The street a little out of focus: a small ring of samples, so lamps are discs.
+/// The street out of focus, as it is when you look at the glass: a disc of
+/// samples in which bright ones count for more, so lamps open into discs.
 fn outside(p: vec2f, r: f32) -> vec3f {
-  var c = textureSampleLevel(street, samp, toUv(p), 0.0).rgb;
-  for (var i = 0; i < 12; i++) {
-    let a = f32(i) * 2.399963;
-    let d = sqrt((f32(i) + 0.7) / 12.0) * r;
-    c += textureSampleLevel(street, samp, toUv(p + vec2f(cos(a), sin(a)) * d), 0.0).rgb;
+  var c = vec3f(0.0);
+  var n = 0.0;
+  let turn = hash21(p * view.res.y) * 0.9;
+  for (var i = 0; i < 28; i++) {
+    let a = f32(i) * 2.399963 + turn;
+    let d = sqrt((f32(i) + 0.5) / 28.0) * r;
+    let k = textureSampleLevel(street, samp, toUv(p + vec2f(cos(a), sin(a)) * d), 0.0).rgb;
+    let l = dot(k, vec3f(0.35, 0.45, 0.20));
+    let w = 1.0 + 5.0 * l * l;
+    c += k * w;
+    n += w;
   }
-  return c / 13.0;
+  return c / n;
 }
 
 struct Drop {
@@ -91,7 +98,8 @@ fn through(under: vec3f, p: vec2f, d: Drop) -> vec3f {
   c += vec3f(0.45, 0.55, 0.75) * smoothstep(0.42, 0.95, r2) * smoothstep(-0.1, -0.9, d.at.y) * 0.22;
   let g = d.at - vec2f(-0.34, 0.42);
   c += vec3f(1.0, 0.97, 0.92) * smoothstep(0.050, 0.010, dot(g, g)) * 0.75;
-  return mix(under, c, d.on);
+  // The smallest are too small to hold a picture and only grey the light.
+  return mix(under, c, d.on * mix(0.45, 1.0, smoothstep(0.0016, 0.0042, d.size)));
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
@@ -107,7 +115,7 @@ fn through(under: vec3f, p: vec2f, d: Drop) -> vec3f {
   // Wiped glass is never quite dry: a skin of water left by the hand bends
   // what is behind it along the strokes.
   let film = vec2f(vnoise(p * vec2f(19.0, 7.0)) - 0.5, vnoise(p * vec2f(17.0, 9.0) + 5.0) - 0.5) * 0.012 * smoothstep(0.1, 0.6, s.r);
-  let clear = outside(p + film, 0.0030);
+  let clear = outside(p + film, 0.0125);
   let soft = textureSampleLevel(haze, samp, uv, 0.0).rgb;
 
   // Fog scatters: the glow behind it, whitened, over the grey of the breath.
@@ -116,7 +124,7 @@ fn through(under: vec3f, p: vec2f, d: Drop) -> vec3f {
   let q1 = mat2x2f(0.83, 0.56, -0.56, 0.83) * p * view.res.y * 0.37;
   let q2 = mat2x2f(0.31, 0.95, -0.95, 0.31) * p * view.res.y * 0.21;
   let grain = (vnoise(q1) - 0.5) * 0.17 + (vnoise(q2) - 0.5) * 0.14;
-  var breath = soft * 0.74 + vec3f(level) * vec3f(0.24, 0.25, 0.28) + vec3f(0.052, 0.060, 0.076);
+  var breath = mix(vec3f(level), soft, 1.35) * 0.86 + vec3f(level) * vec3f(0.10, 0.11, 0.14) + vec3f(0.040, 0.050, 0.070);
   breath *= 1.0 + grain;
   var col = mix(clear, breath, fog);
 

@@ -134,28 +134,33 @@ fn pot(p: vec3f, rd: vec3f, px: f32) -> vec3f {
   // Each shard was set back a hair off true. Throwing rings and thick glaze
   // ripple whatever is mirrored in it.
   let rings = sin(s * 46.0 + 2.0 * vnoise(at * 2.0)) * 0.012 * smoothstep(0.1, 0.4, s);
-  let melt = vec2f(vnoise(at * 4.0) - 0.5, vnoise(at * 4.0 + 9.0) - 0.5) * 0.034 + vec2f(vnoise(at * 14.0) - 0.5, vnoise(at * 14.0 + 4.0) - 0.5) * 0.009;
+  let melt = vec2f(vnoise(at * 4.0) - 0.5, vnoise(at * 4.0 + 9.0) - 0.5) * 0.020 + vec2f(vnoise(at * 14.0) - 0.5, vnoise(at * 14.0 + 4.0) - 0.5) * 0.009;
   n = normalize(n + (vec3f(br.shard.x, 0.0, br.shard.y) * 0.075 + vec3f(melt.x, 0.0, melt.y)) + climb * rings);
 
   // The glaze ran while it was hot: thin and rusty over the lip, sea green down
   // the wall in soft curtains, and deep where it gathered in the well.
-  let curtain = vnoise(out.xz * 3.4 + vec2f(s * 0.8, 3.0)) * 0.55 + vnoise(out.xz * 7.5 + vec2f(s * 1.6, 8.0)) * 0.30 + vnoise(out.xz * 19.0 + vec2f(s * 3.0, 5.0)) * 0.15;
+  // The patterns are laid askew and stirred, so none of them lines up with
+  // the axes it was drawn on.
+  let skew = mat2x2f(0.80, 0.60, -0.60, 0.80);
+  let stir = vec2f(vnoise(at * 3.1 + 1.0), vnoise(at * 3.1 + 6.0)) - 0.5;
+  let way = skew * out.xz + stir * 0.16;
+  let curtain = vnoise(way * 3.4 + vec2f(s * 0.8, 3.3)) * 0.52 + vnoise(way * 7.5 + vec2f(s * 1.6, 8.6)) * 0.28 + vnoise(way * 21.0 + vec2f(s * 2.4, 5.4)) * 0.14 + vnoise(way * 58.0 + vec2f(s * 4.0, 2.7)) * 0.06;
   let cloud = fbm(at * 3.4 + 11.0);
   let deep = smoothstep(0.62, 0.12, s + (cloud - 0.5) * 0.30);
-  let thin = smoothstep(0.78, 1.02, s + (curtain - 0.5) * 0.26 + (vnoise(at * 9.0) - 0.5) * 0.05);
+  let thin = smoothstep(0.78, 1.02, s + (curtain - 0.5) * 0.26 + (vnoise(at * 9.0) - 0.5) * 0.05 + (vnoise(at * 62.0) - 0.5) * 0.045 + (vnoise(way * 58.0 + s * 3.0) - 0.5) * 0.05);
   var glaze = mix(vec3f(0.080, 0.250, 0.205), vec3f(0.028, 0.150, 0.160), smoothstep(0.30, 0.68, curtain) * smoothstep(0.2, 0.5, s));
   glaze = mix(glaze, vec3f(0.003, 0.046, 0.085), deep);
   glaze = mix(glaze, vec3f(0.014, 0.105, 0.125), 0.55 * smoothstep(0.46, 0.70, cloud) * (1.0 - deep * 0.6));
   // Honey where the two met, then bare iron.
-  glaze = mix(glaze, vec3f(0.330, 0.190, 0.060), smoothstep(0.10, 0.45, thin) * 0.75);
-  glaze = mix(glaze, vec3f(0.115, 0.036, 0.014), smoothstep(0.40, 0.95, thin));
+  glaze = mix(glaze, vec3f(0.330, 0.190, 0.060), smoothstep(0.14, 0.30, thin) * 0.80);
+  glaze = mix(glaze, vec3f(0.125, 0.040, 0.015), smoothstep(0.42, 0.74, thin));
   if (!inside) {
     // Outside it is glazed to a hand's breadth above the foot, then raw clay.
     let hem = smoothstep(0.50, 0.53, s + (curtain - 0.5) * 0.22);
     glaze = mix(vec3f(0.150, 0.070, 0.034) * (0.7 + 0.6 * vnoise(at * 60.0)), glaze, hem);
   }
   // Fine crazing, stained with years of tea, coming and going.
-  let craze = smoothstep(px * 1.5 + 0.0022, 0.0004, crazing(at)) * smoothstep(0.38, 0.62, vnoise(at * 2.4 + 20.0));
+  let craze = smoothstep(px * 1.5 + 0.0022, 0.0004, crazing(at)) * smoothstep(0.38, 0.62, vnoise(skew * at * 2.6 + stir * 1.6 + 20.3));
   glaze *= 1.0 - 0.24 * craze * smoothstep(1.0, 0.8, s);
   // Pinholes and iron specks.
   let sc = at * 34.0;
@@ -188,9 +193,13 @@ fn pot(p: vec3f, rd: vec3f, px: f32) -> vec3f {
   if (inside) { clear = over(p, m, 0.03); }
   let wall = vec3f(0.030, 0.085, 0.085) * (0.4 + dif);
   let dull = select(0.0, 1.0, !inside && s < 0.5);
-  let fres = 0.042 + 0.80 * pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 5.0);
-  let seen = mix(wall, room(back(m), 0.020 + 0.05 * vnoise(at * 7.0)), clear);
+  let fres = 0.075 + 0.80 * pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 5.0);
+  let seen = mix(wall, room(back(m), 0.006 + 0.012 * vnoise(at * 7.0)), clear);
   c = mix(c, seen * view.shine, fres * (1.0 - 0.9 * dull));
+
+  // The rounded lip turns some part of itself to the window all the way round.
+  let lipped = smoothstep(0.955, 0.995, s) * smoothstep(0.2, 0.7, base.y);
+  c += vec3f(1.0, 0.95, 0.86) * (pow(max(dot(n, normalize(l - rd)), 0.0), 34.0) * 0.55 + 0.055 * max(dot(base, l), 0.0)) * lipped * view.shine;
 
   // The break itself, and what was poured into it.
   let wide = (0.0068 + 0.0075 * pow(vnoise(at * 7.0 + 2.0), 1.6)) * (0.88 + 0.24 * vnoise(at * 60.0));

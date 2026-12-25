@@ -25,7 +25,7 @@ fn at(p: vec2i, n: vec2i) -> f32 {
   let p = surface.field.xy + (uv - 0.5) * surface.field.z;
   let e = surface.field.z / f32(n.x);
   var slope = vec2f(at(i + vec2i(1, 0), n) - at(i - vec2i(1, 0), n), at(i + vec2i(0, 1), n) - at(i - vec2i(0, 1), n)) / (2.0 * e);
-  slope = clamp(slope, vec2f(-0.45), vec2f(0.45));
+  slope = clamp(slope, vec2f(-0.30), vec2f(0.30));
   var high = at(i, n);
   // Crests wander, or the pattern on the floor would repeat like wallpaper.
   let q = p + 0.16 * vec2f(sin(p.y * 1.1 + surface.time * 0.21), cos(p.x * 0.9 - surface.time * 0.17));
