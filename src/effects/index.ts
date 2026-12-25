@@ -128,6 +128,7 @@ import penroseScene from "./penrose/scene.wgsl"
 import { createIsobar } from "./isobar/pipeline"
 import isobarScene from "./isobar/scene.wgsl"
 import { createGlyph } from "./glyph/pipeline"
+import glyphBoard from "./glyph/board.wgsl"
 import glyphScene from "./glyph/scene.wgsl"
 import { createPapercut } from "./papercut/pipeline"
 import papercutScene from "./papercut/scene.wgsl"
@@ -2328,10 +2329,10 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     },
     accent: "#ff6133",
     controls: [
-      ctl("rows", "Rows", 20, 56, 1, 32),
+      ctl("rows", "Rows", 7, 20, 1, 12),
       ctl("colour", "Colour", 0, 1, 0.01, 1),
     ],
-    create: (setup) => createGlyph(setup, { scene: glyphScene }),
+    create: (setup) => createGlyph(setup, { board: glyphBoard, scene: glyphScene }),
   },
   {
     id: "papercut",

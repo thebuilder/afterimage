@@ -115,7 +115,7 @@ export function multipassSpecs(gpu, tgt) {
     },
     glyph: async () => {
       const { createGlyph } = await import(path.join(root, "src/effects/glyph/pipeline.ts"))
-      return createGlyph({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/glyph/scene.wgsl") })
+      return createGlyph({ gpu, target: tgt, quality: 1 }, { board: await load("src/effects/glyph/board.wgsl"), scene: await load("src/effects/glyph/scene.wgsl") })
     },
     papercut: async () => {
       const { createPapercut } = await import(path.join(root, "src/effects/papercut/pipeline.ts"))
