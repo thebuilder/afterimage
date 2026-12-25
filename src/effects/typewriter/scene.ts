@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
@@ -110,8 +112,10 @@ const SHEET_CM = CANVAS_H / PX_PER_CM
 const TOP = 3.2 // cm from the top of the sheet to the first line
 const LINES = Math.floor((SHEET_CM - TOP - 2) / LH)
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -146,7 +150,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   card(2.2, 5, [1.4, 1.7, 2.1], [7, 3, 1.5])
   card(20, 20, [0.075, 0.068, 0.058], [0, -3, 0])
   card(12, 8, [0.12, 0.1, 0.08], [0, 3, -8])
+  await breathe()
   const env = pmrem.fromScene(envScene, 0.02).texture
+  await breathe()
   pmrem.dispose()
   envScene.traverse((o) => {
     if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose()
@@ -250,11 +256,13 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       )
   }
   softShadow(leatherMat, 7)
+  await breathe()
   const blotter = new THREE.Mesh(new RoundedBoxGeometry(BLOT_W, 0.4, BLOT_D, 2, 0.15), leatherMat)
   blotter.position.set(MX, -0.2, 1)
   blotter.receiveShadow = true
   scene.add(blotter)
 
+  await breathe()
   // ---- Materials of the machine.
   const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.36, 0.022, 0.018), roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.13, envMap: env, envMapIntensity: 0.9 })
   enamel.onBeforeCompile = (sh) => {
@@ -327,6 +335,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
     machine.add(m)
     return m
   }
+  await breathe()
   {
     // Drawn as (-z, y), nose to the left.
     const side = new THREE.Shape()
@@ -346,6 +355,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
       m.position.x = s > 0 ? 13.6 : -14.7
     }
   }
+  await breathe()
   {
     // The deck, drawn as (x, -z).
     const deck = new THREE.Shape()
@@ -370,14 +380,20 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
     m.rotation.x = -Math.PI / 2 + 0.06
     m.position.set(0, 8.6, 0)
   }
+  await breathe()
   // The apron falls from the deck to the keys, with a bright trim along its top.
   const apron = rbox(27.4, 3.9, 0.7, 0.3, enamel, 0, 6.5, 3.35)
   apron.rotation.x = -0.1
+  await breathe()
   rbox(27.2, 0.16, 0.16, 0.07, chrome, 0, 8.05, 3.62)
+  await breathe()
   rbox(27.4, 2.3, 1.3, 0.5, enamel, 0, 1.95, 14.55)
+  await breathe()
   rbox(27.6, 0.5, 25, 0.2, black, 0, 1.0, 1.8) // the tray under it all
   rbox(27.4, 1.6, 0.5, 0.2, black, 0, 3.6, 3.4)
+  await breathe()
   rbox(27.4, 8.0, 0.7, 0.3, enamel, 0, 5.2, -11.0)
+  await breathe()
   for (const s of [-1, 1]) {
     // Slotted screws where the cheeks are held.
     for (const [y, z] of [[2.3, 12.2], [2.3, -9.2], [7.6, -9.2]]) {
@@ -389,12 +405,14 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
       slot.rotation.x = 0.7
     }
   }
+  await breathe()
   for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     const f = cyl(1.1, 0.9, rubber)
     f.position.set(fx * 13, 0.4, 1.5 + fz * 10.5)
     machine.add(f)
   }
 
+  await breathe()
   // A name plate on the front lip.
   {
     const cv = document.createElement("canvas")
@@ -425,6 +443,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   const glyphCv = document.createElement("canvas")
   glyphCv.width = 512
   glyphCv.height = 384
+  await breathe()
   {
     const g = glyphCv.getContext("2d")!
     g.fillStyle = "#050505"
@@ -485,6 +504,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   }
   const caps = new THREE.InstancedMesh(capGeo, capMat, NCAP)
   caps.castShadow = true
+  await breathe()
   const ringGeo = new THREE.TorusGeometry(0.8, 0.1, 8, 28)
   ringGeo.rotateX(Math.PI / 2)
   geos.push(ringGeo)
@@ -515,6 +535,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   aCell.setXY(RET, RET % 8, 5 - Math.floor(RET / 8))
   aCell.needsUpdate = true
   const SPACE_Y = 3.62
+  await breathe()
   const spaceBar = rbox(15, 0.55, 1.0, 0.25, black, 0, SPACE_Y, 13.0)
   const keyDown = new Float32Array(NCAP)
   let spaceDown = 0
@@ -534,6 +555,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   const SEG_H = 5.0
   const C0 = STRIKE.clone().addScaledVector(AXIS, -SEG_H)
   const BAR = Math.hypot(SEG_R, SEG_H)
+  await breathe()
   {
     const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), FRONT, new THREE.Vector3().crossVectors(new THREE.Vector3(1, 0, 0), FRONT))
     const arc = (R: number, r: number, mat: THREE.Material, drop: number) => {
@@ -591,6 +613,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   const inked = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.75, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.3 })
   const wound = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.018, 0.017, 0.019), roughness: 0.7 })
   const spools: THREE.Group[] = []
+  await breathe()
   for (const s of [-1, 1]) {
     const g = new THREE.Group()
     g.position.set(s * 10.5, 8.5, -4.3)
@@ -617,6 +640,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   const ribbon = new THREE.Group()
   machine.add(ribbon)
   let liftRibbon: (k: number) => void = () => {}
+  await breathe()
   {
     const zR = STRIKE.z + 0.34
     // Off the front of one spool, over the guides, round the front of the other.
@@ -679,6 +703,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   // ---- The carriage: platen, knobs, paper, bail and return lever. It moves.
   const carriage = new THREE.Group()
   machine.add(carriage)
+  await breathe()
   {
     const pl = cyl(PLATEN_R, 24.4, rubber, 64)
     pl.rotation.z = Math.PI / 2
@@ -740,6 +765,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
     paddle.name = "lever"
     lever.name = "lever"
   }
+  await breathe()
   // Fixed carriage rail behind it.
   {
     const rail = cyl(0.3, 32, chrome, 16)
@@ -764,12 +790,15 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
       pg.fillRect(rnd() * 1024, rnd() * CANVAS_H, 1 + rnd() * 6, 1)
     }
   }
+  await breathe()
   blankSheet()
   const paperTex = new THREE.CanvasTexture(paperCv)
   paperTex.colorSpace = THREE.SRGBColorSpace
   paperTex.anisotropy = 8
+  await breathe()
   paperTex.wrapT = THREE.ClampToEdgeWrapping
   let dStrike = 0
+  await breathe()
   const paperGeo = (() => {
     const across = 24
     const along = 84
@@ -848,6 +877,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   })()
   geos.push(paperGeo)
   const paperMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: paperTex, roughness: 0.92, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.4 })
+  await breathe()
   paperTex.repeat.set(1, 1 / SHEET_CM)
   // The sheet ends at its top edge: nothing above the top of the canvas.
   paperMat.onBeforeCompile = (sh) => {
@@ -935,6 +965,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   let autoNext = 0.8
   let lastUser = -99
 
+  await breathe()
   // Pre-type the opening so the first frame already shows a page in progress.
   for (let l = 0; l < 3; l++) {
     for (const ch of POEM[l]) {
@@ -946,6 +977,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   }
   feed = line
   autoLine = 3
+  await breathe()
   for (const ch of POEM[3].slice(0, 14)) {
     stamp(ch)
     col++
@@ -1050,23 +1082,18 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
     spaceBar.position.y = SPACE_Y - spaceDown * 0.4
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   placeKeys()
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
@@ -446,12 +448,13 @@ function ball(detail: number) {
 }
 
 /** A reef boulder: a lumpy mass, cleft where the lumps meet. Colour is how deep in a cleft we are. */
-function rockGeometry(base: THREE.BufferGeometry, r: () => number, sx: number, sy: number, sz: number) {
+async function rockGeometry(base: THREE.BufferGeometry, r: () => number, sx: number, sy: number, sz: number) {
   const g = base.clone()
   const p = g.attributes.position as THREE.BufferAttribute
   const o = r() * 100
   const col = new Float32Array(p.count * 3)
   for (let i = 0; i < p.count; i++) {
+    if (i % 400 === 0) await breathe()
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
     const w = noise3(x * 1.1 + o, y * 1.1, z * 1.1 + 5)
     const n = fbm3(x * 1.2 + o, y * 1.2, z * 1.2) - 0.47
@@ -538,16 +541,10 @@ function branchGeometry(r: () => number, flat: boolean) {
   return g
 }
 
-export default function createShoal(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false,
-    powerPreference: "high-performance",
-    preserveDrawingBuffer: false,
-  })
+export default async function createShoal(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -588,7 +585,9 @@ void main() {
 }`,
   })
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), envMat))
+  await breathe()
   const env = pmrem.fromScene(envScene, 0.02).texture
+  await breathe()
   pmrem.dispose()
   envMat.dispose()
 
@@ -610,13 +609,21 @@ void main() {
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.1, 0.42, 0.5), new THREE.Color(0.02, 0.05, 0.05), 0.2)
   scene.add(hemi)
 
+  await breathe()
   // ---- Sand: long dunes and fine ripples, the ripples in the shader.
   const sandGeo = new THREE.PlaneGeometry(170, 170, 240, 240)
+  await breathe()
   sandGeo.rotateX(-Math.PI / 2)
+  await breathe()
   sandGeo.translate(0, 0, -40)
+  await breathe()
   {
     const p = sandGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < p.count; i++) p.setY(i, floorY(p.getX(i), p.getZ(i)))
+    for (let i = 0; i < p.count; i++) {
+      if (i % 4000 === 0) await breathe()
+      p.setY(i, floorY(p.getX(i), p.getZ(i)))
+    }
+    await breathe()
     sandGeo.computeVertexNormals()
   }
   // The sand as it is drawn: between its grid points it is flat, not the smooth curve.
@@ -627,15 +634,20 @@ void main() {
     return a + b < 1 ? h00 + (h10 - h00) * a + (h01 - h00) * b : h11 + (h01 - h11) * (1 - a) + (h10 - h11) * (1 - b)
   }
   const meadow = (x: number, z: number) => fbm3(x * 0.16 + 2.0, 3.3, z * 0.16)
+  await breathe()
   {
     // How much sea grass stands on it, for the shade at its foot.
     const p = sandGeo.attributes.position as THREE.BufferAttribute
     const g = new Float32Array(p.count)
-    for (let i = 0; i < p.count; i++) g[i] = THREE.MathUtils.smoothstep(meadow(p.getX(i), p.getZ(i)), 0.43, 0.52) * (p.getX(i) > -7 && p.getX(i) < 0.5 && p.getZ(i) > 3 ? 0 : 1)
+    for (let i = 0; i < p.count; i++) {
+      if (i % 4000 === 0) await breathe()
+      g[i] = THREE.MathUtils.smoothstep(meadow(p.getX(i), p.getZ(i)), 0.43, 0.52) * (p.getX(i) > -7 && p.getX(i) < 0.5 && p.getZ(i) > 3 ? 0 : 1)
+    }
     sandGeo.setAttribute("aGrass", new THREE.BufferAttribute(g, 1))
   }
   // Everything that stands on the sand: where, and how wide, for the dark round its foot.
   const FEET = 17
+  await breathe()
   const feet = Array.from({ length: FEET }, () => new THREE.Vector3(0, 0, 0))
   const sandMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.5, 0.46, 0.36), roughness: 0.95, metalness: 0, envMap: env, envMapIntensity: 0.25 })
   underwater(sandMat, { ...shared, uFeet: { value: feet } }, {
@@ -733,11 +745,14 @@ void main() {
     [-1.8, 0.0, 0.8, 0.7, 0.45, 0.6],
     [3.6, 0.0, 4.4, 0.55, 0.36, 0.5],
   ]
+  await breathe()
   const fineBall = ball(34)
+  await breathe()
   const farBall = ball(16)
   geos.push(fineBall, farBall)
+  await breathe()
   for (const [x, y, z, sx, sy, sz] of rocks) {
-    const m = new THREE.Mesh(rockGeometry(z > -5 && sx > 1 ? fineBall : farBall, r, sx, sy * 1.25, sz), rockMat)
+    const m = new THREE.Mesh(await rockGeometry(z > -5 && sx > 1 ? fineBall : farBall, r, sx, sy * 1.25, sz), rockMat)
     // Widest at the sand or under it, so it is sunk in and not set down on top.
     m.position.set(x, sandY(x, z) + y - sy * 0.36, z)
     m.rotation.y = r() * 6.28
@@ -749,6 +764,7 @@ void main() {
     stones.push(m)
   }
 
+  await breathe()
   // ---- What grows on them: brain coral, staghorn and sea fans, set down on the
   // boulders by dropping a line from above.
   const drop = new THREE.Raycaster()
@@ -787,7 +803,9 @@ float maze(vec3 p) {
   const brains: [number, number, number][] = [
     [5.6, 3.5, 0.42], [-6.2, 4.6, 0.5], [2.3, 3.6, 0.3], [8.6, -2.6, 0.7], [-3.4, 2.2, 0.36], [-9.2, 2.2, 0.7], [0.6, -3.5, 0.5],
   ]
+  await breathe()
   for (const spot of brains) {
+    await breathe()
     const [x, z, k] = spot
     const g = farBall.clone()
     const p = g.attributes.position as THREE.BufferAttribute
@@ -811,6 +829,7 @@ float maze(vec3 p) {
     scene.add(m)
   }
 
+  await breathe()
   const stagMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, envMap: env, envMapIntensity: 0.3 })
   underwater(stagMat, shared, {
     colorFragment: /* glsl */ `
@@ -846,12 +865,18 @@ float maze(vec3 p) {
     scene.add(im)
   }
   const stagA = branchGeometry(r, false)
+  await breathe()
   const stagB = branchGeometry(r, false)
+  await breathe()
   plant(stagA, stagMat, [[6.6, 2.5, 0.75, 1.2], [4.5, 5.0, 0.55, 3.1], [-5.6, 4.0, 0.7, 0.4], [9.4, -3.6, 1.3, 2.2], [-8.8, 1.2, 1.2, 4.0], [1.6, 1.4, 0.5, 5.2]])
+  await breathe()
   plant(stagB, stagMat, [[7.4, 3.4, 0.6, 0.2], [2.9, 4.9, 0.42, 1.0], [-7.6, 5.0, 0.75, 2.9], [5.7, 1.4, 0.8, 5.0], [-4.4, -7.0, 1.2, 1.7], [-2.6, 1.3, 0.45, 2.0]])
+  await breathe()
   plant(branchGeometry(r, true), fanMat, [[7.1, 1.9, 0.95, 0.3], [-6.6, 3.9, 0.95, -0.4], [8.3, -2.6, 1.5, 0.2], [4.1, 4.0, 0.6, 0.5]])
+  await breathe()
   plant(branchGeometry(r, true), fanMat, [[5.4, 2.2, 0.7, -0.3], [-8.4, 4.4, 1.1, 0.35], [10.8, -3.8, 1.5, -0.2]])
 
+  await breathe()
   // ---- Sea grass in patches, swaying.
   const bladeGeo = new THREE.PlaneGeometry(0.05, 1, 2, 7)
   bladeGeo.translate(0, 0.5, 0)
@@ -894,6 +919,7 @@ float maze(vec3 p) {
   })
   const BLADES = 9000
   const grass = new THREE.InstancedMesh(bladeGeo, grassMat, BLADES)
+  await breathe()
   {
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
@@ -901,7 +927,7 @@ float maze(vec3 p) {
     let k = 0
     let tries = 0
     while (k < BLADES && tries < 90000) {
-      tries++
+      if (tries++ % 500 === 0) await breathe()
       const x = -24 + r() * 44
       const z = -18 + r() * 28
       const patchN = meadow(x, z)
@@ -921,8 +947,10 @@ float maze(vec3 p) {
   grass.frustumCulled = false
   scene.add(grass)
 
+  await breathe()
   // ---- The fish.
   const school = createSchool()
+  await breathe()
   const fishGeo = fishGeometry()
   const swim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FISH * 2), 2)
   swim.setUsage(THREE.DynamicDrawUsage)
@@ -1061,6 +1089,7 @@ float maze(vec3 p) {
     new THREE.ShaderMaterial({ vertexShader: VERT_FS, fragmentShader: frag, uniforms: { ...shared, ...uniforms }, depthTest: false, depthWrite: false })
   const invVP = new THREE.Matrix4()
   const camPos = new THREE.Vector3()
+  await breathe()
   const shaftMat = fsMat(SHAFT_FRAG, { tDepth: { value: hdr.depthTexture }, uInvVP: { value: invVP }, uCam: { value: camPos } })
   const brightMat = fsMat(BRIGHT_FRAG, { tSrc: { value: hdr.texture }, uTexel: { value: new THREE.Vector2() }, uThreshold: { value: 3.0 } })
   const blurMat = fsMat(BLUR_FRAG, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } })
@@ -1137,11 +1166,6 @@ float maze(vec3 p) {
     out.z = camera.position.z + ray.z * t
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   function updateFish(count: number) {
     const { pos, vel, roll, size: sz, phase, fear } = school
     const now = shared.uTime.value
@@ -1175,15 +1199,17 @@ float maze(vec3 p) {
   }
 
   return {
-    async prepare() {
+    async prepare(w, h) {
+      resize(w, h)
       updateFish(MAX_FISH)
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const q = new THREE.Mesh(fsQuad.geometry, mat)
-        q.frustumCulled = false
-        return compileFor(q, fsCam, rt)
-      }
-      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [shaftMat, fsCam, shaftRT],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

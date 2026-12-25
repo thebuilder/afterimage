@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 
 /**
  * A cherry tree grown from one seed: a flared trunk rooted in the ground that
@@ -12,7 +13,7 @@ import * as THREE from "three"
  * sitting on the bark.
  */
 
-export interface Tree {
+interface Tree {
   readonly bark: THREE.BufferGeometry
   /** Per bunch of flowers: position (x, y, z) and size. */
   readonly flowers: Float32Array
@@ -34,7 +35,7 @@ function rng(seed: number) {
   }
 }
 
-export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, sun: THREE.Vector3): Tree {
+export async function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, sun: THREE.Vector3): Promise<Tree> {
   const r = rng(seed)
   // Blossom draws from its own stream, so tuning it never regrows the tree.
   const rb = rng(seed * 7 + 1)
@@ -127,7 +128,8 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
    * and bends away to `d`, so where limbs part they peel off one another and
    * no joint shows.
    */
-  function branch(p: THREE.Vector3, from: THREE.Vector3, d: THREE.Vector3, len: number, r0: number, depth: number) {
+  async function branch(p: THREE.Vector3, from: THREE.Vector3, d: THREE.Vector3, len: number, r0: number, depth: number) {
+    await breathe()
     side.set(r() - 0.5, (r() - 0.5) * 0.8, r() - 0.5).multiplyScalar(len * (depth === 0 ? 0.14 : 0.42))
     // A great limb seen end on looks sawn off, so these stay broadside to us.
     if (depth > 0 && depth < 4) side.z *= 0.25
@@ -170,12 +172,13 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
       // Side limbs leave from a little lower down, still inside the wood.
       const at = c === 0 && depth > 0 ? 1 : depth === 0 ? 0.90 + 0.03 * c : 1 - 0.10 * c - 0.05 * r()
       const start = curve.getPoint(at)
-      branch(start, curve.getTangent(at).lerp(nd, depth === 0 ? 0.45 : c === 0 ? 0 : 0.35).normalize(), nd, nl, cr, depth + 1)
+      await branch(start, curve.getTangent(at).lerp(nd, depth === 0 ? 0.45 : c === 0 ? 0 : 0.35).normalize(), nd, nl, cr, depth + 1)
     }
   }
 
   // Roots: buttresses that spread from the foot of the trunk into the soil.
   const nRoots = 8
+  await breathe()
   for (let k = 0; k < nRoots; k++) {
     const a = (k / nRoots) * Math.PI * 2 + r() * 0.5
     const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a))
@@ -187,13 +190,17 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
     tube(new THREE.CubicBezierCurve3(p0, c1, c2, p3), 0.25, 0.035, 1)
   }
   const lean = new THREE.Vector3(-0.16, 1, 0.03).normalize()
-  branch(root.clone(), new THREE.Vector3(0.10, 1, 0).normalize(), lean, 2.0, 0.43, 0)
+  await breathe()
+  await branch(root.clone(), new THREE.Vector3(0.10, 1, 0).normalize(), lean, 2.0, 0.43, 0)
 
+  await breathe()
   const bark = new THREE.BufferGeometry()
   bark.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
   bark.setAttribute("aThick", new THREE.Float32BufferAttribute(thick, 1))
   bark.setIndex(idx)
+  await breathe()
   bark.computeVertexNormals()
+  await breathe()
 
   // Keep an even sample of the flowers, not the first ones grown.
   const all = fl.length / 4
@@ -205,6 +212,7 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
     order[i] = order[j]
     order[j] = t
   }
+  await breathe()
   const flowers = new Float32Array(count * 4)
   const facing = new Float32Array(count * 3)
   for (let i = 0; i < count; i++) {
@@ -219,6 +227,7 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
   const CELL = 0.24
   const grid = new Map<number, number>()
   const key = (x: number, y: number, z: number) => Math.floor(x / CELL + 512) + Math.floor(y / CELL + 512) * 1024 + Math.floor(z / CELL + 512) * 1048576
+  await breathe()
   for (let i = 0; i < count; i++) {
     const k = key(flowers[i * 4], flowers[i * 4 + 1], flowers[i * 4 + 2])
     grid.set(k, (grid.get(k) ?? 0) + 1)
@@ -229,7 +238,9 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
     [new THREE.Vector3(-0.3, -0.1, 1).normalize(), 0.2],
   ]
   const openness = new Float32Array(count)
+  await breathe()
   for (let i = 0; i < count; i++) {
+    if (i % 1000 === 0) await breathe()
     let light = 0
     for (const [w, share] of ways) {
       let through = 0
@@ -241,5 +252,6 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
     }
     openness[i] = 0.1 + 0.9 * Math.min(1, light * 1.25)
   }
+  await breathe()
   return { bark, flowers, facing, openness, count }
 }

@@ -1,6 +1,8 @@
 // Mounts every effect in real Chromium WebGPU, one page each, and fails on any
 // error the browser raises. The headless renderers read the shaders from disk;
 // only this path runs them through the build, which renames what it likes.
+// It also fails an effect that compiles shaders in the middle of a frame, which
+// draws the right picture and freezes the page for as long as it takes.
 //   npm run check:browser               all of them
 //   npm run check:browser -- lattice koi --shots=out/browser --secs=6 --size=390x844
 import { mkdirSync, writeFileSync } from "node:fs"
@@ -38,6 +40,22 @@ async function mount([id, seconds]) {
   GPUCanvasContext.prototype.configure = function (config) {
     return configure.call(this, { ...config, usage: (config.usage ?? GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC })
   }
+  // Shaders have to be ready before the frame that uses them: `rehearse` sees to
+  // that for vgpu, `compileAhead` for three.js. `build` in the bridge draws the first
+  // frame of a three.js scene and `tick` in the stage all the others.
+  let late = 0
+  Error.stackTraceLimit = 80
+  const { createRenderPipeline } = GPUDevice.prototype
+  GPUDevice.prototype.createRenderPipeline = function (descriptor) {
+    late++
+    return createRenderPipeline.call(this, descriptor)
+  }
+  const { linkProgram } = WebGL2RenderingContext.prototype
+  WebGL2RenderingContext.prototype.linkProgram = function (program) {
+    const { stack } = new Error()
+    if (stack.includes("renderBufferDirect") && /\bat (build|tick) /.test(stack)) late++
+    linkProgram.call(this, program)
+  }
   const canvas = document.querySelector("canvas")
   const { mountStage } = await import("/src/lib/stage.ts")
   const { acquireGpu } = await import("/src/lib/gpu.ts")
@@ -58,6 +76,7 @@ async function mount([id, seconds]) {
   await new Promise((r) => setTimeout(r, seconds * 1000))
   if (failed) return { problem: "threw while drawing" }
   if (!stage.drawn) return { problem: "never drew a frame" }
+  if (late) return { problem: `${late} shaders compiled in the middle of a frame` }
 
   // The canvas texture is only alive in the task that drew it.
   const device = (await acquireGpu()).gpu.gpu

@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { programsReady } from "../three/ahead"
 import { NOISE_GLSL } from "./glsl"
 
 /**
@@ -136,7 +138,7 @@ void main() {
 }
 `
 
-function bake(renderer: THREE.WebGLRenderer, frag: string, size: [number, number], uniforms: Record<string, THREE.IUniform>, mode: number) {
+async function bake(renderer: THREE.WebGLRenderer, frag: string, size: [number, number], uniforms: Record<string, THREE.IUniform>, mode: number) {
   const rt = new THREE.WebGLRenderTarget(size[0], size[1], {
     generateMipmaps: true,
     minFilter: THREE.LinearMipmapLinearFilter,
@@ -157,6 +159,10 @@ function bake(renderer: THREE.WebGLRenderer, frag: string, size: [number, number
   const scene = new THREE.Scene()
   scene.add(quad)
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  // Linked with all the others and waited for off to the side, then drawn.
+  renderer.setRenderTarget(rt)
+  renderer.compile(scene, cam)
+  await programsReady(renderer)
   renderer.setRenderTarget(rt)
   renderer.render(scene, cam)
   renderer.setRenderTarget(null)
@@ -165,9 +171,8 @@ function bake(renderer: THREE.WebGLRenderer, frag: string, size: [number, number
   return rt
 }
 
-function pair(renderer: THREE.WebGLRenderer, frag: string, size: [number, number], uniforms: Record<string, THREE.IUniform>): Baked {
-  const a = bake(renderer, frag, size, uniforms, 0)
-  const b = bake(renderer, frag, size, uniforms, 2)
+async function pair(renderer: THREE.WebGLRenderer, frag: string, size: [number, number], uniforms: Record<string, THREE.IUniform>): Promise<Baked> {
+  const [a, b] = await Promise.all([bake(renderer, frag, size, uniforms, 0), bake(renderer, frag, size, uniforms, 2)])
   return {
     map: a.texture,
     data: b.texture,
@@ -180,28 +185,30 @@ function pair(renderer: THREE.WebGLRenderer, frag: string, size: [number, number
 
 const col = (r: number, g: number, b: number) => ({ value: new THREE.Vector3(r, g, b) })
 
-export function bakeAll(renderer: THREE.WebGLRenderer) {
-  return {
-    floor: pair(renderer, WOOD, [1024, 1024], {
+export async function bakeAll(renderer: THREE.WebGLRenderer) {
+  await breathe()
+  const [floor, desk, plaster, cloth, pages, brass] = await Promise.all([
+    pair(renderer, WOOD, [1024, 1024], {
       uLight: col(0.40, 0.255, 0.145),
       uDark: col(0.20, 0.115, 0.06),
       uBoards: { value: 14 },
       uLen: { value: 1 },
       uSeed: { value: 1.3 },
     }),
-    desk: pair(renderer, WOOD, [1024, 512], {
+    pair(renderer, WOOD, [1024, 512], {
       uLight: col(0.6, 0.4, 0.22),
       uDark: col(0.33, 0.19, 0.09),
       uBoards: { value: 3 },
       uLen: { value: 0 },
       uSeed: { value: 4.9 },
     }),
-    plaster: pair(renderer, PLASTER, [1024, 1024], {
+    pair(renderer, PLASTER, [1024, 1024], {
       uLight: col(0.66, 0.585, 0.455),
       uDark: col(0.57, 0.495, 0.375),
     }),
-    cloth: pair(renderer, CLOTH, [512, 512], {}),
-    pages: pair(renderer, PAGES, [256, 512], {}),
-    brass: pair(renderer, BRASS, [512, 512], {}),
-  }
+    pair(renderer, CLOTH, [512, 512], {}),
+    pair(renderer, PAGES, [256, 512], {}),
+    pair(renderer, BRASS, [512, 512], {}),
+  ])
+  return { floor, desk, plaster, cloth, pages, brass }
 }

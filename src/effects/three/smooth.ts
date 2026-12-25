@@ -48,6 +48,8 @@ export function smoothOut(renderer: THREE.WebGLRenderer) {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   return {
     target,
+    /** For `compileAhead`. */
+    pass: [material, camera, null] as const,
     resize(w: number, h: number) {
       target.setSize(w, h)
       material.uniforms.uPx.value.set(1 / w, 1 / h)

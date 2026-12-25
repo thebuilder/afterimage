@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -627,8 +629,10 @@ class Tail {
   }
 }
 
-export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" })
+export default async function createKite(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -650,11 +654,13 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     vertexShader: /* glsl */ `varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
     fragmentShader: `${SKY_GLSL}\nvarying vec3 vD;\nvoid main() { vec3 d = normalize(vD); gl_FragColor = vec4(skyCol(d), 1.0); }`,
   })
+  await breathe()
   const sky = new THREE.Mesh(new THREE.SphereGeometry(2000, 64, 32), skyMat)
   sky.frustumCulled = false
   sky.renderOrder = -1
   scene.add(sky)
 
+  await breathe()
   // ---- Light.
   const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.92, 0.8), 3.0)
   sun.position.copy(sunW).multiplyScalar(60)
@@ -673,9 +679,12 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   scene.add(sun, sun.target)
   scene.add(new THREE.HemisphereLight(new THREE.Color(0.55, 0.68, 0.95), new THREE.Color(0.62, 0.52, 0.38), 1.0))
 
+  await breathe()
   // ---- Beach.
   const sandGeo = new THREE.PlaneGeometry(220, 160, 220, 160)
+  await breathe()
   sandGeo.rotateX(-Math.PI / 2)
+  await breathe()
   {
     const p = sandGeo.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < p.count; i++) {
@@ -686,6 +695,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     }
     sandGeo.computeVertexNormals()
   }
+  await breathe()
   const sandMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.8, 0.63, 0.42), roughness: 0.95 })
   sandMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared)
@@ -805,6 +815,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- Marram grass on the dunes.
   const grassUniforms = { uTime: shared.uTime, uGust: { value: 1 } }
+  await breathe()
   {
     const blade = new THREE.PlaneGeometry(0.024, 1, 1, 6)
     blade.translate(0, 0.5, 0)
@@ -874,6 +885,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     scene.add(grass)
   }
 
+  await breathe()
   // ---- The kite.
   const ripstop = ripstopTexture()
   const sailMat = new THREE.MeshStandardMaterial({ map: ripstop, roughness: 0.45, side: THREE.DoubleSide })
@@ -904,6 +916,7 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
   const kite = new THREE.Group()
   const sail = new THREE.Mesh(sailGeometry(), sailMat)
   kite.add(sail)
+  await breathe()
   {
     // Carbon spars and the spreader, standing just in front of the sail.
     const carbon = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.35, metalness: 0.2 })
@@ -1117,28 +1130,22 @@ void main() {
     camera.updateProjectionMatrix()
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   return {
-    async prepare() {
-      await compileFor(scene, camera, hdr)
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [cloudMat, fsCam, cloudMap],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       // The clouds, a strip at a time so nothing else waits long for them.
-      const quad = new THREE.Mesh(fsQuad.geometry, cloudMat)
-      quad.frustumCulled = false
-      await compileFor(quad, fsCam, cloudMap)
       while (cloudsTo < cloudMap.width) {
         drawClouds(64)
         await new Promise((r) => setTimeout(r))
       }
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

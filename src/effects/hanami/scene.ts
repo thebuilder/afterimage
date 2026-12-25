@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -430,16 +432,10 @@ function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean, 
 
 const SEED = 77
 
-export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false,
-    powerPreference: "high-performance",
-    preserveDrawingBuffer: false,
-  })
+export default async function createHanami(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   // The tree's own shadow, dappled through the blossom, is drawn once.
@@ -456,7 +452,7 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
   const ROOT = new THREE.Vector3(2.5, -0.06, -0.6)
   const crown = new THREE.Vector3(ROOT.x - 0.9, ROOT.y + 4.2, ROOT.z)
   const sunW = new THREE.Vector3(-0.46, 0.36, -0.81).normalize()
-  const tree = growTree(SEED, ROOT, 34000, sunW)
+  const tree = await growTree(SEED, ROOT, 34000, sunW)
   const wind = new THREE.Vector3()
   const shared: Record<string, THREE.IUniform> = {
     uWind: { value: wind },
@@ -549,6 +545,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   }`
       )
   }
+  await breathe()
   const groundGeo = new THREE.PlaneGeometry(400, 400)
   groundGeo.rotateX(-Math.PI / 2)
   const ground = new THREE.Mesh(groundGeo, groundMat)
@@ -558,6 +555,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
 
   // ---- Grass in front, lit through, and the petals lying in it.
   const rg = rng(17)
+  await breathe()
   {
     const blade = new THREE.PlaneGeometry(0.019, 1, 1, 2)
     blade.translate(0, 0.5, 0)
@@ -600,6 +598,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color()
     let i = 0
     while (i < N) {
+      if (i % 2000 < 4) await breathe()
       // Tufts, thick near us, thinning into the distance and under the trunk.
       const z = 12.7 - 47 * Math.pow(rg(), 1.6)
       const x = 1 + (rg() - 0.5) * (12 + (12.7 - z) * 1.45)
@@ -627,6 +626,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     scene.add(grass)
   }
 
+  await breathe()
   // ---- Bark.
   const barkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.155, 0.112, 0.100), roughness: 0.78, metalness: 0 })
   barkMat.onBeforeCompile = (sh) => {
@@ -706,9 +706,12 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
   const r = rng(91)
   const bunchGeo = bunchGeometry(7)
   bunchGeo.setAttribute("aOpen", new THREE.InstancedBufferAttribute(tree.openness, 1))
+  await breathe()
   const blossomMap = flowerTexture()
+  await breathe()
   const flowerMat = petalMaterial(shared, true, blossomMap, true)
   const flowers = new THREE.InstancedMesh(bunchGeo, flowerMat, tree.count)
+  await breathe()
   {
     const m = new THREE.Matrix4()
     const q = new THREE.Quaternion()
@@ -737,6 +740,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
   }
   flowers.frustumCulled = false
   flowers.castShadow = flowers.receiveShadow = true
+  await breathe()
   flowers.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: blossomMap, alphaTest: 0.5 })
   scene.add(flowers)
 
@@ -744,6 +748,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
   const NP = 2600
   const petalGeo = loosePetalGeometry()
   petalGeo.setAttribute("aOpen", new THREE.InstancedBufferAttribute(new Float32Array(NP).fill(1), 1))
+  await breathe()
   const petalMat = petalMaterial(shared, false, petalTexture())
   const petals = new THREE.InstancedMesh(petalGeo, petalMat, NP)
   petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -757,6 +762,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
     petals.instanceColor!.needsUpdate = true
   }
   scene.add(petals)
+  await breathe()
   {
     // And those already fallen, lying in the grass.
     const N = 2600
@@ -896,11 +902,7 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
     }
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
+  await breathe()
   // Petals already in the air on the first frame.
   for (let i = 0; i < 260; i++) {
     shed(0, null, 0, 0, 0, 0)
@@ -910,14 +912,15 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
   }
 
   return {
-    async prepare() {
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

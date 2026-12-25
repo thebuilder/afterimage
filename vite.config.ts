@@ -59,6 +59,8 @@ interface PageMeta {
   path: string
   image: string
   imageAlt: string
+  /** The effect the page opens on. */
+  id: string
 }
 
 function contentHash(file: string): string {
@@ -86,6 +88,7 @@ function pages(): { file: string; meta: PageMeta }[] {
       ogTitle: title,
       ogDescription: description,
       path: `/${e.id}`,
+      id: e.id,
       image: cardUrl(e.id),
       imageAlt: `${e.name}, a live experiment on Afterimage.`,
     }
@@ -108,8 +111,31 @@ function fill(html: string, m: PageMeta): string {
     .replaceAll("__OG_TITLE__", escapeAttr(m.ogTitle))
     .replaceAll("__OG_DESCRIPTION__", escapeAttr(m.ogDescription))
     .replaceAll("__OG_ALT__", escapeAttr(m.imageAlt))
+    .replaceAll("__THUMB__", escapeAttr(`/thumb/${m.id}.webp?v=${thumbs[m.id]}`))
     .replaceAll("__PAGE_URL__", escapeAttr(url))
     .replaceAll("__OG_IMAGE__", escapeAttr(`${siteUrl()}${m.image}`))
+}
+
+type Bundle = Parameters<Extract<Plugin["generateBundle"], (...args: never[]) => unknown>>[1]
+
+/**
+ * The code of a three.js scene arrives by `import()`, so by itself the browser
+ * only hears of it once the app has loaded and started. The page that opens on
+ * that scene asks for it up front instead, everything the main bundle has not got.
+ */
+function sceneLinks(bundle: Bundle, id: string): string {
+  const chunks = Object.values(bundle).filter((c) => c.type === "chunk")
+  const byName = new Map(chunks.map((c) => [c.fileName, c]))
+  const scene = chunks.find((c) => c.facadeModuleId?.endsWith(`/src/effects/${id}/scene.ts`))
+  const wanted = new Set<string>()
+  const add = (file: string) => {
+    const chunk = byName.get(file)
+    if (!chunk || chunk.isEntry || wanted.has(file)) return
+    wanted.add(file)
+    chunk.imports.forEach(add)
+  }
+  if (scene) add(scene.fileName)
+  return [...wanted].map((file) => `    <link rel="modulepreload" crossorigin href="/${file}" />\n`).join("")
 }
 
 const ogPlugin: Plugin = {
@@ -129,8 +155,9 @@ const ogPlugin: Plugin = {
     if (!index || index.type !== "asset") return
     const template = String(index.source)
     for (const { file, meta } of pages()) {
-      if (file === "index.html") index.source = fill(template, meta)
-      else this.emitFile({ type: "asset", fileName: file, source: fill(template, meta) })
+      const html = fill(template, meta).replace("  </head>", `${sceneLinks(bundle, meta.id)}  </head>`)
+      if (file === "index.html") index.source = html
+      else this.emitFile({ type: "asset", fileName: file, source: html })
     }
   },
 }
@@ -142,6 +169,10 @@ export default defineConfig({
   // One port everywhere: launch.json, shots.sh and the README all assume it.
   server: { port: 5177, strictPort: true },
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+      // vgpu parses every shader anew on each mount. Ours remembers.
+      "@vgpu/wgsl/reflect-source": fileURLToPath(new URL("./src/lib/reflect.ts", import.meta.url)),
+    },
   },
 })

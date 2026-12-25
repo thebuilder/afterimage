@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 import { BACK_Z, FRONT_Z, HALF_X, LINES, noise, smooth, WATER_Y, type Line, type Stretch } from "./layout"
 
 /** The shape of the land: a meadow, a mountain, a river, and what the railway cut and filled. */
@@ -63,7 +64,7 @@ const HORNS = [
 ]
 
 /** Before the railway came. */
-export function wild(x: number, z: number) {
+function wild(x: number, z: number) {
   let h = 1.5 + 0.55 * (noise(x * 0.23 + 4, z * 0.23) - 0.5) + 0.16 * (noise(x * 0.8, z * 0.8 + 9) - 0.5)
   // The village stands on a rise, the pasture on the left rolls.
   h += 0.9 * Math.exp(-((x - 9.4) ** 2) / 9 - ((z + 2.2) ** 2) / 6)
@@ -101,9 +102,8 @@ export function wild(x: number, z: number) {
   return h
 }
 
-export type Bed = "ground" | "bridge" | "tunnel"
 /** What carries the track at each of a line's points. */
-export const BEDS: Record<Stretch, Uint8Array> = { back: survey("back"), lake: survey("lake"), viaduct: survey("viaduct") }
+const BEDS: Record<Stretch, Uint8Array> = { back: survey("back"), lake: survey("lake"), viaduct: survey("viaduct") }
 export const GROUND = 0
 export const BRIDGE = 1
 export const TUNNEL = 2
@@ -144,8 +144,8 @@ export function runs(name: Stretch, kind: number) {
   return out
 }
 
-export const NX = 380
-export const NZ = 230
+const NX = 380
+const NZ = 230
 const W = HALF_X * 2
 const D = FRONT_Z - BACK_Z
 
@@ -178,11 +178,13 @@ function nearest(line: Line, beds: Uint8Array, x: number, z: number) {
   return { d: Math.sqrt(best), y: p[at * 3 + 1], bed: beds[at] }
 }
 
-export function buildGround(): Ground {
+export async function buildGround(): Promise<Ground> {
   const n = (NX + 1) * (NZ + 1)
   const h = new Float32Array(n)
   const near = new Float32Array(n).fill(9)
-  for (let j = 0; j <= NZ; j++)
+  await breathe()
+  for (let j = 0; j <= NZ; j++) {
+    await breathe()
     for (let i = 0; i <= NX; i++) {
       const x = -HALF_X + (W * i) / NX
       const z = BACK_Z + (D * j) / NZ
@@ -198,6 +200,7 @@ export function buildGround(): Ground {
       }
       h[j * (NX + 1) + i] = y
     }
+  }
   const read = (f: Float32Array, x: number, z: number) => {
     const u = Math.min(Math.max(((x + HALF_X) / W) * NX, 0), NX - 1e-3)
     const v = Math.min(Math.max(((z - BACK_Z) / D) * NZ, 0), NZ - 1e-3)
@@ -210,10 +213,13 @@ export function buildGround(): Ground {
   }
   const height = (x: number, z: number) => read(h, x, z)
 
+  await breathe()
   const g = new THREE.PlaneGeometry(W, D, NX, NZ).rotateX(-Math.PI / 2)
   const p = g.attributes.position
   const ao = new Float32Array(n)
+  await breathe()
   for (let k = 0; k < n; k++) {
+    if (k % 1500 === 0) await breathe()
     p.setY(k, h[k])
     const x = p.getX(k)
     const z = p.getZ(k)
@@ -228,9 +234,12 @@ export function buildGround(): Ground {
     }
     ao[k] = open / 10
   }
+  await breathe()
   g.setAttribute("aOpen", new THREE.BufferAttribute(ao, 1))
   g.setAttribute("aNear", new THREE.BufferAttribute(near, 1))
+  await breathe()
   g.computeVertexNormals()
+  await breathe()
   return {
     height,
     track: (x, z) => read(near, x, z),

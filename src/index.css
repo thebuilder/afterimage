@@ -78,6 +78,22 @@
     0 0 32px rgb(0 0 0 / 0.4);
 }
 
+/*
+ * An effect's picture as a wide blur over the whole screen, until the effect
+ * itself has drawn. Blurred at an eighth of the size and then blown up, which
+ * looks the same and costs a phone next to nothing while the feed moves.
+ */
+@utility stand-in {
+  position: absolute;
+  inset: 43.75%;
+  width: 12.5%;
+  height: 12.5%;
+  object-fit: cover;
+  filter: blur(5px);
+  transform: scale(10);
+  will-change: transform;
+}
+
 @utility meta {
   font-family: var(--font-mono);
   font-size: var(--text-meta);

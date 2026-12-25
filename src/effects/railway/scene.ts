@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { ThreeScene } from "../three/bridge"
 import type { FrameInputs } from "../types"
 import { buildGround, runs, TUNNEL } from "./ground"
@@ -44,8 +46,10 @@ function daylight(renderer: THREE.WebGLRenderer) {
   return env
 }
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -55,18 +59,22 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0.2, 0.17, 0.14)
   const camera = new THREE.PerspectiveCamera(26, 1.6, 8, 140)
+  await breathe()
   const env = daylight(renderer)
   const inLake = (o: THREE.Object3D) => void o.layers.enable(1)
 
-  const ground = buildGround()
+  await breathe()
+  const ground = await buildGround()
   const turf = dress(new THREE.MeshStandardMaterial({ envMap: env.texture, roughness: 0.95 }), { carry: ["Open", "Near"], detail: LAND })
   const land = new THREE.Mesh(ground.geometry, turf)
   land.castShadow = land.receiveShadow = true
   scene.add(land)
   inLake(land)
-  const scenery = buildScenery(scene, ground, env.texture, inLake)
+  const scenery = await buildScenery(scene, ground, env.texture, inLake)
+  await breathe()
   const setting = buildSetting(scene, ground)
-  const train = buildTrain(scene, env.texture, inLake)
+  await breathe()
+  const train = await buildTrain(scene, env.texture, inLake)
   const steam = createSteam(scene, SUN)
   const sound = createRailSound()
   setting.water.uniforms.uSun.value.copy(SUN)
@@ -145,6 +153,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const stand = new THREE.Mesh(posts.build(), enamel)
   stand.castShadow = true
   scene.add(stand)
+  await breathe()
   const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 16, 12), bulbMat, seat.length)
   seat.forEach((p, i) => bulbs.setMatrixAt(i, new THREE.Matrix4().makeScale(lamps[i].size, lamps[i].size, lamps[i].size).setPosition(p.x, p.y, p.z)))
   const tint = new THREE.Color()
@@ -333,12 +342,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
+    async prepare(w, h) {
+      resize(w, h)
       pose()
-      renderer.setRenderTarget(lens.hdr)
-      await renderer.compileAsync(scene, camera)
-      await lens.compile()
+      await compileAhead(renderer, [[scene, camera, lens.hdr], ...lens.passes])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

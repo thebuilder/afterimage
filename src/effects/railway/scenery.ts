@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { BRIDGE, GROUND, runs, TUNNEL, type Ground } from "./ground"
 import { BACK_Z, FRONT_Z, HALF_X, LINES, noise, seeded, smooth, STEP, WATER_Y, type Stretch } from "./layout"
@@ -294,7 +295,7 @@ function chalet(k: Kit, rnd: () => number, w: number, d: number, h: number, wood
   for (let i = 0; i <= 12; i++) k.box(0.014, 0.13, 0.014, "#5a3a20", (i / 12 - 0.5) * w * 0.98, lower + 0.065, d * 0.51 + 0.135)
 }
 
-export interface Scenery {
+interface Scenery {
   /** The brass plate, left off where the screen would cut it. */
   plate: THREE.Object3D | null
   /** A glint that runs down the line just chosen: which line, how far along, how bright. */
@@ -303,7 +304,7 @@ export interface Scenery {
 }
 
 /** Everything that stands still. `mirror` marks what the lake should show. */
-export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Texture, mirror: (o: THREE.Object3D) => void): Scenery {
+export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Texture, mirror: (o: THREE.Object3D) => void): Promise<Scenery> {
   const rnd = seeded(9)
   const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ envMap: env, roughness: 0.9, ...o })
   const mats: THREE.Material[] = []
@@ -338,6 +339,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   const beds: THREE.BufferGeometry[] = []
   const ties: THREE.Matrix4[] = []
   const G = 0.15
+  await breathe()
   for (const name of names) {
     for (const kind of [GROUND, BRIDGE])
       for (const [a, b] of runs(name, kind)) {
@@ -358,6 +360,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
           ties.push(new THREE.Matrix4().makeRotationY(Math.atan2(-p.tz, p.tx) + (rnd() - 0.5) * 0.05).setPosition(p.x, p.y - 0.022, p.z))
       }
   }
+  await breathe()
   put(mergeGeometries(tops), shiny)
   put(mergeGeometries(webs), rusty)
   put(mergeGeometries(beds), gravel)
@@ -371,6 +374,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   const rings = new Kit()
   const caps: THREE.BufferGeometry[] = []
   const steel = new Kit()
+  await breathe()
   for (const name of names)
     for (const [a, b] of runs(name, BRIDGE)) {
       if (name !== "lake") {
@@ -435,6 +439,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
         }
       }
     }
+  await breathe()
   put(mergeGeometries(works), stone, true)
   const cap = own(dress(std({ color: "#c4b79d" }), { detail: PAINTED }))
   put(mergeGeometries(caps), cap, true)
@@ -444,6 +449,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   // ---- Tunnel mouths.
   const mouths: THREE.BufferGeometry[] = []
   const dark = own(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.006, 0.006, 0.007) }))
+  await breathe()
   for (const name of names)
     for (const [a, b] of runs(name, TUNNEL))
       for (const [i, dir] of [[a, -1], [b, 1]] as const) {
@@ -479,6 +485,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
         hole.applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, -0.1)))
         scene.add(hole)
       }
+  await breathe()
   if (mouths.length) {
     const g = mergeGeometries(mouths.map((m) => (m.index ? m.toNonIndexed() : m)))
     const q = g.attributes.position
@@ -508,7 +515,9 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     [7.0, -1.3, 0.25, 1.25, 1.0, 0.95], [11.2, -0.4, -0.3, 1.35, 1.05, 1.0], [10.9, -2.5, -0.15, 1.15, 0.95, 0.9], [7.2, -3.4, 0.35, 1.1, 0.9, 0.9],
     [12.0, -4.3, -0.5, 1.0, 0.9, 0.85], [11.6, 1.3, -0.35, 1.05, 0.9, 0.85], [9.6, -4.6, 0.05, 1.0, 0.85, 0.85], [11.0, 5.2, -0.75, 1.1, 0.9, 0.9],
   ]
+  await breathe()
   homes.forEach(([x, z, ry, w, d, h], i) => place(x, z, ry, 0.95, () => chalet(kit, rnd, w, d, h, woods[i % 4], roofs[(i * 3 + 1) % 4], shutters[(i * 5) % 4])))
+  await breathe()
   // The church.
   place(9.1, -1.0, 0.12, 1.0, () => {
     kit.box(0.95, 1.9, 1.7, "#f2ede0", 0, 0.1, 0)
@@ -526,6 +535,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     for (const s of [-1, 1]) for (let i = 0; i < 4; i++) kit.box(0.02, 0.5, 0.16, "#1d2a36", s * 0.476, 0.55, -0.65 + i * 0.38)
     kit.box(0.24, 0.42, 0.03, "#4a2c17", 0, 0.2, 1.31)
   })
+  await breathe()
   // The station: platform, building, canopy, clock.
   {
     const L = LINES.lake
@@ -575,8 +585,10 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     flats.push({ x: p.x, z: p.z - 1.3, r: 1.6 }, { x: p.x - 1.8, z: p.z - 1.0, r: 0.8 }, { x: p.x + 1.8, z: p.z - 1.0, r: 0.8 })
     kit.at = new THREE.Matrix4()
   }
+  await breathe()
   // Sheep on the pasture, a fence round them, a barn.
   place(-10.3, 5.6, 0.3, 0.9, () => chalet(kit, rnd, 1.2, 0.95, 0.85, "#6d4526", "#6f4a3a", "#a8322c"))
+  await breathe()
   for (let i = 0; i < 13; i++) {
     const x = -8.6 + rnd() * 2.0
     const z = 4.8 + rnd() * 1.4
@@ -607,6 +619,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
       }
     }
   }
+  await breathe()
   fence([[-9.1, 6.5], [-6.3, 6.5], [-6.2, 4.6], [-8.9, 4.4], [-9.1, 6.5]])
   fence([[9.9, 4.3], [10.2, 3.95]])
   // A rowing boat and a jetty on the lake.
@@ -615,6 +628,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   kit.add(new THREE.SphereGeometry(0.3, 20, 10, 0, 6.29, Math.PI / 2, Math.PI / 2).scale(1.2, 0.42, 0.45), "#c43d2e", 2.9, WATER_Y + 0.17, 5.2, 0.5)
   kit.add(new THREE.CylinderGeometry(0.27, 0.27, 0.02, 28).scale(1.2, 1, 0.45), "#7a5a3c", 2.9, WATER_Y + 0.13, 5.2, 0.5)
   kit.add(new THREE.TorusGeometry(0.3, 0.018, 6, 28).rotateX(Math.PI / 2).scale(1.2, 1, 0.45), "#d9cdb4", 2.9, WATER_Y + 0.17, 5.2, 0.5)
+  await breathe()
   // Telegraph poles along the back and the lake line.
   for (const [name, side] of [["back", -0.75], ["lake", 0.8]] as const) {
     let last: THREE.Vector3 | null = null
@@ -644,6 +658,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
       last = top
     }
   }
+  await breathe()
   put(kit.build(), painted, true)
 
   // ---- Trees.
@@ -686,8 +701,11 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   const rounds: { m: THREE.Matrix4; c: THREE.Color }[][] = [[], [], []]
   const q = new THREE.Quaternion()
   const Y = new THREE.Vector3(0, 1, 0)
+  await breathe()
   const taken: [number, number, number][] = []
+  await breathe()
   for (let i = 0; i < 26000; i++) {
+    if (i % 500 === 0) await breathe()
     const x = (rnd() - 0.5) * 2 * HALF_X
     const z = BACK_Z + rnd() * (FRONT_Z - BACK_Z)
     const y = ground.height(x, z)
@@ -715,6 +733,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     else c.setRGB(0.075 + 0.11 * t * t, 0.15 + 0.06 * t, 0.02 + 0.012 * rnd())
     ;(fir ? firs : rounds)[i % 3].push({ m, c })
   }
+  await breathe()
   const needles = own(dress(std({ vertexColors: true, side: THREE.DoubleSide }), { detail: "{ float a = tn3(vWPos * 24.0); diffuseColor.rgb *= 0.6 + 0.85 * a; shade = 0.75; if (!gl_FrontFacing) normal = -normal; }" }))
   const leaves = own(dress(std({ vertexColors: true, side: THREE.DoubleSide }), { detail: `if (!gl_FrontFacing) normal = -normal; ${LEAVES}` }))
   const grove = (list: typeof firs, make: (k: number) => THREE.BufferGeometry, mat: THREE.Material, reflected: boolean) =>
@@ -730,7 +749,9 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
       if (reflected) mirror(mesh)
     })
   grove(firs, () => conifer(rnd), needles, true)
+  await breathe()
   grove(rounds, (k) => broadleaf(rnd, 4 + k), leaves, false)
+  await breathe()
   const stems = [...rounds.flat(), ...firs.flat()]
   const stem = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.018, 0.03, 0.4, 6).translate(0, 0.2, 0), own(dress(std({ color: "#5a4434" }))), stems.length)
   stems.forEach((t, i) => stem.setMatrixAt(i, t.m))
@@ -758,6 +779,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   })()
   const blades: { m: THREE.Matrix4; c: THREE.Color }[] = []
   const petals: { m: THREE.Matrix4; c: THREE.Color }[] = []
+  await breathe()
   for (let i = 0; i < 30000 && blades.length < 9000; i++) {
     const x = (rnd() - 0.5) * 2 * (HALF_X - 0.1)
     const z = -4 + rnd() * 13.9
@@ -784,7 +806,9 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     mesh.receiveShadow = true
     scene.add(mesh)
   }
+  await breathe()
   spread(tuft, own(dress(std({ vertexColors: true, side: THREE.DoubleSide }), { detail: "if (!gl_FrontFacing) normal = -normal;" })), blades, false)
+  await breathe()
   spread(new THREE.IcosahedronGeometry(1, 0), own(dress(std({}))), petals, false)
   const boulder = new THREE.IcosahedronGeometry(1, 2)
   {
@@ -797,6 +821,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     boulder.computeVertexNormals()
   }
   const rocks: typeof blades = []
+  await breathe()
   for (let i = 0; i < 9000 && rocks.length < 620; i++) {
     const x = (rnd() - 0.5) * 2 * (HALF_X - 0.3)
     const z = BACK_Z + rnd() * 19.7
@@ -811,6 +836,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     const t = 0.19 + rnd() * 0.13
     rocks.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y - s * 0.12, z), q, new THREE.Vector3(s * (1 + rnd() * 0.5), s, s)), c: new THREE.Color(t, t * 0.96, t * 0.86) })
   }
+  await breathe()
   spread(boulder, own(dress(std({}), { detail: "{ float a = tn3(vWPos * 16.0); diffuseColor.rgb *= 0.6 + 0.7 * a; normal = tilt(normal, (vec3(a, tn3(vWPos * 16.0 + 5.0), tn3(vWPos * 16.0 + 9.0)) - 0.5) * 0.6); }" })), rocks, true)
 
   const table = put(new THREE.PlaneGeometry(90, 34).rotateX(-Math.PI / 2), own(dress(std({ color: "#6f4c33", roughness: 0.42 }), { detail: TABLE })))
@@ -839,6 +865,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
   }
   board((k) => [-HALF_X + 2 * HALF_X * k, FRONT_Z], 170, 0, 1)
   let plate: THREE.Mesh | null = null
+  await breathe()
   // A brass plate on the front, screwed on by whoever built it.
   {
     const c = document.createElement("canvas")
@@ -869,6 +896,7 @@ export function buildScenery(scene: THREE.Scene, ground: Ground, env: THREE.Text
     plate.position.set(6.6, 0.2, FRONT_Z + 0.24)
     texes.push(tex)
   }
+  await breathe()
   board((k) => [HALF_X, FRONT_Z - (FRONT_Z - BACK_Z) * k], 100, 1, 0)
   board((k) => [-HALF_X, BACK_Z + (FRONT_Z - BACK_Z) * k], 100, -1, 0)
 

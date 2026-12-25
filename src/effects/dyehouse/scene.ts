@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -211,6 +213,7 @@ class Cloth {
   cons: Int32Array
   len: Float32Array
   stiff: Float32Array
+  share: Float32Array
   tetherPin: Int32Array
   tetherLen: Float32Array
   geo: THREE.BufferGeometry
@@ -262,12 +265,15 @@ class Cloth {
       this.tetherPin[k] = best
       this.tetherLen[k] = bd * 1.02 + 0.01
     }
-    this.cons = new Int32Array(c)
+    // Kept as places in `pos`, three numbers to a point.
+    this.cons = new Int32Array(c.map((k) => k * 3))
     this.stiff = new Float32Array(s)
     this.len = new Float32Array(s.length)
+    // How the correction is shared: none for a pinned end, all of it for the other.
+    this.share = new Float32Array(c.map((k, i) => (this.inv[k] * s[i >> 1]) / Math.max(1, this.inv[k] + this.inv[c[i ^ 1]])))
     for (let q = 0; q < s.length; q++) {
-      const a = this.cons[q * 2] * 3
-      const b = this.cons[q * 2 + 1] * 3
+      const a = this.cons[q * 2]
+      const b = this.cons[q * 2 + 1]
       this.len[q] = Math.hypot(this.pos[a] - this.pos[b], this.pos[a + 1] - this.pos[b + 1], this.pos[a + 2] - this.pos[b + 2])
     }
     // Geometry.
@@ -343,33 +349,37 @@ class Cloth {
     const cons = this.cons
     const len = this.len
     const stiff = this.stiff
+    const share = this.share
     const inv = this.inv
     const m = len.length
     for (let it = 0; it < iters; it++) {
       for (let q = 0; q < m; q++) {
-        const ia = cons[q * 2]
-        const ib = cons[q * 2 + 1]
-        const wa = inv[ia]
-        const wb = inv[ib]
-        const ws = wa + wb
-        if (ws === 0) continue
-        const a = ia * 3
-        const b = ib * 3
-        const dx = p[b] - p[a]
-        const dy = p[b + 1] - p[a + 1]
-        const dz = p[b + 2] - p[a + 2]
+        const wa = share[q * 2]
+        const wb = share[q * 2 + 1]
+        const a = cons[q * 2]
+        const b = cons[q * 2 + 1]
+        const ax = p[a]
+        const ay = p[a + 1]
+        const az = p[a + 2]
+        const bx = p[b]
+        const by = p[b + 1]
+        const bz = p[b + 2]
+        const dx = bx - ax
+        const dy = by - ay
+        const dz = bz - az
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) + 1e-9
         // Silk barely stretches but folds freely: stretch is corrected, squash only softly.
         let diff = (d - len[q]) / d
         // The pleats are pressed in, so the skip-one ones push back too.
         if (diff < 0 && stiff[q] !== PLEAT) diff *= 0.12
-        const s = (diff * stiff[q]) / ws
-        p[a] += dx * s * wa
-        p[a + 1] += dy * s * wa
-        p[a + 2] += dz * s * wa
-        p[b] -= dx * s * wb
-        p[b + 1] -= dy * s * wb
-        p[b + 2] -= dz * s * wb
+        const ka = diff * wa
+        const kb = diff * wb
+        p[a] = ax + dx * ka
+        p[a + 1] = ay + dy * ka
+        p[a + 2] = az + dz * ka
+        p[b] = bx - dx * kb
+        p[b + 1] = by - dy * kb
+        p[b + 2] = bz - dz * kb
       }
     }
     // Tethers, then the floor.
@@ -675,8 +685,10 @@ void main() {
   gl_FragColor = vec4(SUNC * sum * dt * 0.0030 * (0.6 + 1.6 * pow(max(mu, 0.0), 3.0)), 1.0);
 }`
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
 
@@ -712,6 +724,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   scene.add(floor)
 
   const wallMat = mat(WALL_FRAG, {}, THREE.DoubleSide)
+  await breathe()
   {
     const wall = new THREE.Shape()
     wall.moveTo(-9, 0)
@@ -740,6 +753,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       scene.add(side)
     }
   }
+  await breathe()
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(18, 7), mat(WINDOW_FRAG))
   glass.position.set(0, 3.5, WALL_Z - 0.42)
   scene.add(glass)
@@ -795,6 +809,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     pole.position.set(0, RAIL_Y + 0.045, 0)
     scene.add(pole)
   }
+  await breathe()
   {
     // Vats along the wall, each with a dye standing in it.
     const prof = [[0.0, 0.0], [0.44, 0.0], [0.52, 0.06], [0.60, 0.35], [0.62, 0.66], [0.66, 0.70], [0.67, 0.735], [0.64, 0.75], [0.60, 0.72], [0.585, 0.40]].map(([x, y]) => new THREE.Vector2(x, y))
@@ -828,6 +843,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   sunScene.background = new THREE.Color(1, 1, 1)
   const cloths: Cloth[] = []
   const silks: THREE.Mesh[] = []
+  await breathe()
   for (let i = 0; i < 5; i++) {
     const x = (i - 2) * SPACING
     const z = (i % 2 === 0 ? 0.08 : -0.08) + (i === 2 ? 0.05 : 0)
@@ -842,6 +858,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     silks.push(m)
     scene.add(m)
   }
+  await breathe()
   {
     const m4 = new THREE.Matrix4()
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2)
@@ -937,8 +954,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     camera.updateProjectionMatrix()
   }
 
-  function simulate(dt: number) {
-    const sub = 2
+  /** One frame of cloth, a panel at a time so that settling it can be spread out. */
+  function* panels(dt: number, sub: number) {
     const h = dt / sub
     for (let s = 0; s < sub; s++) {
       simT += h
@@ -951,30 +968,34 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         p[a + 1] += (target.y - p[a + 1]) * 0.5
         p[a + 2] += (target.z - p[a + 2]) * 0.5
       }
-      for (const c of cloths) c.solve(7)
+      for (const c of cloths) {
+        c.solve(7)
+        yield
+      }
     }
     for (const c of cloths) c.updateNormals()
   }
-
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, rt: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(rt)
-    await renderer.compileAsync(root, cam)
+  function simulate(dt: number) {
+    for (const _ of panels(dt, 2));
   }
 
+  await breathe()
   // Let the cloth settle into the draught before the first frame.
-  for (let i = 0; i < 90; i++) simulate(1 / 60)
+  // One pass a step instead of two: near enough, for half the wait.
+  for (let i = 0; i < 90; i++) for (const _ of panels(1 / 60, 1)) await breathe()
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      await compileFor(sunScene, sunCam, tint)
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(airMat, airA), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [sunScene, sunCam, tint],
+        [scene, camera, hdr],
+        [airMat, fsCam, airA],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

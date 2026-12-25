@@ -9,9 +9,11 @@ collection, everything from No. 14 on is a daily drop with a publish date. Scrol
 swipe or press ↓ for older ones; the tick rail on the right and the Archive (with search)
 jump straight to any of them.
 
-Only the screen in view and its two neighbours hold a canvas. Everything further
-away is a flat gradient in the effect's accent colour, so the feed can grow to a
-year of daily effects without a year of GPU surfaces. The interface stays at the
+Only the screen in view and its two neighbours hold a canvas. The one in view is
+built first, the neighbours one at a time once the feed is at rest, and a blur of
+the effect's picture stands in until it has drawn. Everything further away is a
+flat gradient in its accent colour, so the feed can grow to a year of daily
+effects without a year of GPU surfaces. The interface stays at the
 edges: a wordmark, Archive and About at the top, and a small pill at the bottom
 right with Tune (the controls, collapsed by default), Info, pause and
 hide.
@@ -188,6 +190,10 @@ src/
   lib/
     gpu.ts          the one Gpu for the page
     stage.ts        surface lifecycle and the single rAF loop
+    rehearse.ts     compiles an effect's pipelines before its first frame
+    breathe.ts      long work in short slices, so building never holds the page
+    use-mounted.ts  which screens hold a live effect, and when they are built
+    reflect.ts      stands in for vgpu's shader parser and remembers its answers
     utils.ts        `cn`, a falsy-dropping class joiner
   components/
     shader-view.tsx the canvas element every Surface attaches to

@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer, type Pass } from "../three/ahead"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
@@ -578,6 +580,34 @@ void main() {
 
 // Depth from the sun, for the shadow map: the terrain on its own grid over
 // the placed area, and the same chimneys and trees.
+/** Level ground from 0 to `size` both ways. The shaders raise it, so all it carries is where each point stands. */
+function groundGrid(size: number, nx: number, nz: number) {
+  const pos = new Float32Array((nx + 1) * (nz + 1) * 3)
+  const idx = new Uint32Array(nx * nz * 6)
+  let n = 0
+  for (let j = 0; j <= nz; j++)
+    for (let i = 0; i <= nx; i++, n += 3) {
+      pos[n] = (i / nx) * size
+      pos[n + 2] = (j / nz) * size
+    }
+  n = 0
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i
+      const b = a + nx + 1
+      idx[n++] = a
+      idx[n++] = b
+      idx[n++] = a + 1
+      idx[n++] = b
+      idx[n++] = b + 1
+      idx[n++] = a + 1
+    }
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3))
+  geo.setIndex(new THREE.BufferAttribute(idx, 1))
+  return geo
+}
+
 const SUN_TERRAIN_VERT = /* glsl */ `
 ${TERRAIN_GLSL}
 uniform vec2 uRectMin;
@@ -955,8 +985,10 @@ interface Craft {
   spin: number
 }
 
-export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: "high-performance" })
+export default async function createBalloon(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
 
@@ -972,6 +1004,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     uSunOn: { value: 0 },
   }
 
+  await breathe()
   // ---- Sky.
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(3000, 48, 24),
@@ -992,6 +1025,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   )
   sky.frustumCulled = false
   sky.renderOrder = -1
+  await breathe()
   scene.add(sky)
 
   // ---- Terrain: a coarse far grid and a fine near patch, both following the camera.
@@ -1001,9 +1035,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   const NEAR_N = 280
   const nearBox = new THREE.Vector4()
   const makeTerrain = (size: number, segs: number, far: boolean) => {
-    const geo = new THREE.PlaneGeometry(size, size, segs, segs)
-    geo.rotateX(-Math.PI / 2)
-    geo.translate(size / 2, 0, size / 2)
+    const geo = groundGrid(size, segs, segs)
     const mat = new THREE.ShaderMaterial({
       uniforms: { ...shared, uOrigin: { value: new THREE.Vector2() }, uNear: { value: nearBox }, uFar: { value: far ? 1 : 0 } },
       vertexShader: TERRAIN_VERT,
@@ -1014,7 +1046,9 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     scene.add(mesh)
     return mat
   }
+  await breathe()
   const terrainFar = makeTerrain(GRID, GRID_N, true)
+  await breathe()
   const terrainNear = makeTerrain(NEAR, NEAR_N, false)
 
   // ---- Light for the balloons.
@@ -1025,7 +1059,9 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- Balloons: one instanced envelope for all, ours at index 0.
   const N = 26
+  await breathe()
   const envTex = envelopeTexture()
+  await breathe()
   const envMat = new THREE.MeshStandardMaterial({ map: envTex, roughness: 0.75, side: THREE.DoubleSide })
   const sunV = { value: new THREE.Vector3() }
   envMat.onBeforeCompile = (sh) => {
@@ -1054,11 +1090,13 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       )
       .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n  gl_FragColor.rgb = applyHaze(gl_FragColor.rgb, uCam, vEW);")
   }
+  await breathe()
   const envGeo = envelopeGeometry()
   const aDesign = new THREE.InstancedBufferAttribute(new Float32Array(N), 1)
   const aBurn = new THREE.InstancedBufferAttribute(new Float32Array(N), 1)
   envGeo.setAttribute("aDesign", aDesign)
   envGeo.setAttribute("aBurn", aBurn)
+  await breathe()
   const envelopes = new THREE.InstancedMesh(envGeo, envMat, N)
   envelopes.frustumCulled = false
   scene.add(envelopes)
@@ -1084,8 +1122,10 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   const baskets = new THREE.InstancedMesh(basketGeo, [basketMat, basketMat, basketTop, basketMat, basketMat, basketMat], N)
   baskets.frustumCulled = false
   scene.add(baskets)
+  await breathe()
   const crew = new THREE.InstancedMesh(crewGeometry(), crewMat, N)
   crew.frustumCulled = false
+  await breathe()
   scene.add(crew)
   const cableGeo = new THREE.BufferGeometry()
   const rigR: number[] = []
@@ -1149,6 +1189,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   // Twin burners, so two jets that flicker apart.
   const flameMat2 = flameMat.clone()
   flameMat2.uniforms.uSeed.value = 17.3
+  await breathe()
   const flameCard = new THREE.PlaneGeometry(2, 1, 1, 1).translate(0, 0.5, 0)
   for (const m of [flameMat, flameMat2]) {
     const f = new THREE.Mesh(flameCard, m)
@@ -1169,7 +1210,8 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   placeFS.add(placeQuad)
   const placeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   const makeKind = (kind: number, cols: number, rows: number, cell: number, body: THREE.BufferGeometry) => {
-    const rt = new THREE.WebGLRenderTarget(cols, rows, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
+    // Two, so the next placement can be drawn while this one is still on screen.
+    const plates = [0, 1].map(() => new THREE.WebGLRenderTarget(cols, rows, { type: THREE.FloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }))
     const placeMat = new THREE.ShaderMaterial({
       vertexShader: VERT_FS,
       fragmentShader: PLACE_FRAG,
@@ -1177,7 +1219,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       depthTest: false,
       depthWrite: false,
     })
-    const read = { tPlace: { value: rt.texture }, uPlaceSize: { value: new THREE.Vector2(cols, rows) }, uKind: { value: kind } }
+    const read = { tPlace: { value: plates[0].texture }, uPlaceSize: { value: new THREE.Vector2(cols, rows) }, uKind: { value: kind } }
     // Only placed cells are drawn: their texel indices, read back after each placement.
     const slots = new THREE.InstancedBufferAttribute(new Float32Array(cols * rows), 1)
     slots.setUsage(THREE.DynamicDrawUsage)
@@ -1193,27 +1235,56 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     depth.frustumCulled = false
     sunScene.add(depth)
     let last = ""
+    let landed = false
+    let asked: Promise<void> | null = null
+    const land = (key: string) => {
+      let n = 0
+      for (let i = 0; i < cols * rows; i++) if (texels[i * 4 + 3] > 0.5) slots.array[n++] = i
+      slots.needsUpdate = true
+      geo.instanceCount = n
+      plates.reverse()
+      read.tPlace.value = plates[0].texture
+      last = key
+      landed = true
+    }
     return {
-      rt,
+      plates,
       placeMat,
-      // Re-place only when the camera has moved a whole cell.
-      update(cx: number, cz: number) {
+      /** The first placement, read back without waiting on the GPU. */
+      async settle(cx: number, cz: number) {
+        this.update(cx, cz, true)
+        await asked
+      },
+      /**
+       * Re-place only when the camera has moved a whole cell. The list comes
+       * back from the GPU a few frames later, since waiting for it would drop
+       * one, and the old placement stands until then. True once a new one is in.
+       */
+      update(cx: number, cz: number, patient = last !== "") {
         // In steps of four cells, so this happens every few seconds, not every one.
         const x0 = Math.floor((cx / cell - cols / 2) / 4) * 4
         const z0 = Math.floor((cz / cell - rows + 10) / 4) * 4
         const key = `${x0},${z0}`
-        if (key === last) return false
-        last = key
-        placeMat.uniforms.uCell0.value.set(x0, z0)
-        placeQuad.material = placeMat
-        renderer.setRenderTarget(rt)
-        renderer.render(placeFS, placeCam)
-        renderer.readRenderTargetPixels(rt, 0, 0, cols, rows, texels)
-        let n = 0
-        for (let i = 0; i < cols * rows; i++) if (texels[i * 4 + 3] > 0.5) slots.array[n++] = i
-        slots.needsUpdate = true
-        geo.instanceCount = n
-        return true
+        if (key !== last && !asked) {
+          placeMat.uniforms.uCell0.value.set(x0, z0)
+          placeQuad.material = placeMat
+          renderer.setRenderTarget(plates[1])
+          renderer.render(placeFS, placeCam)
+          if (patient)
+            asked = renderer
+              .readRenderTargetPixelsAsync(plates[1], 0, 0, cols, rows, texels)
+              .then(() => land(key))
+              .finally(() => {
+                asked = null
+              })
+          else {
+            renderer.readRenderTargetPixels(plates[1], 0, 0, cols, rows, texels)
+            land(key)
+          }
+        }
+        const fresh = landed
+        landed = false
+        return fresh
       },
       rect: () => {
         const [x0, z0] = last.split(",").map(Number)
@@ -1221,6 +1292,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       },
     }
   }
+  await breathe()
   // A unit lathe for the chimneys: rows packed tight at the cap, from a
   // buried skirt at -0.15 to the top at 1. The vertex shader shapes it.
   const chimneyGeo = (() => {
@@ -1239,8 +1311,9 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   sunRT.depthTexture!.minFilter = sunRT.depthTexture!.magFilter = THREE.NearestFilter
   shared.tSunDepth.value = sunRT.depthTexture!
   shared.uSunTexel.value.set(1 / SUN_W, 1 / SUN_H)
+  await breathe()
   const sunGround = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1, 600, 400).rotateX(-Math.PI / 2).translate(0.5, 0, 0.5),
+    groundGrid(1, 600, 400),
     new THREE.ShaderMaterial({ vertexShader: SUN_TERRAIN_VERT, fragmentShader: DEPTH_FRAG, uniforms: { uRectMin: { value: new THREE.Vector2() }, uRectSize: { value: new THREE.Vector2() } }, side: THREE.DoubleSide })
   )
   sunGround.frustumCulled = false
@@ -1282,6 +1355,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   const START = new THREE.Vector3(0, 0, 0)
   START.y = terrainCPU(0, 0) + 150
   crafts.push({ p: START.clone(), vy: 0, heat: 0.5, burn: 0, design: 0, scale: 30, target: 150, spin: 0 })
+  await breathe()
   for (let i = 1; i < N; i++) {
     // Spread them out so no two envelopes start side by side or stacked in one line of sight.
     const p = new THREE.Vector3()
@@ -1382,23 +1456,25 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     camera.updateProjectionMatrix()
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
+  await breathe()
   // Let the fleet settle into its drift before the first frame.
   for (let i = 0; i < 120; i++) for (const c of crafts) stepCraft(c, 1 / 20, c.p.y - terrainCPU(c.p.x, c.p.z) < c.target && c.vy < 0.3)
 
   return {
-    async prepare() {
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [sunScene, sunCam, sunRT],
+        ...kinds.map((k): Pass => [k.placeMat, placeCam, k.plates[0]]),
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
+      // Where the camera will open, so the first frame finds its chimneys placed.
+      const tall = 1 - THREE.MathUtils.smoothstep(w / h, 0.6, 1.2)
+      for (const k of kinds) await k.settle(crafts[0].p.x - 24 + tall * 24, crafts[0].p.z + 74 + tall * 14)
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -1543,7 +1619,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
         ;(o.material as THREE.Material).dispose()
       }
       for (const k of kinds) {
-        k.rt.dispose()
+        for (const rt of k.plates) rt.dispose()
         k.placeMat.dispose()
       }
       placeQuad.geometry.dispose()

@@ -1,11 +1,12 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { dress } from "./look"
 import { Kit } from "./scenery"
 
 const RAIL = 0.058
 
-export interface Car {
+interface Car {
   group: THREE.Group
   /** Middle of the car behind the front of the train, and half the distance between its bogies. */
   back: number
@@ -15,7 +16,7 @@ export interface Car {
   long: number
 }
 
-export interface Train {
+interface Train {
   cars: Car[]
   length: number
   /** Driving wheel radius: four beats of steam a turn. */
@@ -57,7 +58,7 @@ function wheelGeo(r: number, spokes: number, rim: string, hub: string) {
   return k.build()
 }
 
-export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: THREE.Object3D) => void): Train {
+export async function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: THREE.Object3D) => void): Promise<Train> {
   const mats: THREE.Material[] = []
   const gloss = dress(
     new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, clearcoat: 0.9, clearcoatRoughness: 0.12, envMap: env }),
@@ -114,7 +115,9 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
   const X = (g: THREE.BufferGeometry) => g.rotateZ(-Math.PI / 2)
   const drive = 0.2
   const big = wheelGeo(drive, 12, RED, "#c9c6c0")
+  await breathe()
   const small = wheelGeo(0.115, 9, RED, "#c9c6c0")
+  await breathe()
   const plain = wheelGeo(0.12, 8, "#2a2724", "#8a8680")
 
   // ---- The engine, nose towards +x.
@@ -132,9 +135,12 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
   }
   // Boiler with its bands, smokebox and door.
   p.add(X(new THREE.CylinderGeometry(0.215, 0.215, 1.12, 48)), RED, 0.26, cy, 0)
+  await breathe()
   // The firebox joins it to the cab.
   p.add(new RoundedBoxGeometry(0.4, 0.5, 0.46, 4, 0.07), RED, -0.4, 0.68, 0)
+  await breathe()
   for (const x of [-0.22, -0.5]) m.add(new RoundedBoxGeometry(0.018, 0.508, 0.468, 4, 0.009), GOLD, x, 0.68, 0)
+  await breathe()
   p.add(X(new THREE.CylinderGeometry(0.225, 0.225, 0.32, 48)), BLACK, 0.96, cy, 0)
   p.add(new THREE.SphereGeometry(0.21, 36, 10, 0, 6.2832, 0, Math.PI / 2).rotateZ(-Math.PI / 2).scale(0.24, 1, 1), BLACK, 1.12, cy, 0)
   p.box(0.36, 0.24, 0.3, BLACK, 0.94, 0.5, 0)
@@ -143,6 +149,7 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
   for (const x of [-0.25, 0.08, 0.42, 0.78]) m.add(X(new THREE.CylinderGeometry(0.2205, 0.2205, 0.022, 48)), GOLD, x, cy, 0)
   // Chimney, dome, safety valves, whistle.
   p.add(new THREE.LatheGeometry([[0.12, 0], [0.085, 0.04], [0.068, 0.09], [0.066, 0.2], [0.075, 0.23], [0.09, 0.235], [0.09, 0.262], [0.062, 0.265], [0.05, 0.2]].map(([r, y]) => new THREE.Vector2(r, y)), 36), BLACK, 0.97, cy + 0.205, 0)
+  await breathe()
   m.add(new THREE.TorusGeometry(0.083, 0.012, 8, 36).rotateX(Math.PI / 2), GOLD, 0.97, cy + 0.45, 0)
   m.add(new THREE.LatheGeometry([[0.14, 0], [0.105, 0.035], [0.098, 0.09], [0.085, 0.135], [0.055, 0.17], [0.001, 0.182]].map(([r, y]) => new THREE.Vector2(r, y)), 40), GOLD, 0.42, cy + 0.195, 0)
   p.add(new THREE.LatheGeometry([[0.11, 0], [0.09, 0.03], [0.086, 0.09], [0.05, 0.13], [0.001, 0.14]].map(([r, y]) => new THREE.Vector2(r, y)), 36), RED, 0.68, cy + 0.2, 0)
@@ -170,6 +177,7 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
     p.box(0.011, 0.055, 0.006, BLACK, -0.8 - s * 0.028, 0.61, s * 0.309).box(0.04, 0.011, 0.006, BLACK, -0.8 + s * 0.02, 0.632, s * 0.309).box(0.011, 0.05, 0.006, BLACK, -0.8 + s * 0.022, 0.607, s * 0.309, 0, 0, -s * 0.35)
   }
   p.box(0.025, 0.62, 0.58, RED, -0.55, 0.76, 0).box(0.5, 0.03, 0.56, BLACK, -0.8, 0.46, 0)
+  await breathe()
   {
     const roof = new THREE.Shape()
     for (let i = 0; i <= 16; i++) {
@@ -192,6 +200,7 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
   axle(loco, small, 0.115, 0.93)
   // Rods, a quarter turn apart.
   const rods: { side: THREE.Object3D; main: THREE.Object3D; cross: THREE.Object3D; s: number }[] = []
+  await breathe()
   for (const s of [-1, 1]) {
     const k = new Kit().box(0.94, 0.036, 0.018, "#d2cfc8")
     for (const x of [-0.44, 0, 0.44]) k.add(new THREE.CylinderGeometry(0.034, 0.034, 0.03, 14).rotateX(Math.PI / 2), "#e2dfd8", x, 0, 0)
@@ -203,6 +212,7 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
 
   // ---- The tender.
   const tender = car(2.98, 0.68, 0.38)
+  await breathe()
   {
     const t = new Kit()
     t.box(1.24, 0.1, 0.5, BLACK, 0, 0.3, 0).add(new RoundedBoxGeometry(1.2, 0.42, 0.6, 3, 0.03), RED, 0, 0.58, 0).box(1.22, 0.02, 0.63, BLACK, 0, 0.36, 0)
@@ -227,6 +237,7 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
     for (const x of [-0.38, 0, 0.38]) axle(tender, plain, 0.12, x)
   }
 
+  await breathe()
   // ---- Four coaches, crimson and cream.
   const coachBody = (() => {
     const L = 2.3
@@ -267,6 +278,7 @@ export function buildTrain(scene: THREE.Scene, env: THREE.Texture, mirror: (o: T
     return { paint: k.build(), brass: g.build(), panes: paned(w.build(), 0.715) }
   })()
   let end = 3.76
+  await breathe()
   for (let i = 0; i < 4; i++) {
     const c = car(end + 1.22, 1.22, 0.72)
     mesh(coachBody.paint, gloss, c.group)

@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
@@ -190,14 +192,14 @@ void main() {
 }
 `
 
-function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, rnd: () => number) => void, srgb = true, seed = 7) {
+async function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, rnd: () => number) => void | Promise<void>, srgb = true, seed = 7) {
   const c = document.createElement("canvas")
   c.width = w
   c.height = h
   const g = c.getContext("2d")!
   let s = seed
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  draw(g, rnd)
+  await draw(g, rnd)
   const t = new THREE.CanvasTexture(c)
   if (srgb) t.colorSpace = THREE.SRGBColorSpace
   t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -210,11 +212,12 @@ function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, rnd
  * figure, open pores, and a second map for the varnish (wiped smears and
  * faint wear) used as roughness.
  */
-function walnutTextures() {
+async function walnutTextures() {
   const W = 2048, H = 1024, BOARD = 128
   const boards: number[] = []
-  const map = canvasTex(W, H, (g, rnd) => {
+  const map = await canvasTex(W, H, async (g, rnd) => {
     for (let y = 0; y < H; y += BOARD) {
+      await breathe()
       const k = rnd()
       boards.push(k)
       const r = 52 + k * 26, gg = 30 + k * 15, b = 19 + k * 9
@@ -238,6 +241,7 @@ function walnutTextures() {
       g.clip()
       // Grain lines and a cathedral arch or two.
       for (let i = 0; i < 110; i++) {
+        if (i % 20 === 0) await breathe()
         const y0 = y + rnd() * BOARD
         const amp = 2 + rnd() * 9
         // Whole waves across the sheet, so the grain runs on where it repeats.
@@ -263,6 +267,7 @@ function walnutTextures() {
           g.stroke()
         }
       }
+      await breathe()
       for (let i = 0; i < 2600; i++) {
         g.fillStyle = `rgba(8,4,2,${0.25 + rnd() * 0.35})`
         g.fillRect(rnd() * W, y + rnd() * BOARD, 1.5 + rnd() * 5, 0.8)
@@ -275,7 +280,7 @@ function walnutTextures() {
       g.fillRect(0, y + 2, W, 1)
     }
   })
-  const rough = canvasTex(
+  const rough = await canvasTex(
     512,
     256,
     (g, rnd) => {
@@ -493,16 +498,10 @@ function firGeometry() {
   return g
 }
 
-export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false,
-    powerPreference: "high-performance",
-    preserveDrawingBuffer: false,
-  })
+export default async function createGlobe(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -548,8 +547,10 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   deskCard.rotation.x = -Math.PI / 2
   deskCard.position.y = -1.9
   envScene.add(deskCard)
+  await breathe()
   const env = pmrem.fromScene(envScene, 0.015).texture
   scene.environment = env
+  await breathe()
   envScene.traverse((o) => {
     const m = o as THREE.Mesh
     m.geometry?.dispose()
@@ -573,9 +574,11 @@ export default function createGlobe(canvas: HTMLCanvasElement): ThreeScene {
   scene.add(back)
   scene.add(new THREE.HemisphereLight(new THREE.Color(0.18, 0.22, 0.34), new THREE.Color(0.08, 0.05, 0.03), 0.35))
 
+  await breathe()
   // ---- Room: a walnut desk pushed against a deep window wall, curtains,
   // a couple of things on the desk, the street outside.
-  const wood = walnutTextures()
+  const wood = await walnutTextures()
+  await breathe()
   const deskMat = new THREE.MeshPhysicalMaterial({
     map: wood.map,
     roughnessMap: wood.rough,
@@ -675,8 +678,10 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
   const WZ = -4.5 // the room side of the wall
   const DEPTH = 0.45 // wall thickness
   const X0 = -4.6, X1 = 4.6, Y0 = 0.3, Y1 = 5.8
-  const plaster = plasterTexture()
+  await breathe()
+  const plaster = await plasterTexture()
   plaster.repeat.set(0.22, 0.22)
+  await breathe()
   const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.62, 0.6, 0.55), map: plaster, roughness: 0.92, envMapIntensity: 0.4 })
   const wallShape = new THREE.Shape()
   wallShape.moveTo(-16, -1)
@@ -730,7 +735,7 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
   for (const x of [-2.3, 0, 2.3]) box(0.07, Y1 - Y0, 0.09, x, (Y0 + Y1) / 2, FZ)
   box(X1 - X0, 0.08, 0.09, 0, TY, FZ)
   // Glass with frost creeping in from each pane's lower edge.
-  const frost = frostTexture()
+  const frost = await frostTexture()
   const paneMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.75, 0.82, 0.95), map: frost, transparent: true, depthWrite: false, roughness: 0.35, envMapIntensity: 0.5 })
   const cols = [X0 + FW, -2.3, 0, 2.3, X1 - FW]
   const rows = [Y0 + FW * 1.3, TY, Y1 - FW]
@@ -743,10 +748,11 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     }
 
   // Curtains: heavy rust linen in deep folds, on a brass rod.
-  const linen = linenTexture()
+  const linen = await linenTexture()
   const curtainMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.52, 0.15, 0.09), map: linen, roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.3 })
   softShadow(curtainMat)
   curtainMat.vertexColors = true
+  await breathe()
   const curtainGeo = (() => {
     const H = 6.35
     const g = new THREE.PlaneGeometry(2.4, H, 220, 30)
@@ -776,6 +782,7 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     g.computeVertexNormals()
     return g
   })()
+  await breathe()
   for (const side of [-1, 1]) {
     const c = new THREE.Mesh(curtainGeo, curtainMat)
     c.position.set(side * 5.35, 0.12 + 6.35 / 2, WZ + 0.34)
@@ -789,7 +796,7 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
   scene.add(rod)
 
   // On the desk: two cloth-bound books and a glazed mug.
-  const pages = pagesTexture()
+  const pages = await pagesTexture()
   const pageMat = new THREE.MeshStandardMaterial({ map: pages, roughness: 0.9 })
   const gilt = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.7, 0.3), metalness: 1, roughness: 0.35, envMapIntensity: 1.4 })
   const book = (x: number, y: number, z: number, w: number, h: number, d: number, rot: number, col: THREE.Color) => {
@@ -825,13 +832,17 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     g.rotation.y = rot
     scene.add(g)
   }
+  await breathe()
   book(-2.85, 0, -3.05, 0.85, 0.2, 1.25, 1.42, new THREE.Color(0.06, 0.15, 0.13))
+  await breathe()
   book(-2.9, 0.2, -3.05, 0.76, 0.15, 1.08, 1.74, new THREE.Color(0.36, 0.06, 0.05))
+  await breathe()
   book(-2.8, 0.35, -3.08, 0.62, 0.11, 0.9, 1.5, new THREE.Color(0.42, 0.33, 0.17))
 
   // A candle in a brass stick, burning down.
   const flameVert = /* glsl */ `varying vec2 vQ; void main() { vQ = position.xy; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy; gl_Position = projectionMatrix * c; }`
   const flameTime = { value: 0 }
+  await breathe()
   // The flame itself holds its place in depth, so the lens keeps it whole; its glow does not.
   const flameMat = new THREE.ShaderMaterial({
     uniforms: { uTime: flameTime },
@@ -877,6 +888,7 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
     g.position.set(-1.72, 0, -2.75)
     scene.add(g)
   }
+  await breathe()
   {
     const prof = [
       [0, 0.004],
@@ -1059,6 +1071,7 @@ varying vec3 vGW;`
       .replace("#include <common>", "#include <common>\nvarying vec3 vGW;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\n  vGW = (modelMatrix * vec4(position, 1.0)).xyz;")
   }
+  await breathe()
   const glass = new THREE.Mesh(new THREE.SphereGeometry(1, 128, 96, 0, Math.PI * 2, 0, Math.PI * 0.8), glassMat)
   inner.add(glass)
 
@@ -1067,6 +1080,7 @@ varying vec3 vGW;`
   const RINGS = 28
   const gp: number[] = []
   const gi: number[] = []
+  await breathe()
   for (let r = 0; r <= RINGS; r++) {
     const rr = (r / RINGS) * 0.8
     for (let s = 0; s < SEG; s++) {
@@ -1085,7 +1099,9 @@ varying vec3 vGW;`
   const groundGeo = new THREE.BufferGeometry()
   groundGeo.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3))
   groundGeo.setIndex(gi)
+  await breathe()
   groundGeo.computeVertexNormals()
+  await breathe()
   const snowMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.9, 0.97), roughness: 0.8, envMapIntensity: 0.6 })
   snowMat.onBeforeCompile = (sh) => {
     // Sparkle: a few facets catch the lamp.
@@ -1167,12 +1183,15 @@ varying vec3 vGW;`
     inner.add(g)
     roofs.push({ x, z, hx: (w / 2 + 0.018), hz: d / 2 + 0.018, top: yb + hgt, ridge: rise, rot })
   }
+  await breathe()
   house(-0.36, 0.12, 0.35, 0.17, 0.14, 0.12, 0)
+  await breathe()
   house(0.38, 0.18, -0.4, 0.16, 0.13, 0.11, 1)
   house(-0.2, -0.38, 0.12, 0.15, 0.13, 0.13, 3)
   house(0.43, -0.2, -0.7, 0.14, 0.12, 0.1, 4)
   house(0.02, 0.38, 0.05, 0.13, 0.11, 0.09, 2)
 
+  await breathe()
   // The church: nave, tower, spire, a lit rose window.
   {
     const x = 0.08, z = -0.12, rot = -0.15
@@ -1214,6 +1233,7 @@ varying vec3 vGW;`
     roofs.push({ x: x + Math.sin(rot) * 0.13, z: z + Math.cos(rot) * 0.13, hx: 0.05, hz: 0.05, top: yb + 0.3, ridge: 0.15, rot })
   }
 
+  await breathe()
   // Firs round the edge of the mound, and a few in the village.
   const firGeo = firGeometry()
   const firMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })
@@ -1231,6 +1251,7 @@ varying vec3 vGW;`
     }
     firSpots.push([-0.08, 0.2, 0.7], [0.22, -0.42, 0.9], [-0.48, -0.2, 1.1], [0.25, 0.4, 0.6])
   }
+  await breathe()
   const firs = new THREE.InstancedMesh(firGeo, firMat, firSpots.length)
   {
     const m = new THREE.Matrix4()
@@ -1259,10 +1280,12 @@ varying vec3 vGW;`
     inner.add(pl)
   }
 
+  await breathe()
   // ---- Snow: instanced flakes, plus some silver glitter.
   const snow = new Snow(5600, roofs)
   const NGLIT = Math.floor(snow.n * 0.16)
   const NFLAKE = snow.n - NGLIT
+  await breathe()
   const flakeGeo = new THREE.CircleGeometry(1, 9)
   const flakes = new THREE.InstancedMesh(
     flakeGeo,
@@ -1373,20 +1396,17 @@ varying vec3 vGW;`
     camera.updateProjectionMatrix()
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   return {
-    async prepare() {
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [streetScene, streetCam, street],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

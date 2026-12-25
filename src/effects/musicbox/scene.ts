@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { COMB_Y, CRANK, PIN, PITCH, R, RATIO, RELEASE, TIP_Z, toothLen, toothX, TOUCH } from "./layout"
@@ -59,8 +61,10 @@ function buildRoom(renderer: THREE.WebGLRenderer) {
   return env
 }
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -69,8 +73,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(0.060, 0.042, 0.040)
   const camera = new THREE.PerspectiveCamera(26, 16 / 9, 6, 160)
+  await breathe()
   const env = buildRoom(renderer)
-  const machine = buildMachine(scene, env.texture)
+  await breathe()
+  const machine = await buildMachine(scene, env.texture)
 
   const key = new THREE.DirectionalLight(new THREE.Color(1.0, 0.86, 0.68), 5.2)
   key.position.set(-15, 25, -9)
@@ -111,6 +117,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   bokeh.frustumCulled = false
   scene.add(bokeh)
 
+  await breathe()
   const lens = createLens(renderer, camera.near, camera.far, FADE)
   const sound = createCombSound()
 
@@ -252,11 +259,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      renderer.setRenderTarget(lens.hdr)
-      await renderer.compileAsync(scene, camera)
-      await lens.compile()
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [[scene, camera, lens.hdr], ...lens.passes])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

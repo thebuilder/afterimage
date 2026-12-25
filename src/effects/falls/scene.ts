@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -63,8 +65,10 @@ void main() {
 const TILES = 48
 const DROPS = 420
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.autoClear = false
@@ -124,12 +128,15 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   let simB = half(384, 320, simOpts)
   const simMat = fsMat(SIM_FRAG, { tPrev: { value: null }, uDt: { value: 0 }, uHand: { value: new THREE.Vector4() }, uRad: { value: 0.4 }, uOn: { value: 0 }, uClock: { value: 0 } })
 
+  await breathe()
   // The floor's height, for the pool: depth, ripples round the stones and their reflections.
-  const floor = floorGrid()
+  const floor = await floorGrid()
+  await breathe()
   const floorTex = new THREE.DataTexture(Uint16Array.from(floor, THREE.DataUtils.toHalfFloat), FLOOR_N, FLOOR_N, THREE.RedFormat, THREE.HalfFloatType)
   floorTex.magFilter = floorTex.minFilter = THREE.LinearFilter
   floorTex.needsUpdate = true
 
+  await breathe()
   const U: Record<string, THREE.IUniform> = {
     tFloor: { value: floorTex },
     tBg: { value: bgRT.texture },
@@ -140,7 +147,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     uHalf: { value: new THREE.Vector2(640, 400) },
   }
 
-  const disposeCave = buildCave(scene, U, floor)
+  const disposeCave = await buildCave(scene, U, floor)
   const geos: THREE.BufferGeometry[] = []
   const add = (g: THREE.BufferGeometry, frag: string) => {
     const m = new THREE.ShaderMaterial({ vertexShader: CURTAIN_VERT, fragmentShader: frag, uniforms: U })
@@ -248,26 +255,18 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const ndc = new THREE.Vector3()
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      const compile = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-        renderer.setRenderTarget(target)
-        await renderer.compileAsync(root, cam)
-      }
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const m = new THREE.Mesh(fsQuad.geometry, mat)
-        m.frustumCulled = false
-        return compile(m, fsCam, rt)
-      }
-      await Promise.all([
-        post(heightMat, heightRT),
-        post(valleyMat, bgRT),
-        post(simMat, simA),
-        post(shaftMat, shaftA),
-        post(brightMat, bloomA),
-        post(blurMat, bloomB),
-        post(finalMat, out.target),
-        compile(scene, camera, hdr),
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [heightMat, fsCam, heightRT],
+        [valleyMat, fsCam, bgRT],
+        [simMat, fsCam, simA],
+        [shaftMat, fsCam, shaftA],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        [scene, camera, hdr],
+        out.pass,
       ])
       while (tile < TILES) {
         drawValley(2)

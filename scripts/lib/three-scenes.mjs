@@ -36,6 +36,8 @@ async function bundle(id) {
     configFile: false,
     logLevel: "silent",
     root,
+    // Shader errors are only reported while developing; see openRenderer().
+    define: { "import.meta.env.DEV": "true" },
     resolve: { alias: { "@": path.join(root, "src") } },
     build: {
       write: false,
@@ -62,16 +64,25 @@ export async function openThreeScene(browser, id, width, height) {
   page.on("pageerror", (e) => errors.push(String(e)))
   await page.setContent(`<!doctype html><html><body style="margin:0;background:#000"><canvas id="c" style="display:block;width:${width}px;height:${height}px"></canvas></body></html>`)
   await page.addScriptTag({ content: code })
-  await page.evaluate(() => {
-    const canvas = document.getElementById("c")
-    window.__scene = window.__create(canvas)
-  })
+  await page.evaluate(
+    async ({ width, height }) => {
+      window.__scene = await window.__create(document.getElementById("c"))
+      await window.__scene.prepare(width, height)
+    },
+    { width, height }
+  )
   const step = (frames) =>
     page.evaluate(
-      ({ frames, width, height }) => {
-        const t0 = performance.now()
-        for (const f of frames) window.__scene.render(f, width, height)
-        return performance.now() - t0
+      async ({ frames, width, height }) => {
+        let ms = 0
+        for (const f of frames) {
+          const t0 = performance.now()
+          window.__scene.render(f, width, height)
+          ms += performance.now() - t0
+          // Room for what a scene reads back from the GPU between frames.
+          await new Promise((r) => setTimeout(r))
+        }
+        return ms
       },
       { frames, width, height }
     )

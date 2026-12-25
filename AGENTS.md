@@ -123,14 +123,19 @@ something worth leaving on with the UI hidden. One to three controls.
 
 ## three.js effects
 
-A three.js scene is a module whose default export takes a canvas and returns
-`{ render(inputs, width, height), dispose() }`; see `src/effects/siesta/scene.ts`.
+A three.js scene is a module whose default export takes a canvas and resolves to
+`{ prepare(width, height), render(inputs, width, height), dispose() }`; see
+`src/effects/siesta/scene.ts`.
 `threeEffect()` in `src/effects/three/bridge.ts` turns it into a hero effect: it
 draws on a WebGL canvas that never enters the page and copies each frame into
 the stage's WebGPU canvas, so pointer, fps cap, DPR cap and the Archive all
 work unchanged. three.js loads on demand; keep the scene behind a dynamic
 `import()` so it stays out of the main bundle.
 
+- Building a scene must not freeze the page; see "Loading" below. Make the
+  renderer with `openRenderer()`, put `await breathe()` between the steps of the
+  build and inside its long loops, and list every pass in `prepare()` for
+  `compileAhead()`.
 - Write display-ready pixels: tone-map and sRGB-encode in the scene's last
   pass. The blit changes nothing.
 - Register the scene path in `THREE_SCENES` in `scripts/lib/three-scenes.mjs`,
@@ -142,6 +147,26 @@ work unchanged. three.js loads on demand; keep the scene behind a dynamic
   samples black. Tile in the geometry's UVs instead.
 - Keep the budget: draw the scene at about 2 megapixels and upscale in the
   final pass, render static shadow maps once (`shadowMap.autoUpdate = false`).
+
+## Loading
+
+The next screen is built while someone looks at this one, so whatever holds the
+page or the GPU while loading shows up as a stutter in the wrong effect. All of
+this looks right when it is broken; only `npm run check:browser` notices a shader
+compiled in the middle of a frame, and nothing notices the rest.
+
+- `useMounted` decides which screens hold an effect: the one in view first and by
+  itself, then its neighbours one at a time, only while the feed is at rest.
+- `breathe()` lets the page have a turn once a slice of work is used up. It costs
+  nothing to call, so call it often. No single step should take over 20ms.
+- vgpu effects are rehearsed (`src/lib/rehearse.ts`): a stand-in plays three
+  frames that draw nothing, so their pipelines compile off the page's thread.
+  `create()` therefore runs twice and `render()` gets a frame with only `pass()`.
+  Do not start sound or touch the page from either. A pass that first appears
+  later than those three frames is compiled in the middle of a frame after all.
+- The stage draws one effect per tick, so two on screen take turns.
+- The blur shown until an effect has drawn is its Archive thumb. The built HTML
+  carries the same one, so keep `index.html` and `Screen` in step.
 
 ## The Archive
 

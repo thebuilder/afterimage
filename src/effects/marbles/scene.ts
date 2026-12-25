@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import type { FrameInputs } from "../types"
@@ -411,8 +413,10 @@ function swirlAtlas(): THREE.CanvasTexture {
   return t
 }
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -454,7 +458,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     card(30, 30, [0.09, 0.06, 0.04], new THREE.Vector3(0, -2, 0), new THREE.Vector3(0, 0, 0))
     card(6, 3, [0.5, 0.58, 0.72], new THREE.Vector3(8, 2.5, 5), o)
   }
+  await breathe()
   const env = pmrem.fromScene(envScene, 0.015).texture
+  await breathe()
   pmrem.dispose()
   envScene.traverse((o) => {
     if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose()
@@ -607,7 +613,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     m.receiveShadow = true
     tray.add(m)
   }
+  await breathe()
   box(HW * 2 + 0.6, FLOOR, HD * 2 + 0.6, 0, FLOOR / 2, 0, 0.05)
+  await breathe()
   {
     // The frame in one piece, its edges eased, its corners rounded outside.
     const ring = (hw: number, hd: number, r: number, path: THREE.Path) => {
@@ -635,6 +643,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     m.castShadow = m.receiveShadow = true
     tray.add(m)
   }
+  await breathe()
   for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(3, 0.8, 3, fx * (HW - 1), -0.4, fz * (HD - 1), 0.3)
 
   // ---- The marbles.
@@ -678,6 +687,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   const N = marbles.length
 
+  await breathe()
   const sphere = new THREE.SphereGeometry(1, 48, 32)
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
@@ -723,8 +733,10 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
   const glass = new THREE.InstancedMesh(ballGeo, glassMat, nBall)
   glass.castShadow = true
   glass.frustumCulled = false
+  await breathe()
   const atlas = swirlAtlas()
   const swirlMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: atlas, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, envMap: env, envMapIntensity: 1.0 })
+  await breathe()
   const aRow = new THREE.InstancedBufferAttribute(new Float32Array(counts.swirl), 1)
   swirlMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
@@ -780,7 +792,8 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
   // Traced for the sun's height over the level tray; the lean changes it by a few degrees at most.
   const sinE = L.y
   const cosE = Math.hypot(L.x, L.z)
-  const cmaps = traceCaustics(sinE, cosE)
+  await breathe()
+  const cmaps = await traceCaustics(sinE, cosE)
   const causMat = new THREE.ShaderMaterial({
     vertexShader: CAUSTIC_VERT,
     fragmentShader: CAUSTIC_FRAG,
@@ -799,6 +812,7 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
     blendSrc: THREE.DstColorFactor,
     blendDst: THREE.OneFactor,
   })
+  await breathe()
   const caustics = new THREE.InstancedMesh(causGeo, causMat, nGlass)
   caustics.frustumCulled = false
   caustics.renderOrder = 2
@@ -1047,23 +1061,18 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
     aCausQ.needsUpdate = gi > 0
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   place()
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

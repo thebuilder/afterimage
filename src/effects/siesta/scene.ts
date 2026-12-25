@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js"
 import type { FrameInputs } from "../types"
@@ -360,23 +362,17 @@ function colourByHeight(g: THREE.BufferGeometry, stops: [number, number, number,
   return g
 }
 
-export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false,
-    powerPreference: "high-performance",
-    preserveDrawingBuffer: false,
-  })
+export default async function createSiesta(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.shadowMap.autoUpdate = false
 
-  const tex = bakeAll(renderer)
+  const tex = await bakeAll(renderer)
   const baked: THREE.Texture[] = []
   const blind: BlindUniforms = {
     uSlat: { value: new Array<number>(SLATS).fill(-0.62) },
@@ -405,7 +401,9 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   card(2.0, 1.4, [0.5, 0.3, 0.16], [0.6, 0.01, 1.4], [-HALF_PI, 0, 0])
   card(5, 4, [0.07, 0.075, 0.08], [0, 2.8, 1.5], [HALF_PI, 0, 0])
   card(4, 2.8, [0.05, 0.055, 0.05], [2.1, 1.4, 1.5], [0, -HALF_PI, 0])
+  await breathe()
   const env = pmrem.fromScene(envScene, 0.015)
+  await breathe()
   pmrem.dispose()
 
   // ---- Materials.
@@ -519,6 +517,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     m.receiveShadow = true
     room.add(m)
   }
+  await breathe()
   const rightWall = new THREE.Mesh(scaleUv(new THREE.PlaneGeometry(6, 2.8), 6 / 2.2, 2.8 / 2.2), plasterMat)
   rightWall.rotation.y = -HALF_PI
   rightWall.position.set(RX, 1.4, 3)
@@ -529,8 +528,10 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   ceiling.position.set(-0.5, 2.8, 2.5)
   room.add(ceiling)
 
+  await breathe()
   // Skirting along both walls.
   const skirtBack = new RoundedBoxGeometry(6.1, 0.1, 0.018, 2, 0.004)
+  await breathe()
   boxAt(skirtBack, skirtMat, -0.95, 0.05, 0.009, room).receiveShadow = true
   const skirtRight = new RoundedBoxGeometry(0.018, 0.1, 6, 2, 0.004)
   boxAt(skirtRight, skirtMat, RX - 0.009, 0.05, 3, room).receiveShadow = true
@@ -542,8 +543,10 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   bar(WIN.x1 - WIN.x0, fw, (WIN.x0 + WIN.x1) / 2, WIN.y0 + fw / 2)
   bar(WIN.x1 - WIN.x0, fw, (WIN.x0 + WIN.x1) / 2, WIN.y1 - fw / 2)
   bar(fw, WIN.y1 - WIN.y0, WIN.x0 + fw / 2, (WIN.y0 + WIN.y1) / 2)
+  await breathe()
   bar(fw, WIN.y1 - WIN.y0, WIN.x1 - fw / 2, (WIN.y0 + WIN.y1) / 2)
   bar(MULLION.half * 2, WIN.y1 - WIN.y0, MULLION.x, (WIN.y0 + WIN.y1) / 2)
+  await breathe()
   const sill = boxAt(new RoundedBoxGeometry(WIN.x1 - WIN.x0 + 0.12, 0.028, 0.26, 3, 0.008), deskTopMat, (WIN.x0 + WIN.x1) / 2, WIN.y0 - 0.014, -0.08, room)
   sill.receiveShadow = true
 
@@ -559,6 +562,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- The blind: head rail, 17 crowned slats, ladder tapes, and the wand.
   const slatLen = WIN.x1 - WIN.x0 - 0.024
+  await breathe()
   const slats = new THREE.InstancedMesh(slatGeometry(slatLen), slatMat, SLATS)
   scene.add(slats)
   const head = boxAt(new RoundedBoxGeometry(WIN.x1 - WIN.x0 - 0.01, 0.045, 0.06, 2, 0.006), slatMat, (WIN.x0 + WIN.x1) / 2, WIN.y1 - 0.03, BLIND_Z, scene)
@@ -577,6 +581,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const wandRod = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0055, 0.72, 10), slatMat)
   wandRod.position.y = -0.38
   wand.add(wandRod)
+  await breathe()
   const wandTip = new THREE.Mesh(new THREE.SphereGeometry(0.009, 12, 8), slatMat)
   wandTip.position.y = -0.745
   wand.add(wandTip)
@@ -586,6 +591,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const DESK = { x0: -1.2, x1: 0.72, z0: 0.07, z1: 0.8, top: 0.76 }
   const desk = new THREE.Group()
   room.add(desk)
+  await breathe()
   const topGeo = new RoundedBoxGeometry(DESK.x1 - DESK.x0, 0.034, DESK.z1 - DESK.z0, 3, 0.006)
   // Boards run the length of the desk: turn the grain on the faces that show it.
   const along = (g: THREE.BufferGeometry, u0: number, u1: number) => {
@@ -618,6 +624,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const things = new THREE.Group()
   room.add(things)
 
+  await breathe()
   // A glazed indigo vase with an olive branch.
   const vase = new THREE.Mesh(
     colourByHeight(lathe([
@@ -650,6 +657,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   vase.receiveShadow = true
   things.add(vase)
 
+  await breathe()
   const rand = rng(7)
   const leafGeo = new THREE.SphereGeometry(1, 10, 6)
   leafGeo.scale(0.0075, 0.0012, 0.032)
@@ -695,8 +703,11 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     }
   }
   const neck = VASE.clone().add(new THREE.Vector3(0, 0.26, 0))
+  await breathe()
   branch(neck, new THREE.Vector3(0.25, 1, 0.05), 0.62, 0)
+  await breathe()
   branch(neck, new THREE.Vector3(-0.45, 1, 0.15), 0.5, 0)
+  await breathe()
   branch(neck, new THREE.Vector3(0.75, 0.7, 0.2), 0.42, 0)
   const leaves = new THREE.InstancedMesh(leafGeo, leafMat, leafMatrices.length)
   leafMatrices.forEach((m, i) => leaves.setMatrixAt(i, m))
@@ -714,6 +725,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     [0.215, 0.036, 0.155],
   ]
   let by = 0
+  await breathe()
   bookDims.forEach(([w, h, d], i) => {
     const g = new THREE.Group()
     g.position.y = by + h / 2
@@ -733,6 +745,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   // A terracotta-glazed mug.
   const mug = new THREE.Group()
   mug.position.set(-0.05, DESK.top, 0.62)
+  await breathe()
   const mugBody = new THREE.Mesh(
     colourByHeight(lathe([
       [0.001, 0],
@@ -755,12 +768,14 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   mugBody.castShadow = true
   mugBody.receiveShadow = true
   mug.add(mugBody)
+  await breathe()
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.006, 8, 20, Math.PI), handleMat)
   handle.rotation.z = -HALF_PI
   handle.position.set(0.04, 0.05, 0)
   handle.castShadow = true
   mug.add(handle)
   mug.rotation.y = -0.6
+  await breathe()
   things.add(mug)
 
   // A turned brass candlestick, worn where hands hold it.
@@ -815,6 +830,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   // ---- A rush-seated chair pushed back from the desk, half in the sun.
   const chairMat = std({ color: new THREE.Color(0.23, 0.115, 0.055), roughness: 0.42 }, 0.45)
   const CHAIR = { x: 0.78, z: 1.42, turn: 0.62 }
+  await breathe()
   {
     const chair = new THREE.Group()
     chair.position.set(CHAIR.x, 0, CHAIR.z)
@@ -920,6 +936,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- A flat-woven rug on the boards, where the sun lands.
   const RUG = { x: 0.16, z: 1.98, w: 2.0, d: 1.2, turn: -0.05 }
+  await breathe()
   {
     const c = document.createElement("canvas"), b = document.createElement("canvas")
     c.width = b.width = 2048
@@ -944,6 +961,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     // Drawn knot by knot, four pixels each: the steps of the pattern are the weave's own.
     const px = 4
     for (let x = 0; x < 2048; x += px) {
+      await breathe()
       const [a, m2, u, bw] = strip(x)
       const abrash = 0.93 + 0.10 * rr()
       for (let y = 0; y < 1024; y += px) {
@@ -1003,6 +1021,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     room.add(rug)
   }
 
+  await breathe()
   // ---- On the right wall, a small painting in a dark frame.
   {
     const c = document.createElement("canvas")
@@ -1064,6 +1083,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   }
   const DCX = (DESK.x0 + DESK.x1) / 2
   const DCZ = (DESK.z0 + DESK.z1) / 2
+  await breathe()
   floorPool(pools, DCX, 0, DCZ, (DESK.x1 - DESK.x0) / 2 - 0.05, (DESK.z1 - DESK.z0) / 2 - 0.08, 0.12, 0.55, 0.62)
   for (const [x, z] of [
     [DESK.x0 + 0.06, DESK.z0 + 0.05],
@@ -1111,9 +1131,11 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   scene.add(sun.target)
   const sky2 = new THREE.HemisphereLight(0x9aa9b6, 0x7a5636, 0.58)
   scene.add(sky2)
+  await breathe()
   // Skylight through the blind: a soft area light the size of the window,
   // as bright as the slats are open.
   RectAreaLightUniformsLib.init()
+  await breathe()
   const pane = new THREE.RectAreaLight(0xdfe6ee, 0, WIN.x1 - WIN.x0, WIN.y1 - WIN.y0)
   pane.position.set((WIN.x0 + WIN.x1) / 2, (WIN.y0 + WIN.y1) / 2, -0.02)
   pane.lookAt(pane.position.x, pane.position.y - 0.3, 2)
@@ -1272,27 +1294,23 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     camera.updateProjectionMatrix()
   }
 
-  /** Compile every program for `target` without blocking the page. */
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   return {
     // Shader programs are what keep the first frame waiting (a second or
     // more on some GPUs). compileAsync hands them all to the driver at once
     // and lets them build in parallel, off the main thread where the browser
     // supports it, so the page keeps scrolling meanwhile.
-    async prepare() {
+    async prepare(w, h) {
+      resize(w, h)
       hourSet = 0.5
       setHour(0.5)
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const q = new THREE.Mesh(fsQuad.geometry, mat)
-        q.frustumCulled = false
-        return compileFor(q, fsCam, rt)
-      }
-      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [shaftMat, fsCam, shaftRT],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

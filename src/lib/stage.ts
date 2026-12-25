@@ -1,8 +1,10 @@
 import { frame, surface, type Gpu, type Surface } from "vgpu"
 import type { EffectInstance, FrameInputs, HeroEffect } from "@/effects/types"
+import { yieldToFrames } from "./breathe"
 import { acquireGpu } from "./gpu"
+import { rehearse } from "./rehearse"
 
-export interface StageOptions {
+interface StageOptions {
   /** Internal render scale relative to the CSS box. 1 = native, 0.6 = cheaper. */
   readonly quality?: number
   /** Device pixel ratio ceiling. */
@@ -24,6 +26,8 @@ export interface StageHandle {
   setEffect(effect: HeroEffect): void
   setControls(values: Readonly<Record<string, number>>): void
   setActive(active: boolean): void
+  /** Draw a few frames off screen, spread out, so the screen arrives with a picture on it. */
+  prime(): void
   /** Frames per second, averaged over the last second. */
   readonly fps: number
   /** True once the effect has drawn a frame of its own, not a stand-in, to its canvas. */
@@ -39,13 +43,18 @@ interface Entry {
   instance: EffectInstance
   opts: ResolvedOptions
   active: boolean
+  /** Frames still to draw for `prime()`. */
+  priming: number
   controls: Record<string, number>
   time: number
   pointer: number
   gesture: number
   pressed: boolean
   mouse: [number, number]
+  /** When the frame cap last let a frame through. Moves in whole steps. */
   lastDraw: number
+  /** When the last frame was really drawn, which is what its `dt` counts from. */
+  drawnAt: number
   hasDrawn: boolean
   frames: number
   fpsWindow: number
@@ -55,6 +64,12 @@ interface Entry {
 
 const entries = new Set<Entry>()
 let raf = 0
+
+yieldToFrames(() => [...entries].some((e) => e.active && e.instance.settled !== false))
+
+/** Primed frames: how many, and how far apart. Enough for a simulation to have begun. */
+const PRIME_FRAMES = 8
+const PRIME_STEP_MS = 80
 
 /** One frame of one entry, `dt` after its last. False if the effect threw and was dropped. */
 function draw(e: Entry, dt: number): boolean {
@@ -76,6 +91,7 @@ function draw(e: Entry, dt: number): boolean {
     const v = err as { code?: string; message?: string; where?: string }
     console.error(`vgpu-fail ${e.effect.id} code=${v?.code} where=${v?.where} msg=${v?.message}`)
     e.active = false
+    e.priming = 0
     e.opts.onFail?.()
     return false
   }
@@ -98,8 +114,8 @@ export function photograph(canvas: HTMLCanvasElement): HTMLCanvasElement | null 
   if (!e?.hasDrawn || e.instance.settled === false) return null
   const now = performance.now()
   // A paused effect should not visibly move on for having its picture taken.
-  const dt = e.active ? Math.max(1 / 240, Math.min((now - e.lastDraw) / 1000, 1 / 20)) : 1 / 240
-  e.lastDraw = now
+  const dt = e.active ? Math.max(1 / 240, Math.min((now - e.drawnAt) / 1000, 1 / 20)) : 1 / 240
+  e.lastDraw = e.drawnAt = now
   if (!draw(e, dt)) return null
 
   const scale = Math.min(1, PHOTO_MAX / Math.max(canvas.width, canvas.height))
@@ -127,38 +143,59 @@ export function photograph(canvas: HTMLCanvasElement): HTMLCanvasElement | null 
  * callback fighting over the same device, and each one advances vgpu's frame
  * clock, so time runs as many times too fast as there are canvases. Driving them
  * from here with an explicit `time` per entry keeps each effect on its own clock.
+ *
+ * One entry draws per tick, whoever has waited longest. Two are only live at
+ * once while the feed moves between them, and two full-screen effects in one
+ * tick is what a phone cannot keep up with. In turns the scroll stays smooth.
  */
 function tick(now: number) {
   raf = requestAnimationFrame(tick)
 
-  for (const e of entries) {
-    if (!e.active) continue
-    const minStepMs = e.opts.fps > 0 ? 1000 / e.opts.fps : 0
+  let e: Entry | null = null
+  let longest = 0
+  for (const entry of entries) {
+    const waited = (now - entry.lastDraw) / stepOf(entry)
+    if (waited < 1 || waited <= longest) continue
+    longest = waited
+    e = entry
+  }
+  if (!e) return
+
+  // Each entry advances by its own elapsed time, so a capped tile plays at
+  // the same speed as the hero instead of at cap/refresh speed. The clamp
+  // keeps a backgrounded tab from integrating one enormous step.
+  const dt = e.hasDrawn ? Math.min((now - e.drawnAt) / 1000, 1 / 20) : 1 / 60
+  e.hasDrawn = true
+  e.drawnAt = now
+  // Advance by the step, not to `now`: snapping to `now` quantizes a 24fps
+  // cap up to whole rAF ticks (~20fps). If we fell behind more than one
+  // step, drop the backlog rather than spiraling to catch up.
+  const step = e.active && e.opts.fps > 0 ? 1000 / e.opts.fps : 0
+  e.lastDraw = step > 0 ? e.lastDraw + step : now
+  if (now - e.lastDraw > step) e.lastDraw = now
+  if (e.priming > 0) e.priming--
+
+  if (!draw(e, dt)) return
+
+  e.frames++
+  e.fpsWindow += dt
+  if (e.fpsWindow >= 0.5) {
+    e.fps = e.frames / e.fpsWindow
+    e.frames = 0
+    e.fpsWindow = 0
+  }
+}
+
+/** How long after its last frame an entry wants the next one. Never, while it rests. */
+function stepOf(e: Entry): number {
+  if (e.active) {
     // A little slack, so a 60fps cap on a 60Hz display does not drop the
     // frames whose rAF lands a fraction of a millisecond early.
-    if (minStepMs > 0 && now - e.lastDraw < minStepMs - 2) continue
-
-    // Each entry advances by its own elapsed time, so a capped tile plays at
-    // the same speed as the hero instead of at cap/refresh speed. The clamp
-    // keeps a backgrounded tab from integrating one enormous step.
-    const dt = e.hasDrawn ? Math.min((now - e.lastDraw) / 1000, 1 / 20) : 1 / 60
-    e.hasDrawn = true
-    // Advance by the step, not to `now`: snapping to `now` quantizes a 24fps
-    // cap up to whole rAF ticks (~20fps). If we fell behind more than one
-    // step, drop the backlog rather than spiraling to catch up.
-    e.lastDraw = minStepMs > 0 ? e.lastDraw + minStepMs : now
-    if (now - e.lastDraw > minStepMs) e.lastDraw = now
-
-    if (!draw(e, dt)) continue
-
-    e.frames++
-    e.fpsWindow += dt
-    if (e.fpsWindow >= 0.5) {
-      e.fps = e.frames / e.fpsWindow
-      e.frames = 0
-      e.fpsWindow = 0
-    }
+    return e.opts.fps > 0 ? Math.max(1, 1000 / e.opts.fps - 2) : 1
   }
+  // Still loading: a frame would only be the stand-in.
+  if (e.priming === 0 || e.instance.settled === false) return Number.POSITIVE_INFINITY
+  return e.hasDrawn ? PRIME_STEP_MS : 1
 }
 
 function ensureLoop() {
@@ -221,15 +258,28 @@ export async function mountStage(
   // `dpr: [1, max]` lets the surface track the device pixel ratio but stops it
   // from allocating a 3x buffer on a phone.
   const surf = surface(gpu, canvas, { dpr: [1, opts.maxDpr] })
+  live = () => surf.dispose()
+
+  let instance: EffectInstance
+  try {
+    await rehearse(gpu, surf, effect, opts.quality)
+    if (cancelled) return null
+    instance = effect.create({ gpu, target: surf, quality: opts.quality })
+  } catch (err) {
+    if (cancelled) return null
+    teardown()
+    throw err
+  }
 
   const entry: Entry = {
     gpu,
     canvas,
     surface: surf,
     effect,
-    instance: effect.create({ gpu, target: surf, quality: opts.quality }),
+    instance,
     opts,
     active: false,
+    priming: 0,
     controls: Object.fromEntries(effect.controls.map((c) => [c.key, c.value])),
     time: Math.random() * 40, // stagger, so a grid of cards is not in lockstep
     pointer: 0,
@@ -239,6 +289,7 @@ export async function mountStage(
     // Stagger the first draw across the cap window so 20 tiles capped at the
     // same fps do not all land on the same rAF tick and arrive as a burst.
     lastDraw: performance.now() - Math.random() * (opts.fps > 0 ? 1000 / opts.fps : 0),
+    drawnAt: 0,
     hasDrawn: false,
     frames: 0,
     fpsWindow: 0,
@@ -415,6 +466,9 @@ export async function mountStage(
     },
     setActive(active) {
       entry.active = active
+    },
+    prime() {
+      entry.priming = PRIME_FRAMES
     },
     get fps() {
       return entry.fps

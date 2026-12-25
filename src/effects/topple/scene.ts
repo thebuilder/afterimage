@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
@@ -140,16 +142,10 @@ function paint(x: number, z: number, out: THREE.Color) {
   out.setRGB(p[0] * deep, p[1] * deep, p[2] * deep)
 }
 
-export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false,
-    powerPreference: "high-performance",
-    preserveDrawingBuffer: false,
-  })
+export default async function createTopple(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas, { depth: false, stencil: false, preserveDrawingBuffer: false })
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.shadowMap.enabled = true
@@ -174,7 +170,9 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   card(1.2, 7, [2.6, 2.7, 2.9], [8, 3, -2], [0, 1, 0])
   card(5, 3, [0.9, 0.55, 0.35], [-8, 2, 4], [0, 1, 0])
   card(30, 30, [0.12, 0.12, 0.13], [0, -1, 0], [0, 0, 0])
+  await breathe()
   const env = pmrem.fromScene(envScene, 0.02).texture
+  await breathe()
   pmrem.dispose()
 
   // ---- Lights: one low key raking across the floor, a soft sky.
@@ -237,8 +235,11 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   // ---- Dominoes.
   const COUNT = 1600
   const OPEN = 520
+  await breathe()
   const chain = createChain(COUNT, 2.6, 1.3)
+  await breathe()
   const boxGeo = new RoundedBoxGeometry(W, H, T, 3, 0.036)
+  await breathe()
   const domMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, envMap: env, envMapIntensity: 0.55, clearcoat: 1, clearcoatRoughness: 0.12 })
   domMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
@@ -285,6 +286,7 @@ float fw2 = max(fwidth(fp.x), fwidth(fp.y));
   doms.castShadow = true
   doms.receiveShadow = true
   doms.frustumCulled = false
+  await breathe()
   {
     const col = new THREE.Color()
     for (let i = 0; i < COUNT; i++) {
@@ -315,6 +317,7 @@ float fw2 = max(fwidth(fp.x), fwidth(fp.y));
   scene.add(mirror)
   // Tiny per-board irregularity, so the rows are not machine perfect.
   const r = rng(5)
+  await breathe()
   const jitterYaw = new Float32Array(COUNT).map(() => (r() - 0.5) * 0.06)
 
   // ---- Post.
@@ -433,21 +436,17 @@ float fw2 = max(fwidth(fp.x), fwidth(fp.y));
     reveal.needsUpdate = true
   }
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   return {
-    async prepare() {
+    async prepare(w, h) {
+      resize(w, h)
       updateBoards()
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const q = new THREE.Mesh(fsQuad.geometry, mat)
-        q.frustumCulled = false
-        return compileFor(q, fsCam, rt)
-      }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { BRUSHED, finish, LAPPED, PERLAGE, RINGING, TURNED, VELVET, WOOD, WORN } from "./metal"
@@ -6,7 +7,7 @@ import { NOTES, STEPS, TEETH } from "./tune"
 import { BACK_Z, BED_Y, COMB_BACK, COMB_Y, CRANK, FLOOR_Y, HALF, PIN, PINION_N, PINION_R, PITCH, R, RATIO, TIP_Z, toothLen, toothX, WHEEL_N, WHEEL_R, WHEEL_X } from "./layout"
 
 /** The movement in its box. Everything that turns is moved by `pose`. */
-export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
+export async function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   let seed = 5
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
   const std = (color: [number, number, number], roughness: number, metalness = 1, k = 1) =>
@@ -56,7 +57,9 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const drum = new THREE.Group()
   scene.add(drum)
   const e = 0.07
+  await breathe()
   add(alongX(lathe([[0.3, -HALF], [R - e, -HALF], [R - e * 0.3, -HALF + e * 0.3], [R, -HALF + e], [R, HALF - e], [R - e * 0.3, HALF - e * 0.3], [R - e, HALF], [0.3, HALF]], 180)), barrel, 0, 0, 0, drum).castShadow = true
+  await breathe()
   add(alongX(new THREE.CylinderGeometry(0.24, 0.24, 18.1, 32)), steel, 0.1, 0, 0, drum)
 
   // The tune that is playing stands in line with the teeth. The others wait between them.
@@ -79,6 +82,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const m4 = new THREE.Matrix4()
   const q = new THREE.Quaternion()
   const up = new THREE.Vector3(0, 1, 0)
+  await breathe()
   spots.forEach(([x, a], i) => {
     const d = new THREE.Vector3((rnd() - 0.5) * 0.05, Math.sin(a), Math.cos(a)).normalize()
     m4.compose(new THREE.Vector3(x, Math.sin(a) * (R - 0.01), Math.cos(a) * (R - 0.01)), q.setFromUnitVectors(up, d), new THREE.Vector3(1, 1, 1))
@@ -91,6 +95,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
 
   // ---- The comb: one tooth a note, bent in the vertex shader.
   const N = TEETH.length
+  await breathe()
   const toothGeo = (() => {
     const g = new THREE.BoxGeometry(1, 0.13, 1, 1, 1, 14)
     g.translate(0, -0.065, 0.5)
@@ -147,7 +152,9 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   }
   root.lineTo(toothX(N - 1) + PITCH * 0.6, -back)
   root.closePath()
+  await breathe()
   const barGeo = new THREE.ExtrudeGeometry(root, { depth: 0.3, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 3 })
+  await breathe()
   barGeo.rotateX(-Math.PI / 2)
   // It stands a little proud of the teeth ground out of it.
   const barTop = COMB_Y + 0.1
@@ -174,8 +181,11 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     bridge.lineTo(x0 - 0.16, BED_Y)
   }
   bridge.closePath()
+  await breathe()
   const bridgeGeo = new THREE.ExtrudeGeometry(bridge, { depth: 0.95, bevelEnabled: true, bevelSize: 0.07, bevelThickness: 0.07, bevelSegments: 4, curveSegments: 24 })
+  await breathe()
   add(smooth(bridgeGeo), satin, 0, 0, COMB_BACK - 1.6)
+  await breathe()
   // A fine moulding under the bar.
   add(new RoundedBoxGeometry(15.5, 0.14, 1.35, 3, 0.05), brass, 0, topY - 0.1, COMB_BACK - 1.1)
 
@@ -186,11 +196,13 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const g2 = words.getContext("2d")!
   g2.textAlign = "center"
   g2.textBaseline = "middle"
+  await breathe()
   g2.scale(2, 2)
   g2.font = "italic 700 104px Georgia, 'Times New Roman', serif"
   // The lower lip of each cut catches the light.
   g2.fillStyle = "#fff"
   g2.globalAlpha = 0.6
+  await breathe()
   g2.fillText("Stille Nacht", 514, 68)
   g2.globalAlpha = 1
   g2.fillStyle = "#17120f"
@@ -198,6 +210,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   g2.lineWidth = 1.5
   g2.strokeText("Stille Nacht", 512, 63)
   g2.fillText("Stille Nacht", 512, 63)
+  await breathe()
   const wordsTex = new THREE.CanvasTexture(words)
   wordsTex.anisotropy = 16
   const engraving = new THREE.MeshBasicMaterial({ map: wordsTex, transparent: true, opacity: 0.94, polygonOffset: true, polygonOffsetFactor: -2 })
@@ -218,6 +231,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     return half.rotateX(-Math.PI / 2)
   })()
   const washer = lathe([[0.3, 0], [0.56, 0], [0.6, 0.03], [0.6, 0.08], [0.56, 0.11], [0.3, 0.11]], 48)
+  await breathe()
   const slotFloor = new THREE.CylinderGeometry(0.36, 0.36, 0.06, 32)
   const screw = (x: number, y: number, z: number, size = 1, ring = true) => {
     const g = new THREE.Group()
@@ -232,16 +246,20 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     scene.add(g)
   }
   for (const x of [-6.3, -2.1, 2.1, 6.3]) screw(x, barTop, COMB_BACK - 0.72, 0.9)
+  await breathe()
   // Each foot of the bridge stands on a flange, screwed down.
   const flange = new RoundedBoxGeometry(1.25, 0.16, 1.95, 6, 0.078)
+  await breathe()
   for (let i = 0; i < 5; i++) {
     const x = bw - foot / 2 - i * (span + foot)
     add(flange, satin, x, BED_Y + 0.08, COMB_BACK - 0.72)
     screw(x, BED_Y + 0.16, COMB_BACK - 0.08, 0.5)
   }
 
+  await breathe()
   // ---- The bedplate.
   add(new RoundedBoxGeometry(19.4, 0.5, 12.4, 4, 0.1), plate, 0, BED_Y - 0.25, 1.5)
+  await breathe()
   for (const [x, z] of [[-9.0, 7.0], [9.0, 7.0], [-9.0, -4.0], [9.0, -4.0]]) screw(x, BED_Y, z, 0.95)
 
   // ---- The cocks that carry the axle: a foot, a neck and a round boss.
@@ -259,6 +277,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   })()
   add(cock, brass, -8.35, 0, 0)
   add(cock, brass, 7.9, 0, 0)
+  await breathe()
   add(alongX(lathe([[0, 0.12], [0.26, 0.12], [0.34, 0.06], [0.36, 0], [0.36, -0.1]], 40)), blued, -8.42, 0, 0).rotation.z += Math.PI
 
   // ---- Gears.
@@ -293,14 +312,19 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     g.translate(0, 0, -thick / 2)
     return g.rotateY(Math.PI / 2)
   }
+  await breathe()
   add(gear(WHEEL_R, WHEEL_N, 0.24, 5, 0.62), brass, WHEEL_X, 0, 0, drum)
+  await breathe()
   add(alongX(lathe([[0, 0.34], [0.2, 0.34], [0.5, 0.3], [0.62, 0.22], [0.62, -0.22], [0, -0.22]], 48)), brass, WHEEL_X, 0, 0, drum)
+  await breathe()
   add(alongX(lathe([[0, 0.2], [0.2, 0.2], [0.27, 0.12], [0.28, 0], [0, 0]], 40)), blued, WHEEL_X + 0.32, 0, 0, drum)
 
   const crank = new THREE.Group()
   crank.position.set(0, CRANK.y, CRANK.z)
   scene.add(crank)
+  await breathe()
   add(gear(PINION_R, PINION_N, 0.5, 0, 0), steel, WHEEL_X, 0, 0, crank)
+  await breathe()
   add(alongX(new THREE.CylinderGeometry(0.17, 0.17, 3.0, 24)), steel, 9.85, 0, 0, crank)
   const arm = new THREE.Shape()
   arm.absarc(0, 0, 0.42, Math.PI * 0.62, Math.PI * 2.38, false)
@@ -308,7 +332,9 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   arm.absarc(CRANK.r, 0, 0.29, Math.PI * 0.85, -Math.PI * 0.85, true)
   arm.bezierCurveTo(1.35, -0.32, 0.65, 0.3, -0.13, 0.4)
   arm.closePath()
+  await breathe()
   const armGeo = new THREE.ExtrudeGeometry(arm, { depth: 0.16, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, bevelSegments: 4, curveSegments: 28 })
+  await breathe()
   // Drawn flat with +x towards the handle; stood up so +x becomes +z.
   armGeo.rotateY(-Math.PI / 2)
   add(smooth(armGeo), brass, CRANK.x, 0, 0, crank)
@@ -321,6 +347,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const knob = new THREE.Group()
   knob.position.set(CRANK.x + 0.05, 0, CRANK.r)
   crank.add(knob)
+  await breathe()
   add(alongX(lathe(grip, 56)), ivory, 0.02, 0, 0, knob)
   // The bracket the crank shaft runs in.
   const bracket = add(cock, brass, 9.35, CRANK.y - 0.02, CRANK.z)
@@ -330,8 +357,11 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const mid = new THREE.Group()
   mid.position.set(0, 0.55, -Math.sqrt((WHEEL_R + 0.42) ** 2 - 0.55 ** 2))
   scene.add(mid)
+  await breathe()
   add(gear(0.42, 12, 0.4, 0, 0), steel, WHEEL_X, 0, 0, mid)
+  await breathe()
   add(gear(1.35, 48, 0.16, 4, 0.36), brass, 7.7, 0, 0, mid)
+  await breathe()
   add(alongX(new THREE.CylinderGeometry(0.12, 0.12, 3.2, 20)), steel, 8.0, 0, 0, mid)
   // It runs in a cock of its own.
   add(cock, brass, 9.3, mid.position.y, mid.position.z).scale.set(0.8, (mid.position.y - BED_Y) / -BED_Y, 0.5)
@@ -342,6 +372,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   add(new THREE.CylinderGeometry(0.09, 0.09, 4.6, 16), steel, 0, -0.4, 0, fan)
   for (const s of [-1, 1]) add(new RoundedBoxGeometry(0.8, 1.1, 0.05, 2, 0.02), brass, s * 0.48, 1.35, 0, fan)
 
+  await breathe()
   // The fan's post and the arm that holds its spindle upright.
   add(lathe([[0, BED_Y], [0.34, BED_Y], [0.34, BED_Y + 0.12], [0.2, BED_Y + 0.22], [0.15, BED_Y + 0.5], [0.15, 1.95], [0.22, 2.0], [0.22, 2.2], [0, 2.2]], 32), brass, 6.5, 0, fan.position.z)
   add(new THREE.CapsuleGeometry(0.13, 1.4, 12, 28).rotateZ(Math.PI / 2), brass, 7.1, 2.16, fan.position.z)
@@ -372,6 +403,7 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     return g
   }
   const button = new THREE.SphereGeometry(0.17, 20, 12)
+  await breathe()
   const buttons = (w: number, h: number, parent: THREE.Object3D) => {
     // Pleats cross where a and b are both whole.
     for (let i = -20; i <= 20; i++)
@@ -389,14 +421,20 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     for (let i = 0; i < p.count; i++) p.setX(i, THREE.MathUtils.clamp(p.getX(i), lo, hi))
     return g
   }
+  await breathe()
   const backPad = add(trim(pad(34, wallH), -13.9, 17), velvet, 0, wallTop - wallH / 2, BACK_Z - 0.6)
+  await breathe()
   buttons(34, wallH, backPad)
+  await breathe()
   const leftPad = add(trim(pad(26, wallH), -13, 11.9), velvet, -13.6, wallTop - wallH / 2, 4)
   leftPad.rotation.y = Math.PI / 2
+  await breathe()
   buttons(26, wallH, leftPad)
+  await breathe()
   // The bed is loose cloth, pressed flat where the plate stands and gathered into soft folds round it.
   const cloth = new THREE.PlaneGeometry(58, 46, 320, 250).translate(9, -8, 0)
   const cp = cloth.attributes.position
+  await breathe()
   for (let i = 0; i < cp.count; i++) {
     const x = cp.getX(i)
     const y = cp.getY(i)
@@ -413,7 +451,9 @@ export function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
     const rise = 1.1 + free * h * 1.15 + lip
     cp.setZ(i, THREE.MathUtils.lerp(rise, Math.min(rise, 0.62), hollow))
   }
+  await breathe()
   cloth.computeVertexNormals()
+  await breathe()
   const floorPad = add(cloth, velvet, 0, FLOOR_Y - 0.1, 6)
   floorPad.rotation.x = -Math.PI / 2
   add(new RoundedBoxGeometry(44.4, 1.0, 1.3, 4, 0.22), wood, 7.8, wallTop + 0.3, BACK_Z - 0.75)

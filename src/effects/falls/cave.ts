@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 import { fbm3, noise3, NOISE_GLSL } from "./noise"
 import { MOUTH_GLSL } from "./water"
 
@@ -127,7 +128,7 @@ void main() {
 `
 
 /** Point on the cave wall: a from 0 (right foot) to 1 (left foot) over the roof, z back from the mouth. */
-export function wall(a: number, z: number, out = new THREE.Vector3()) {
+function wall(a: number, z: number, out = new THREE.Vector3()) {
   const th = -0.12 + a * (Math.PI + 0.24)
   const c = Math.cos(th)
   const s = Math.sin(th)
@@ -212,11 +213,15 @@ function rawFloor(x: number, z: number) {
 
 /** The floor on a grid, worn smooth, shared by the mesh and by the pool that has to know where the stones are. */
 export const FLOOR_N = 288
-export function floorGrid() {
+export async function floorGrid() {
   const N = FLOOR_N
   let a = new Float32Array(N * N)
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) a[j * N + i] = rawFloor(((i + 0.5) / N - 0.5) * 15, ((j + 0.5) / N) * 11 - 0.5)
+  for (let j = 0; j < N; j++) {
+    await breathe()
+    for (let i = 0; i < N; i++) a[j * N + i] = rawFloor(((i + 0.5) / N - 0.5) * 15, ((j + 0.5) / N) * 11 - 0.5)
+  }
   for (let pass = 0; pass < 3; pass++) {
+    await breathe()
     const b = new Float32Array(N * N)
     for (let j = 0; j < N; j++)
       for (let i = 0; i < N; i++) {
@@ -240,12 +245,13 @@ function sampleFloor(a: Float32Array, x: number, z: number) {
   return top + (low - top) * (v - j)
 }
 
-function aoFrom(g: THREE.BufferGeometry, nu: number, nv: number) {
+async function aoFrom(g: THREE.BufferGeometry, nu: number, nv: number) {
   // Hollows darken: compare each point with the average of its neighbours along the normal.
   const p = g.attributes.position as THREE.BufferAttribute
   const n = g.attributes.normal as THREE.BufferAttribute
   const ao = new Float32Array(p.count)
-  for (let j = 0; j <= nv; j++)
+  for (let j = 0; j <= nv; j++) {
+    if (j % 4 === 0) await breathe()
     for (let i = 0; i <= nu; i++) {
       const k = j * (nu + 1) + i
       let s = 0
@@ -264,17 +270,20 @@ function aoFrom(g: THREE.BufferGeometry, nu: number, nv: number) {
         }
       ao[k] = Math.max(0.12, 1 - (s / c) * 2.1)
     }
+  }
   g.setAttribute("aAo", new THREE.BufferAttribute(ao, 1))
 }
 
-function sheetGeo(nu: number, nv: number, at: (u: number, v: number, out: THREE.Vector3) => THREE.Vector3, flip: boolean) {
+async function sheetGeo(nu: number, nv: number, at: (u: number, v: number, out: THREE.Vector3) => THREE.Vector3, flip: boolean) {
   const pos = new Float32Array((nu + 1) * (nv + 1) * 3)
   const v = new THREE.Vector3()
-  for (let j = 0; j <= nv; j++)
+  for (let j = 0; j <= nv; j++) {
+    await breathe()
     for (let i = 0; i <= nu; i++) {
       at(i / nu, j / nv, v)
       v.toArray(pos, (j * (nu + 1) + i) * 3)
     }
+  }
   const idx: number[] = []
   for (let j = 0; j < nv; j++)
     for (let i = 0; i < nu; i++) {
@@ -288,8 +297,9 @@ function sheetGeo(nu: number, nv: number, at: (u: number, v: number, out: THREE.
   const g = new THREE.BufferGeometry()
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3))
   g.setIndex(idx)
+  await breathe()
   g.computeVertexNormals()
-  aoFrom(g, nu, nv)
+  await aoFrom(g, nu, nv)
   return g
 }
 
@@ -355,15 +365,17 @@ function leafGeo() {
   return g
 }
 
-export function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUniform>, floor: Float32Array) {
+export async function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUniform>, floor: Float32Array) {
   const trash: { dispose(): void }[] = []
   let seed = 11
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
 
   const rock = new THREE.ShaderMaterial({ vertexShader: ROCK_VERT, fragmentShader: ROCK_FRAG, uniforms, side: THREE.DoubleSide })
   const zOf = (v: number) => -1.1 + Math.pow(v, 1.35) * 11.5
-  const wallG = sheetGeo(520, 190, (u, v, o) => wall(u, zOf(v), o), true)
-  const floorG = sheetGeo(
+  await breathe()
+  const wallG = await sheetGeo(520, 190, (u, v, o) => wall(u, zOf(v), o), true)
+  await breathe()
+  const floorG = await sheetGeo(
     260,
     200,
     (u, v, o) => {
@@ -373,6 +385,7 @@ export function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUn
     },
     false
   )
+  await breathe()
   for (const g of [wallG, floorG]) {
     const m = new THREE.Mesh(g, rock)
     m.frustumCulled = false

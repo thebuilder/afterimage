@@ -34,7 +34,8 @@
     <meta name="twitter:image" content="__OG_IMAGE__" />
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The blur the page itself shows until the effect has drawn, there from the first paint. -->
+    <div id="root"><div style="position: fixed; inset: 0; overflow: hidden"><img alt="" class="stand-in" src="__THUMB__" /></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

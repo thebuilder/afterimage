@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -152,8 +154,10 @@ const RINGS = 72
 const SIDES = 14
 const FADE = [0.30, 0.15, 0.13] as const
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.autoClear = false
@@ -254,6 +258,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   table.frustumCulled = false
   table.renderOrder = 10 // last, so what stands in front of it saves the work
   scene.add(table)
+  await breathe()
   const props = buildProps(scene, U)
 
   // ---- The thread: a tube rebuilt every frame from where the dipper has been.
@@ -263,6 +268,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   tube.setAttribute("position", tubePos)
   tube.setAttribute("normal", tubeNor)
   const ti: number[] = []
+  await breathe()
   for (let j = 0; j < RINGS; j++)
     for (let i = 0; i < SIDES; i++) {
       const a = j * (SIDES + 1) + i
@@ -407,32 +413,24 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      const compile = async (root: THREE.Object3D, cam: THREE.Camera, rt: THREE.WebGLRenderTarget | null) => {
-        renderer.setRenderTarget(rt)
-        await renderer.compileAsync(root, cam)
-      }
-      const one = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const m = new THREE.Mesh(fsQuad.geometry, mat)
-        m.frustumCulled = false
-        return compile(m, fsCam, rt)
-      }
-      await Promise.all([
-        one(baseMat, baseRT),
-        one(bakeMat, bakeRT),
-        one(startMat, flowA),
-        one(runMat, runRT),
-        one(flowMat, flowA),
-        one(lookMat, lookRT),
-        one(copyMat, back),
-        one(cocMat, cocRT),
-        one(lensMat, lens),
-        one(brightMat, bloomA),
-        one(blurMat, bloomB),
-        one(finalMat, out.target),
-        compile(scene, camera, hdr),
-        compile(front, camera, hdr),
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [baseMat, fsCam, baseRT],
+        [bakeMat, fsCam, bakeRT],
+        [startMat, fsCam, flowA],
+        [runMat, fsCam, runRT],
+        [flowMat, fsCam, flowA],
+        [lookMat, fsCam, lookRT],
+        [copyMat, fsCam, back],
+        [cocMat, fsCam, cocRT],
+        [lensMat, fsCam, lens],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        [scene, camera, hdr],
+        [front, camera, hdr],
+        out.pass,
       ])
       bake()
       renderer.setRenderTarget(null)

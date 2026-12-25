@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
 
 /**
  * The light a glass ball throws on the table, traced once at load.
@@ -17,10 +18,10 @@ import * as THREE from "three"
 
 /** Ball centre heights above the floor, in radii: resting, then hopping. */
 export const CAUSTIC_HEIGHTS = [1, 1.35, 1.8, 2.6, 4.4]
-export const CAUSTIC_RES = 128
+const CAUSTIC_RES = 128
 const IORS = [1.508, 1.52, 1.536]
 
-export interface CausticMaps {
+interface CausticMaps {
   light: THREE.DataArrayTexture
   path: THREE.DataArrayTexture
   /** Half extents (x, z) of each slice's square, in radii. */
@@ -44,10 +45,11 @@ function fresnelT(cos: number, n: number): number {
 }
 
 /** Repeated [1 2 1] passes over a square map of `n`-float texels. */
-function blur(A: Float32Array, n: number, passes: number) {
+async function blur(A: Float32Array, n: number, passes: number) {
   const R = CAUSTIC_RES
   const tmp = new Float32Array(A.length)
   for (let p = 0; p < passes; p++) {
+    await breathe()
     for (let y = 0; y < R; y++)
       for (let x = 0; x < R; x++)
         for (let c = 0; c < n; c++) {
@@ -65,7 +67,7 @@ function blur(A: Float32Array, n: number, passes: number) {
   }
 }
 
-export function traceCaustics(sinE: number, cosE: number): CausticMaps {
+export async function traceCaustics(sinE: number, cosE: number): Promise<CausticMaps> {
   const R = CAUSTIC_RES
   const S = CAUSTIC_HEIGHTS.length
   const light = new Uint16Array(R * R * S * 4)
@@ -93,7 +95,8 @@ export function traceCaustics(sinE: number, cosE: number): CausticMaps {
       const n = IORS[c]
       const H = hits[c]
       seed = 999 + s * 7
-      for (let i = 0; i < G; i++)
+      for (let i = 0; i < G; i++) {
+        if (i % 20 === 0) await breathe()
         for (let j = 0; j < G; j++) {
           const px = ((i + rnd()) / G) * 2 - 1
           const py = ((j + rnd()) / G) * 2 - 1
@@ -121,6 +124,7 @@ export function traceCaustics(sinE: number, cosE: number): CausticMaps {
           // Middle of the path inside, for the vane test.
           H.push(fx, fz, w, (ex + xx) / 2, (ey + xy) / 2, (ez + xz) / 2)
         }
+      }
     }
     // Square: what holds 90% of the green rays, plus a margin. The rest is a
     // faint wide halo from rays near the rim, not worth the texels.
@@ -131,6 +135,7 @@ export function traceCaustics(sinE: number, cosE: number): CausticMaps {
       ax.push(Math.abs(G1[k]))
       azs.push(Math.abs(G1[k + 1]))
     }
+    await breathe()
     ax.sort((a, b) => a - b)
     azs.sort((a, b) => a - b)
     const q = Math.floor(ax.length * 0.9)
@@ -142,6 +147,7 @@ export function traceCaustics(sinE: number, cosE: number): CausticMaps {
     const acc = [new Float32Array(R * R), new Float32Array(R * R), new Float32Array(R * R)]
     const mid = new Float32Array(R * R * 5)
     for (let c = 0; c < 3; c++) {
+      await breathe()
       const Hc = hits[c]
       const A = acc[c]
       for (let k = 0; k < Hc.length; k += 6) {
@@ -175,15 +181,16 @@ export function traceCaustics(sinE: number, cosE: number): CausticMaps {
     // as glitter. The vanes' path map is smoothed too, so their cuts run clean.
     for (let c = 0; c < 3; c++) {
       const wide = acc[c].slice()
-      blur(wide, 1, 10)
-      blur(acc[c], 1, 2)
+      await blur(wide, 1, 10)
+      await blur(acc[c], 1, 2)
       const A = acc[c]
       for (let id = 0; id < R * R; id++) {
         const k = Math.min(1, A[id] / (texel * sinE * 3))
         A[id] = wide[id] + (A[id] - wide[id]) * k * k
       }
     }
-    blur(mid, 5, 3)
+    await blur(mid, 5, 3)
+    await breathe()
     const base = s * R * R * 4
     for (let y = 0; y < R; y++)
       for (let x = 0; x < R; x++) {

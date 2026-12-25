@@ -8,11 +8,11 @@ import type { Rect } from "@/archive/wall"
 import { ArchiveGrid, type GridHandle, type GridItem } from "@/components/archive-grid"
 import { ShaderView } from "@/components/shader-view"
 import { EFFECTS } from "@/effects"
-import { preloadThree } from "@/effects/three/bridge"
 import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
 import { photograph } from "@/lib/stage"
 import { thumbUrl } from "@/lib/thumb"
+import { useMounted } from "@/lib/use-mounted"
 import { cn } from "@/lib/utils"
 
 const REPO = "https://github.com/thebuilder/afterimage"
@@ -108,17 +108,16 @@ export default function App() {
   const [archiveOpen, setArchiveOpen] = useState(false)
   // Each visit to the Archive is a fresh sheet: empty search, at the current effect.
   const [archiveVisit, setArchiveVisit] = useState(0)
-  // The effect being opened from the Archive. Its screen mounts behind the sheet
-  // and draws a frame, so the tile morphs straight into the live picture rather
-  // than into a still of it. Only once it is chosen: building effects while
-  // someone is still browsing is what made the Archive stutter.
-  const [preview, setPreview] = useState<number | null>(null)
-  // The one that was opened before it had drawn: a blur of its picture stands in.
-  const [cover, setCover] = useState<number | null>(null)
-  const drawn = useRef(new Set<number>())
+  // Screens whose canvas holds a picture. The ref is the same set, for code that waits.
+  const [drawn, setDrawn] = useState<ReadonlySet<number>>(new Set<number>())
+  const drawnNow = useRef(drawn)
   const onDrawn = useCallback((i: number, yes: boolean) => {
-    if (yes) drawn.current.add(i)
-    else drawn.current.delete(i)
+    if (drawnNow.current.has(i) === yes) return
+    const next = new Set(drawnNow.current)
+    if (yes) next.add(i)
+    else next.delete(i)
+    drawnNow.current = next
+    setDrawn(next)
   }, [])
   // What the Archive was opened over: its last live frame, and where it was.
   const [left, setLeft] = useState<{ photo: HTMLCanvasElement; screen: Rect } | null>(null)
@@ -132,11 +131,17 @@ export default function App() {
 
   const effect = FEED[active]
 
-  // A three.js screen needs its code downloaded before it can draw. Start
-  // that for the screen we open on and its neighbours, alongside the GPU.
+  // Building effects while someone is browsing is what made the Archive stutter,
+  // so while it is open only the one they choose is built, by `mount`.
+  const [mounted, mount] = useMounted({ active, count: FEED.length, feed: feedRef, drawn, held: archiveOpen })
+
+  // A three.js screen needs its code downloaded before it can draw. Start that
+  // for the screen we open on alongside the GPU, and for its neighbours once
+  // this one is up.
+  const up = drawn.has(active)
   useEffect(() => {
-    for (const i of [active, active - 1, active + 1]) if (FEED[i]) preloadThree(FEED[i].create)
-  }, [active])
+    for (const i of up ? [active + 1, active - 1] : [active]) FEED[i]?.create.preload?.()
+  }, [active, up])
 
   useEffect(() => {
     acquireGpu().then(setStatus)
@@ -239,23 +244,24 @@ export default function App() {
       const land = () => {
         flushSync(() => {
           setArchiveOpen(false)
-          setPreview(index)
+          setActive(index)
         })
         goTo(index, false)
       }
+      // Its screen mounts behind the sheet and draws a frame, so the tile
+      // morphs straight into the live picture rather than into a still of it.
+      mount(index)
       if (!canTransition()) {
         land()
-        setPreview(null)
         return
       }
       // The new picture is the live canvas, so it needs a frame first. The tile
       // is already coming forward while that happens. Rendering pauses inside a
       // view transition's update, so the wait has to come before it starts.
-      setPreview(index)
-      void until(() => drawn.current.has(index), 900).then(() => {
+      void until(() => drawnNow.current.has(index), 900).then(() => {
         const section = sections.current[index]
-        // A heavy scene on a slow phone. Go anyway, and let it fade in there.
-        if (!drawn.current.has(index)) flushSync(() => setCover(index))
+        // Not drawn by now is a heavy scene on a slow phone. Go anyway: a blur
+        // of its picture stands in, and it fades up from that.
         document
           .startViewTransition(() => {
             land()
@@ -263,11 +269,10 @@ export default function App() {
           })
           .finished.finally(() => {
             if (section) section.style.viewTransitionName = ""
-            setPreview(null)
           })
       })
     },
-    [goTo]
+    [goTo, mount]
   )
 
   /** The way back out: the same tile grows until it is the screen again. */
@@ -276,7 +281,6 @@ export default function App() {
       const section = sections.current[active]
       const flown = section && grid?.leave(active, frameOf(section), () => flushSync(() => setArchiveOpen(false)))
       if (!flown) return false
-      setPreview(null)
       fadeCopies(copies.current, overlay(), true)
       return true
     },
@@ -287,7 +291,6 @@ export default function App() {
   const closeArchive = useCallback(
     (fromTile: boolean) => {
       const section = sections.current[active]
-      setPreview(null)
       if (!canTransition() || !section) {
         setArchiveOpen(false)
         return
@@ -369,14 +372,13 @@ export default function App() {
           <Screen
             active={i === active}
             controls={i === active ? controls : undefined}
-            covered={cover === i}
             effect={e}
             index={i}
             key={e.id}
             // Only the screen in view and its neighbours hold a canvas, so a
             // year of daily effects never means a year of GPU surfaces.
-            // So does the one warmed behind the Archive.
-            live={Math.abs(i - active) <= 1 || preview === i}
+            live={mounted.has(i)}
+            near={Math.abs(i - active) <= 1}
             onDrawn={onDrawn}
             ref={(el) => {
               sections.current[i] = el
@@ -517,19 +519,20 @@ function Screen({
   onDrawn,
   active,
   live,
+  near,
   running,
   controls,
-  covered,
   showCopy,
   yieldCopy,
   ref,
 }: {
   effect: HeroEffect
   index: number
-  /** Opened before it could draw: show a blur of its picture until it has. */
-  covered: boolean
   active: boolean
+  /** Holds a canvas. */
   live: boolean
+  /** In view, or one away from it. */
+  near: boolean
   running: boolean
   controls: Readonly<Record<string, number>> | undefined
   showCopy: boolean
@@ -570,9 +573,6 @@ function Screen({
             onDrawn(index, true)
             setReady(true)
           }}
-          // Neighbours mount while the current screen is settled, so they
-          // render a few frames up front and arrive with a picture.
-          prime={!active}
           quality={1}
           rootMargin="0px"
         />
@@ -587,15 +587,19 @@ function Screen({
         />
       )}
 
-      {covered ? (
-        // Contained, or a view transition measures the blur spilling past the screen.
+      {live || near ? (
+        // A blur of its picture stands in until it has drawn. Fading out is for
+        // whoever is watching; behind the Archive's transition it must be gone at once.
+        // Contained, or that transition measures the blur spilling past the screen.
         <div
+          aria-hidden
           className={cn(
-            "pointer-events-none absolute inset-0 overflow-clip transition-opacity duration-700 contain-strict",
+            "pointer-events-none absolute inset-0 overflow-clip contain-strict",
+            active && "transition-opacity duration-700",
             ready ? "opacity-0" : "opacity-100"
           )}
         >
-          <img alt="" className="size-full scale-110 object-cover blur-2xl" src={thumbUrl(effect.id)} />
+          <img alt="" className="stand-in" src={thumbUrl(effect.id)} />
         </div>
       ) : null}
 
@@ -967,7 +971,7 @@ function ArchiveSheet({
           initial={active}
           items={results}
           onHome={close}
-          onIntent={(i) => preloadThree(FEED[i].create)}
+          onIntent={(i) => FEED[i].create.preload?.()}
           onOpen={onGo}
           onSelect={setSelected}
           photo={left?.photo ?? null}

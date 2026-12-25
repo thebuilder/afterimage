@@ -1,4 +1,6 @@
 import * as THREE from "three"
+import { breathe } from "@/lib/breathe"
+import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -127,8 +129,10 @@ void main() {
 }
 `
 
-export default function create(canvas: HTMLCanvasElement): ThreeScene {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "high-performance", preserveDrawingBuffer: true })
+export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
+  await breathe()
+  const renderer = openRenderer(canvas)
+  await breathe()
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
   renderer.setClearColor(0xffffff, 1)
@@ -235,23 +239,27 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const at = (az: number, r: number) => new THREE.Vector2(Math.sin(az) * r, -Math.cos(az) * r)
   const camAz = GATE_AZ + Math.PI
 
+  await breathe()
   // The gate: two tall uprights across the sunset line, with a lintel.
   {
     const g = at(GATE_AZ, RING_R + 0.6)
     const across = new THREE.Vector2(Math.cos(GATE_AZ), Math.sin(GATE_AZ)) // perpendicular to the bearing
     const H = 6.3
     for (const s of [-1, 1]) {
+      await breathe()
       const p = g.clone().addScaledVector(across, s * 2.0)
       standing(p.x, p.y, -GATE_AZ, 2.35, H, 1.5, 40 + s, { taper: 0.14, rough: 0.72 }, 0)
     }
     setStone(stoneGeometry(6.3, 1.15, 1.6, 77, { taper: 0.03, rough: 0.55, slab: true }), g.x, moor(g.x, g.y) + H + 0.42, g.y, -GATE_AZ, 0, 0.012)
   }
 
+  await breathe()
   // The ring: some stones standing, a pair still carrying its lintel, a few
   // fallen or broken, a gap where the path comes in.
   {
     const N = 20
     for (let i = 0; i < N; i++) {
+      await breathe()
       const a = GATE_AZ + ((i + 0.5) / N) * Math.PI * 2
       const da = Math.atan2(Math.sin(a - GATE_AZ), Math.cos(a - GATE_AZ))
       if (Math.abs(da) < 0.30) continue // the gate's place
@@ -277,6 +285,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   U.uGround.value = moor(9, 9)
 
+  await breathe()
   // ---- Snow: a fine patch round the ring laid over a coarse moor.
   const snowMat = new THREE.ShaderMaterial({
     uniforms: { ...U, uPath: { value: new THREE.Vector4() } },
@@ -349,29 +358,34 @@ void main() {
 }`,
   })
   mats.push(snowMat)
+  await breathe()
   {
-    const lay = (n: number, place: (u: number, v: number) => [number, number], height: (x: number, z: number) => number) => {
+    const lay = async (n: number, place: (u: number, v: number) => [number, number], height: (x: number, z: number) => number) => {
       const g = new THREE.PlaneGeometry(2, 2, n, n)
       g.rotateX(-Math.PI / 2)
       const pos = g.attributes.position as THREE.BufferAttribute
       for (let i = 0; i < pos.count; i++) {
+        if (i % 3000 === 0) await breathe()
         const [x, z] = place(pos.getX(i), pos.getZ(i))
         pos.setXYZ(i, x, height(x, z), z)
       }
+      await breathe()
       g.computeVertexNormals()
+      await breathe()
       geos.push(g)
       scene.add(new THREE.Mesh(g, snowMat))
     }
     const PATCH = 40
-    lay(300, (u, v) => [u * PATCH, v * PATCH], ground)
+    await lay(300, (u, v) => [u * PATCH, v * PATCH], ground)
     const inner = PATCH - 1.5
-    lay(
+    await lay(
       260,
       (u, v) => [Math.sign(u) * Math.pow(Math.abs(u), 2.2) * 1500, Math.sign(v) * Math.pow(Math.abs(v), 2.2) * 1500],
       (x, z) => moor(x, z) - 1.6 * THREE.MathUtils.smoothstep(inner + 1.5 - Math.max(Math.abs(x), Math.abs(z)), 0, 12)
     )
   }
 
+  await breathe()
   // ---- Dead grass poking through the snow in clumps, bent over by the wind
   // and lit through from behind.
   {
@@ -465,6 +479,7 @@ void main() {
     scene.add(grass)
   }
 
+  await breathe()
   // ---- Bare winter trees along the far hills, drawn branch by branch once
   // and stood up as cards, too far away to turn.
   {
@@ -568,6 +583,7 @@ void main() {
     scene.add(trees)
   }
 
+  await breathe()
   // ---- Sky dome.
   const skyMat = new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: U, side: THREE.BackSide, depthWrite: false })
   mats.push(skyMat)
@@ -714,21 +730,18 @@ void main() {
   U.uMoon.value.copy(moonDir)
   const col = new THREE.Color()
 
-  const compileFor = async (root: THREE.Object3D, cam: THREE.Camera, target: THREE.WebGLRenderTarget | null) => {
-    renderer.setRenderTarget(target)
-    await renderer.compileAsync(root, cam)
-  }
-
   return {
-    async prepare() {
-      if (size[0] === 0) resize(1280, 800)
-      await compileFor(scene, camera, hdr)
-      const post = (mat: THREE.ShaderMaterial, rt: THREE.WebGLRenderTarget | null) => {
-        const qm = new THREE.Mesh(fsQuad.geometry, mat)
-        qm.frustumCulled = false
-        return compileFor(qm, fsCam, rt)
-      }
-      await Promise.all([post(airMat, airA), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
+    async prepare(w, h) {
+      resize(w, h)
+      await compileAhead(renderer, [
+        [scene, camera, hdr],
+        [shadeMat, shadeCam, shade],
+        [airMat, fsCam, airA],
+        [brightMat, fsCam, bloomA],
+        [blurMat, fsCam, bloomB],
+        [finalMat, fsCam, out.target],
+        out.pass,
+      ])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {

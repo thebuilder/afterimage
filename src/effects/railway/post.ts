@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import type { Pass } from "../three/ahead"
 
 /** From a linear HDR picture and its depth to the screen: a real lens, bloom, tone curve. */
 
@@ -145,16 +146,8 @@ export function createLens(renderer: THREE.WebGLRenderer, near: number, far: num
       texel.value.set(1 / sw, 1 / sh)
       finalMat.uniforms.uRes.value.set(w, h)
     },
-    async compile() {
-      await Promise.all(
-        mats.map((m) => {
-          const q = new THREE.Mesh(quad.geometry, m)
-          q.frustumCulled = false
-          renderer.setRenderTarget(m === finalMat ? null : coc)
-          return renderer.compileAsync(q, cam)
-        })
-      )
-    },
+    /** For `compileAhead`. */
+    passes: mats.map((m): Pass => [m, cam, m === finalMat ? null : coc]),
     /** `aperture` is the blur of something infinitely far away, as a share of the picture's height times its distance. */
     finish(focus: number, aperture: number, time: number, shown: number) {
       cocMat.uniforms.uFocus.value = focus

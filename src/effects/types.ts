@@ -1,4 +1,4 @@
-import type { Frame, Gpu, ShaderSource, Target } from "vgpu"
+import type { Frame, Gpu, ShaderSource, Target, TargetSignature } from "vgpu"
 
 /** Everything a hero effect is given on each frame. */
 export interface FrameInputs {
@@ -70,6 +70,18 @@ export interface Control {
   readonly value: number
 }
 
+interface EffectFactory {
+  (setup: EffectSetup): EffectInstance
+  /**
+   * Compile what the frames need for a canvas of this kind, without blocking.
+   * Only for an effect that is too much to build twice (`threeEffect`): the
+   * stage finds out by itself what any other draws. See lib/rehearse.ts.
+   */
+  compile?(gpu: Gpu, signature: TargetSignature): Promise<unknown>
+  /** Start downloading what the effect needs. */
+  preload?(): void
+}
+
 export interface HeroEffect {
   readonly id: string
   readonly name: string
@@ -112,5 +124,5 @@ export interface HeroEffect {
    * after a press on the scene or turning the toggle on, never by itself.
    */
   readonly sound?: true
-  create(setup: EffectSetup): EffectInstance
+  readonly create: EffectFactory
 }

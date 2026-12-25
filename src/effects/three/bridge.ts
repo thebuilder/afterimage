@@ -1,5 +1,5 @@
 import { effect, sampler } from "vgpu"
-import type { Frame, Target } from "vgpu"
+import type { Frame, Gpu, Target, TargetSignature } from "vgpu"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 /**
@@ -11,11 +11,12 @@ import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 export interface ThreeScene {
   render(inputs: FrameInputs, width: number, height: number): void
   dispose(): void
-  /** Optional: compile shaders and upload ahead of the first frame, without blocking. */
-  prepare?(): Promise<void>
+  /** Compile shaders and upload ahead of the first frame, without blocking. See `compileAhead`. */
+  prepare(width: number, height: number): Promise<void>
 }
 
-type ThreeSceneFactory = (canvas: HTMLCanvasElement) => ThreeScene
+/** Async so that the building can stop for breath: see lib/breathe.ts. */
+type ThreeSceneFactory = (canvas: HTMLCanvasElement) => ThreeScene | Promise<ThreeScene>
 
 /**
  * A three.js scene as a hero effect.
@@ -33,7 +34,7 @@ type ThreeSceneFactory = (canvas: HTMLCanvasElement) => ThreeScene
  */
 export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, accent: readonly [number, number, number]) {
   // One download per page, shared by every mount and started as early as
-  // anyone asks (see preloadThree), not when the first frame wants it.
+  // anyone asks (`preload`), not when the first frame wants it.
   let module: Promise<ThreeSceneFactory> | null = null
   const fetchModule = () => (module ??= load())
 
@@ -48,25 +49,30 @@ export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, 
     let disposed = false
     let failed = false
 
-    fetchModule()
-      .then(async (factory) => {
-        if (disposed) return
-        const s = factory(glCanvas)
-        scene = s
-        await s.prepare?.()
-        if (disposed) return
-        // A first frame right away, whether or not this screen is rendering
-        // yet: it uploads textures and draws the shadow maps off the clock.
-        const w = Math.max(1, target.size[0])
-        const h = Math.max(1, target.size[1])
-        s.render({ time: 0, dt: 0, mouse: [0.5, 0.5], pointer: 0, pressed: false, gesture: 0, controls: {} } as unknown as FrameInputs, w, h)
-        device.queue.copyExternalImageToTexture({ source: glCanvas }, { texture: ensureTexture(w, h) }, [w, h])
-        ready = true
-      })
-      .catch((err: unknown) => {
-        failed = true
-        console.error("three scene failed to load", err)
-      })
+    const build = async () => {
+      const factory = await fetchModule()
+      if (disposed) return
+      const s = await factory(glCanvas)
+      if (disposed) {
+        s.dispose()
+        return
+      }
+      scene = s
+      const w = Math.max(1, target.size[0])
+      const h = Math.max(1, target.size[1])
+      await s.prepare(w, h)
+      if (disposed) return
+      // A first frame right away, whether or not this screen is rendering
+      // yet: it uploads geometry and draws the shadow maps off the clock.
+      s.render({ time: 0, dt: 0, mouse: [0.5, 0.5], pointer: 0, pressed: false, gesture: 0, controls: {} }, w, h)
+      device.queue.copyExternalImageToTexture({ source: glCanvas }, { texture: ensureTexture(w, h) }, [w, h])
+      ready = true
+    }
+    build().catch((err: unknown) => {
+      if (disposed) return
+      failed = true
+      console.error("three scene failed to load", err)
+    })
 
     const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear" })
     const fx = effect(gpu, blit, { set: { samp: linear } })
@@ -85,15 +91,10 @@ export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, 
       })
       texSize = [w, h]
       // Accent until the first real frame lands.
-      const px = new Uint8Array(w * h * 4)
-      const [r, g, b] = accent.map((c) => Math.round(c * 255))
-      for (let i = 0; i < px.length; i += 4) {
-        px[i] = r
-        px[i + 1] = g
-        px[i + 2] = b
-        px[i + 3] = 255
-      }
-      device.queue.writeTexture({ texture: tex }, px, { bytesPerRow: w * 4 }, [w, h])
+      const encoder = device.createCommandEncoder()
+      const [r, g, b] = accent
+      encoder.beginRenderPass({ colorAttachments: [{ view: tex.createView(), loadOp: "clear", storeOp: "store", clearValue: { r, g, b, a: 1 } }] }).end()
+      device.queue.submit([encoder.finish()])
       fx.set({ frameTex: tex })
       return tex
     }
@@ -126,15 +127,15 @@ export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, 
         disposed = true
         scene?.dispose()
         scene = null
+        // Give the memory back now, not whenever the canvas is collected.
+        glCanvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext()
         tex?.destroy()
         tex = null
       },
     }
   }
-  return Object.assign(create, { preload: () => void fetchModule().catch(() => {}) })
-}
-
-/** Start fetching a three.js effect's code before its screen mounts. A no-op for other effects. */
-export function preloadThree(create: unknown) {
-  ;(create as { preload?: () => void }).preload?.()
+  return Object.assign(create, {
+    preload: () => void fetchModule().catch(() => {}),
+    compile: (gpu: Gpu, signature: TargetSignature) => effect(gpu, blit).compile(signature),
+  })
 }
