@@ -115,11 +115,11 @@ function rng(seed: number) {
 
 /** The painting on the backs: a pinwheel of petals that twist outward. */
 const PALETTE: [number, number, number][] = [
-  [0.06, 0.2, 0.72], // cobalt
-  [0.98, 0.42, 0.08], // tangerine
-  [0.92, 0.26, 0.4], // rose
-  [1.0, 0.76, 0.1], // sunflower
-  [0.02, 0.48, 0.46], // teal
+  [0.012, 0.075, 0.5], // cobalt
+  [0.86, 0.17, 0.012], // tangerine
+  [0.68, 0.045, 0.14], // rose
+  [0.92, 0.5, 0.012], // sunflower
+  [0.0, 0.25, 0.22], // teal
   [0.95, 0.93, 0.88], // ivory
 ]
 function paint(x: number, z: number, out: THREE.Color) {
@@ -131,10 +131,12 @@ function paint(x: number, z: number, out: THREE.Color) {
   const band = Math.floor(u)
   const f = u - band
   let idx = band % 5
-  // A thin ivory seam between the blades and an ivory heart.
-  if (f < 0.045 || r < 3.2) idx = 5
+  // A thin ivory seam between the blades.
+  if (f < 0.045) idx = 5
   const p = PALETTE[idx]
-  out.setRGB(p[0], p[1], p[2])
+  // Every second turn of the spiral a shade deeper, like mixed lacquer.
+  const deep = 0.82 + 0.18 * Math.cos(r * 4.83)
+  out.setRGB(p[0] * deep, p[1] * deep, p[2] * deep)
 }
 
 export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
@@ -153,7 +155,7 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   renderer.shadowMap.type = THREE.PCFShadowMap
 
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(0.05, 0.05, 0.055)
+  scene.background = new THREE.Color(0.012, 0.014, 0.02)
   const camera = new THREE.PerspectiveCamera(30, 16 / 9, 1, 900)
 
   // ---- Studio for the lacquer: dark room, a big softbox overhead, a
@@ -175,7 +177,7 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   pmrem.dispose()
 
   // ---- Lights: one low key raking across the floor, a soft sky.
-  const key = new THREE.DirectionalLight(new THREE.Color(1.0, 0.94, 0.85), 4.2)
+  const key = new THREE.DirectionalLight(new THREE.Color(1.0, 0.76, 0.48), 5.6)
   key.castShadow = true
   key.shadow.mapSize.set(2048, 2048)
   const sc = key.shadow.camera
@@ -190,10 +192,10 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   key.position.set(-34, 15, -20)
   key.target.position.set(0, 0, 0)
   scene.add(key, key.target)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.55, 0.6, 0.7), new THREE.Color(0.12, 0.11, 0.1), 0.3))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.36, 0.52, 0.95), new THREE.Color(0.05, 0.06, 0.1), 0.55))
 
   // ---- Floor: polished grey concrete with trowel marks and pores.
-  const floorMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.17, 0.17, 0.18), roughness: 0.5, metalness: 0, envMap: env, envMapIntensity: 0.6, clearcoat: 0.35, clearcoatRoughness: 0.3 })
+  const floorMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.05, 0.06, 0.082), roughness: 0.42, metalness: 0, envMap: env, envMapIntensity: 0.35, transparent: true })
   floorMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vFW;")
@@ -204,29 +206,39 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
         "#include <color_fragment>",
         `#include <color_fragment>
   vec2 q = vFW.xz;
-  float cloud = tn(q * 0.12) * 0.5 + tn(q * 0.45) * 0.3 + tn(q * 1.7) * 0.2;
-  float pore = step(0.985, th(floor(q * 26.0)));
-  diffuseColor.rgb *= 0.82 + 0.3 * cloud;
-  diffuseColor.rgb *= 1.0 - pore * 0.35;`
+  // Trowelled clouds, turned between octaves so nothing lines up.
+  mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+  vec2 q1 = q + 1.6 * vec2(tn(q * 0.21), tn(q * 0.21 + 9.0));
+  float cloud = tn(q1 * 0.11) * 0.42 + tn(turn * q1 * 0.37) * 0.28 + tn(turn * turn * q1 * 1.1) * 0.18 + tn(q1 * 3.7) * 0.12;
+  diffuseColor.rgb *= 0.55 + 0.9 * cloud;
+  // Saw cuts between the pours, softened to the pixel.
+  vec2 cell = abs(fract((turn * q + vec2(3.0, 5.0)) / 17.0) - 0.5) * 17.0;
+  vec2 fw = fwidth(q) + 0.02;
+  float cut = 1.0 - smoothstep(0.035, 0.035 + max(fw.x, fw.y) * 1.5, min(8.5 - cell.x, 8.5 - cell.y));
+  diffuseColor.rgb *= 1.0 - 0.7 * cut * min(1.0, 0.07 / max(fw.x, fw.y));
+  // Polished: part of what you see is the boards upside down below.
+  float graze = 1.0 - abs(normalize(cameraPosition - vFW).y);
+  diffuseColor.a = 1.0 - (0.2 + 0.6 * graze * graze * graze) * (0.75 + 0.5 * cloud);`
       )
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-  float sweep = tn(vec2(dot(vFW.xz, vec2(0.8, 0.6)) * 0.35, dot(vFW.xz, vec2(-0.6, 0.8)) * 3.0));
-  roughnessFactor = clamp(roughnessFactor + (sweep - 0.5) * 0.35 + (tn(vFW.xz * 0.3) - 0.5) * 0.2, 0.2, 0.9);`
+  roughnessFactor = clamp(roughnessFactor + (cloud - 0.5) * 0.5, 0.2, 0.9);`
       )
   }
   const floorGeo = new THREE.PlaneGeometry(1400, 1400)
   floorGeo.rotateX(-Math.PI / 2)
   const floor = new THREE.Mesh(floorGeo, floorMat)
   floor.receiveShadow = true
+  floor.renderOrder = 2
   scene.add(floor)
 
   // ---- Dominoes.
   const COUNT = 1600
+  const OPEN = 520
   const chain = createChain(COUNT, 2.6, 1.3)
-  const boxGeo = new RoundedBoxGeometry(W, H, T, 2, 0.025)
-  const domMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.22, metalness: 0, envMap: env, envMapIntensity: 1.0, clearcoat: 0.8, clearcoatRoughness: 0.12 })
+  const boxGeo = new RoundedBoxGeometry(W, H, T, 3, 0.036)
+  const domMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, envMap: env, envMapIntensity: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
   domMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float aReveal;\nvarying vec3 vOP;\nvarying vec3 vON;\nvarying float vReveal;")
@@ -239,7 +251,7 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   {
     // Ivory board; the painted back has a thin ivory margin, a little
     // brush grain, and a fine groove across the middle like a real domino.
-    vec3 ivory = vec3(0.93, 0.91, 0.86);
+    vec3 ivory = vec3(0.86, 0.8, 0.68);
     float back = step(vON.z, -0.6);
     vec2 fp = vOP.xy;
     float margin = step(abs(fp.x), ${(W / 2 - 0.035).toFixed(3)}) * step(abs(fp.y), ${(H / 2 - 0.035).toFixed(3)});
@@ -269,6 +281,25 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
     doms.instanceColor!.needsUpdate = true
   }
   scene.add(doms)
+  // The polished floor's reflection: the same boards upside down below it,
+  // fading with depth, seen through the floor's own varnish.
+  const mirrorMat = domMat.clone()
+  mirrorMat.onBeforeCompile = (sh, r) => {
+    domMat.onBeforeCompile(sh, r)
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vDown;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n  vDown = -(modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;")
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vDown;")
+      .replace("#include <opaque_fragment>", "outgoingLight *= exp(-max(vDown, 0.0) * 1.5);\n#include <opaque_fragment>")
+  }
+  mirrorMat.customProgramCacheKey = () => "topple-mirror"
+  const mirror = new THREE.InstancedMesh(boxGeo, mirrorMat, COUNT)
+  mirror.instanceMatrix = doms.instanceMatrix
+  mirror.instanceColor = doms.instanceColor
+  mirror.scale.y = -1
+  mirror.frustumCulled = false
+  scene.add(mirror)
   // Tiny per-board irregularity, so the rows are not machine perfect.
   const r = rng(5)
   const jitterYaw = new Float32Array(COUNT).map(() => (r() - 0.5) * 0.06)
@@ -330,6 +361,8 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   let rewindAt = -1
   let lastKnock = -99
   const rightAt = new Float32Array(COUNT).fill(-1)
+  // Opens with the wave well on its way, so there is a picture to look at.
+  chain.lay(OPEN)
 
   function resize(w: number, h: number) {
     size = [w, h]
@@ -409,14 +442,14 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
       par.x += (inputs.mouse[0] - 0.5 - par.x) * kPar
       par.y += (inputs.mouse[1] - 0.5 - par.y) * kPar
       const orbit = -0.55 + Math.sin(t * 0.03) * 0.12 + par.x * 0.12
-      const dist = 44 + tall * 8
-      const elev = 0.6 + tall * 0.3 - par.y * 0.07
-      look.set(-12 + tall * 12, 0, 3 - tall * 3)
+      const dist = 35 + tall * 17
+      const elev = 0.52 + tall * 0.62 - par.y * 0.07
+      look.set(-5.5 + tall * 5.5, 0, 2.5 - tall * 2.5)
       camera.position.set(look.x + Math.sin(orbit) * Math.cos(elev) * dist, Math.sin(elev) * dist, look.z + Math.cos(orbit) * Math.cos(elev) * dist)
       camera.lookAt(look)
       camera.updateMatrixWorld()
-      finalMat.uniforms.uFocus.value = camera.position.distanceTo(look) * 0.92
-      finalMat.uniforms.uAperture.value = 220 * (hdr.height / 900) * blur
+      finalMat.uniforms.uFocus.value = camera.position.distanceTo(look) * 0.9
+      finalMat.uniforms.uAperture.value = 130 * (hdr.height / 900) * blur
 
       // The hand: a tap knocks the board under it; press and drag over
       // fallen boards to stand them up again.
