@@ -37,7 +37,7 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 
-/// A open right hand, fingers up, in screen units of height 1: negative inside.
+/// A flat right hand, fingers up, in screen units of height 1: negative inside.
 /// The palm is no wider than the four fingers that grow from its top edge,
 /// and narrows a little toward the wrist.
 fn hand(q: vec2f) -> f32 {
@@ -120,7 +120,7 @@ fn heatAt(uv: vec2f) -> f32 {
     t = max(t, 0.15 * sim.touch * fall);
   }
 
-  // The unseen hand: a palm pressed open, warmest in its middle.
+  // The unseen hand: a palm pressed flat, warmest in its middle.
   if (sim.palm.w > 0.0) {
     let asp = vec2f(sim.aspect, 1.0);
     let rel = (uv * asp - sim.palm.xy * asp) * vec2f(sim.mirror, -1.0);
