@@ -20,8 +20,8 @@ uniform float uLight;
 vec3 waterCol(vec3 rd) {
   float up = rd.y;
   vec3 deep = vec3(0.0006, 0.007, 0.016);
-  vec3 mid = vec3(0.002, 0.04, 0.07);
-  vec3 hi = vec3(0.012, 0.12, 0.17);
+  vec3 mid = vec3(0.0010, 0.034, 0.085);
+  vec3 hi = vec3(0.008, 0.125, 0.20);
   vec3 c = mix(deep, mid, smoothstep(-0.55, 0.1, up));
   c = mix(c, hi, smoothstep(0.05, 0.95, up));
   float s = max(dot(rd, -uSun), 0.0);
@@ -75,7 +75,7 @@ float vnoise(vec2 p) {
 // Shafts: the light let through by the surface, seen as streaks in the water.
 float shaftPattern(vec3 p) {
   vec2 q = toSurface(p);
-  float n = vnoise(q * 0.45 + vec2(uTime * 0.05, uTime * 0.03)) * 0.65 + vnoise(q * 1.1 - vec2(uTime * 0.07, -uTime * 0.04)) * 0.35;
-  return pow(smoothstep(0.5, 0.88, n), 2.0) * 1.8;
+  float n = vnoise(q * 0.45 + vec2(uTime * 0.05, uTime * 0.03)) * 0.5 + vnoise(q * 1.1 - vec2(uTime * 0.07, -uTime * 0.04)) * 0.3 + vnoise(q * 2.7 + vec2(uTime * 0.09, 3.0)) * 0.2;
+  return pow(smoothstep(0.50, 0.82, n), 1.8) * 2.0;
 }
 `

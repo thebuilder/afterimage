@@ -141,7 +141,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   card(5, 3, [0.32, 0.22, 0.15], [-2, 1.4, 8])
   card(2.2, 5, [1.6, 1.9, 2.3], [7, 3, -2])
   card(2.2, 5, [1.4, 1.7, 2.1], [7, 3, 1.5])
-  card(20, 20, [0.04, 0.07, 0.05], [0, -3, 0])
+  card(20, 20, [0.075, 0.068, 0.058], [0, -3, 0])
   card(12, 8, [0.12, 0.1, 0.08], [0, 3, -8])
   const env = pmrem.fromScene(envScene, 0.02).texture
   pmrem.dispose()
@@ -185,25 +185,33 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         "#include <color_fragment>",
         `#include <color_fragment>
   vec2 q = vDW.xz;
-  // Flat-sawn walnut boards running away from us, 21 cm wide, each with its own
-  // tall arches of year rings, long pores and a little curl across the grain.
-  float board = floor(q.x / 21.0);
-  float bx = fract(q.x / 21.0) - 0.5;
+  // Walnut boards running away from us. Most are cut close to the quarter, so the
+  // year rings run as fine, slightly drifting lines; now and then one is flat-sawn
+  // and opens into long, narrow arches.
+  float board = floor(q.x / 17.0);
+  float bx = fract(q.x / 17.0) - 0.5;
   float seed = th(vec2(board, 2.0));
-  float along = q.y * 0.010 * (seed > 0.5 ? 1.0 : -1.0) + seed * 9.0;
-  float wob = tn(vec2(q.x * 0.10 + seed * 40.0, q.y * 0.030)) - 0.5;
-  float w = (along * 5.0 + bx * bx * mix(9.0, 22.0, seed) + wob * 2.4) * 2.6 + 0.5 * tn(vec2(q.x * 0.9, q.y * 0.07));
+  float flat_ = smoothstep(0.55, 0.75, th(vec2(board, 5.0)));
+  float drift = tn(vec2(q.x * 0.05 + seed * 40.0, q.y * 0.016)) - 0.5;
+  float wob = tn(vec2(q.x * 0.16 + seed * 17.0, q.y * 0.045)) - 0.5;
+  float straight = bx * 15.0 + drift * 7.0 + wob * 1.2;
+  float arch = q.y * 0.055 * (seed > 0.5 ? 1.0 : -1.0) + bx * bx * 44.0 + drift * 5.0 + wob * 1.6;
+  float w = mix(straight, arch, flat_) + seed * 9.0 + 0.35 * tn(vec2(q.x * 1.3, q.y * 0.09));
   float fw = fwidth(w);
-  float ring = mix(smoothstep(0.15, 0.92, fract(w)) * smoothstep(1.0, 0.94, fract(w)), 0.42, smoothstep(0.25, 0.8, fw));
+  float ring = mix(smoothstep(0.05, 0.92, fract(w)) * smoothstep(1.0, 0.90, fract(w)), 0.45, smoothstep(0.2, 0.7, fw));
+  // No two rings are equally dark.
+  ring *= 0.55 + 0.6 * th(vec2(floor(w), board));
   float fx = fwidth(q.x);
-  float fibre = (tn(vec2(q.x * 7.0, q.y * 0.35)) - 0.5) * (1.0 - smoothstep(0.06, 0.16, fx));
+  float fibre = (tn(vec2(q.x * 11.0, q.y * 0.22)) * 0.6 + tn(vec2(q.x * 4.2, q.y * 0.10)) * 0.4 - 0.5) * (1.0 - smoothstep(0.05, 0.13, fx));
   float pore = smoothstep(0.70, 0.92, tn(vec2(q.x * 9.0, q.y * 0.55 + seed * 7.0))) * (1.0 - smoothstep(0.04, 0.12, fx)) * (0.35 + ring);
-  float curl = tn(vec2(q.x * 0.22, q.y * 0.55 + wob * 3.0));
-  vec3 c = mix(vec3(0.150, 0.078, 0.040), vec3(0.052, 0.024, 0.012), ring * 0.85);
-  c *= (0.80 + 0.40 * curl) * (0.80 + 0.40 * seed) * (1.0 + 0.7 * fibre);
+  float curl = tn(vec2(q.x * 0.12, q.y * 0.20 + wob * 3.0));
+  vec3 c = mix(vec3(0.098, 0.052, 0.028), vec3(0.058, 0.029, 0.015), ring * 0.8);
+  // Heartwood runs to purple-brown and back along a board.
+  c = mix(c, c * vec3(0.72, 0.66, 0.74), smoothstep(0.35, 0.75, tn(vec2(bx * 2.2 + seed * 9.0, q.y * 0.018 + seed * 5.0))));
+  c *= (0.88 + 0.24 * curl) * (0.82 + 0.36 * seed) * (1.0 + 0.7 * fibre);
   float joint = smoothstep(0.012 + fx * 0.05, 0.002, 0.5 - abs(bx));
   c *= 1.0 - 0.75 * joint;
-  diffuseColor.rgb *= c * (1.0 - pore * 0.6);`
+  diffuseColor.rgb *= c * (1.0 - pore * 0.35);`
       )
   }
   const desk = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), deskMat)
@@ -390,23 +398,26 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   // A name plate on the front lip.
   {
     const cv = document.createElement("canvas")
-    cv.width = 512
-    cv.height = 64
+    cv.width = 1024
+    cv.height = 128
     const g = cv.getContext("2d")!
     g.fillStyle = "#000"
-    g.fillRect(0, 0, 512, 64)
+    g.fillRect(0, 0, 1024, 128)
     g.fillStyle = "#fff"
-    g.font = 'italic 600 44px Georgia, "Times New Roman", serif'
+    g.font = 'italic 600 96px Georgia, "Times New Roman", serif'
     g.textAlign = "center"
     g.textBaseline = "middle"
-    g.fillText("Afterimage", 256, 34)
+    g.fillText("Afterimage", 512, 66)
     const t = new THREE.CanvasTexture(cv)
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.9, 0.9, 0.9), metalness: 1, roughness: 0.2, envMap: env, alphaMap: t, transparent: true })
-    const g2 = new THREE.PlaneGeometry(8.4, 1.05)
+    t.anisotropy = 8
+    // Gilt transfer lettering, as the makers put on them.
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.70, 0.34), metalness: 0.25, roughness: 0.4, emissive: new THREE.Color(0.10, 0.065, 0.025), envMap: env, alphaMap: t, transparent: true })
+    const g2 = new THREE.PlaneGeometry(10.4, 1.3)
     geos.push(g2)
     const plate = new THREE.Mesh(g2, mat)
-    plate.position.set(0, 7.2, 3.66)
+    plate.position.set(0, 7.0, 3.74)
     plate.rotation.x = -0.1
+    plate.receiveShadow = true
     machine.add(plate)
   }
 
@@ -460,7 +471,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     const pos = capGeo.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < uv.count; i++) {
       if (nr.getY(i) < 0.5) uv.setXY(i, 0.02, 0.02)
-      else uv.setXY(i, 0.5 + pos.getX(i) / 1.56, 0.5 - pos.getZ(i) / 1.56)
+      else uv.setXY(i, 0.5 + pos.getX(i) / 1.72, 0.5 - pos.getZ(i) / 1.72) // short of the cell's edge, or its neighbours' letters bleed in
     }
   }
   const aCell = new THREE.InstancedBufferAttribute(new Float32Array(NCAP * 2), 2)
@@ -482,8 +493,14 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   stemGeo.translate(0, -0.5, 0)
   geos.push(stemGeo)
   const stems = new THREE.InstancedMesh(stemGeo, steel, NCAP)
+  // From each stem a flat lever runs back under the apron to the type basket.
+  const leverGeo = new THREE.BoxGeometry(0.09, 0.34, 1)
+  leverGeo.translate(0, 0, -0.5)
+  geos.push(leverGeo)
+  const levers = new THREE.InstancedMesh(leverGeo, steel, NCAP)
+  levers.castShadow = levers.receiveShadow = true
   stems.castShadow = true
-  machine.add(caps, rings, stems)
+  machine.add(caps, rings, stems, levers)
   const keyPos: THREE.Vector3[] = []
   for (let r = 0; r < 4; r++)
     for (let i = 0; i < 10; i++) {
@@ -553,6 +570,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   const barRest: THREE.Quaternion[] = []
   const barHit: THREE.Quaternion[] = []
   const barLen: number[] = []
+  const X = new THREE.Vector3(1, 0, 0)
   const Y = new THREE.Vector3(0, 1, 0)
   // Bars are hung round the segment in keyboard order, so a key's bar sits roughly above it.
   for (let k = 0; k < KEYS.length; k++) {
@@ -769,7 +787,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       return { y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, ty: (b.y - a.y) / l, tz: (b.z - a.z) / l }
     }
     {
-      const p = at(dStrike + LH * 2.62)
+      const p = at(dStrike + LH * 3.62)
       const y = p.y - p.tz * 0.2, z = p.z + p.ty * 0.2
       const bail = cyl(0.11, 24.6, chrome, 16)
       bail.rotation.z = Math.PI / 2
@@ -781,8 +799,8 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
         roll.position.set(x, y + 0.02, z + 0.06)
         carriage.add(roll)
       }
-      const t = at(dStrike + 8)
-      const table = rbox(25.4, 0.24, 7.6, 0.1, enamel, 0, t.y + t.tz * 0.35, t.z - t.ty * 0.35, carriage)
+      const t = at(dStrike + 3.9)
+      const table = rbox(20.2, 0.24, 3.6, 0.1, enamel, 0, t.y + t.tz * 0.35, t.z - t.ty * 0.35, carriage)
       table.rotation.x = Math.atan2(t.ty, -t.tz) - Math.PI + Math.PI
     }
     for (let j = 0; j < path.length; j++)
@@ -812,6 +830,12 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   }
   const paper = new THREE.Mesh(paperGeo, paperMat)
   paper.castShadow = true
+  // Its shadow ends where the sheet does.
+  const paperShade = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: paperTex, side: THREE.DoubleSide })
+  paperShade.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace("#include <map_fragment>", "if (vMapUv.y > 1.0) discard;")
+  }
+  paper.customDepthMaterial = paperShade
   paper.receiveShadow = true
   carriage.add(paper)
 
@@ -967,7 +991,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     const tanV = Math.tan(THREE.MathUtils.degToRad(15))
     tall = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.2)
     camTarget.set(MX - 2.5 * (1 - tall) + 0.6 * tall, 9, -1 + tall * 1)
-    camDist = Math.max(19 / tanV, (23 - 7 * tall) / (tanV * camera.aspect))
+    camDist = Math.max(20.4 / tanV, (23 - 7 * tall) / (tanV * camera.aspect))
   }
 
   function placeKeys() {
@@ -978,8 +1002,12 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       caps.setMatrixAt(k, m4)
       m4.compose(v3.set(p.x, p.y - down - 0.06, p.z), q.identity(), one)
       rings.setMatrixAt(k, m4)
-      m4.compose(v3.set(p.x, p.y - down - 0.16, p.z), q.identity(), v3.clone().set(1, p.y - down - 1.6, 1))
+      m4.compose(v3.set(p.x, p.y - down - 0.16, p.z), q.identity(), v3.clone().set(1, p.y - down - 0.16 - (2.5 - down * 0.7), 1))
       stems.setMatrixAt(k, m4)
+      // It hinges at the back, so its front end drops with the key.
+      const reach = p.z - 1.6
+      m4.compose(v3.set(p.x, 2.55 - down * 0.7, p.z), q.setFromAxisAngle(X, -(down * 0.7) / reach), v3.clone().set(1, 1, reach))
+      levers.setMatrixAt(k, m4)
     }
     for (let k = 0; k < KEYS.length; k++) {
       // Bars: rest to strike along an eased swing.
@@ -992,7 +1020,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       m4.compose(tip, q, one)
       slugs.setMatrixAt(k, m4)
     }
-    for (const im of [caps, rings, stems, bars, slugs]) im.instanceMatrix.needsUpdate = true
+    for (const im of [caps, rings, stems, levers, bars, slugs]) im.instanceMatrix.needsUpdate = true
     spaceBar.position.y = SPACE_Y - spaceDown * 0.4
   }
 

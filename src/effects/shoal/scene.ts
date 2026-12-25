@@ -7,7 +7,7 @@ import { SURF, WATER_GLSL } from "./glsl"
 import { MAX_FISH, MAX_FOOD, createSchool } from "./school"
 
 /**
- * Shoal. Sunlit shallows over a sandy reef: a bait ball of seven hundred
+ * Shoal. Sunlit shallows over a sandy reef: a bait ball of fourteen hundred
  * silver fish mills round like a slow tornado under a rippling surface, the
  * sun throws a moving net of caustics over the sand, the rocks and the fish,
  * and shafts of light stand in the water. Hold anywhere to sprinkle food and
@@ -41,29 +41,42 @@ varying vec3 vW;
 void main() {
   vec2 p = vW.xz;
   float t = uTime;
+  float fw = length(fwidth(p)) * 0.7;
+  // Ten trains of waves with sharpened crests, from a slow chop to fine ripples.
+  // What is finer than a pixel is left out of the slope and kept as spread.
+  vec2 q = p + (vec2(vnoise(p * 0.31 + t * 0.05), vnoise(p * 0.31 + 17.0 - t * 0.04)) - 0.5) * 2.6;
   vec2 g = vec2(0.0);
-  vec2 d1 = normalize(vec2(1.0, 0.3)); float a1 = dot(p, d1) * 2.1 + t * 1.3;
-  vec2 d2 = normalize(vec2(-0.4, 1.0)); float a2 = dot(p, d2) * 3.3 + t * 1.7;
-  vec2 d3 = normalize(vec2(0.7, -0.8)); float a3 = dot(p, d3) * 5.1 + t * 2.2;
-  vec2 d4 = normalize(vec2(-1.0, -0.2)); float a4 = dot(p, d4) * 8.3 + t * 2.9;
-  g += d1 * cos(a1) * 0.11 + d2 * cos(a2) * 0.09 + d3 * cos(a3) * 0.07 + d4 * cos(a4) * 0.05;
-  g += (vec2(vnoise(p * 3.1 + t * 0.6), vnoise(p * 3.1 - t * 0.5 + 9.0)) - 0.5) * 0.3;
-  // Fine ripples fade before they alias.
-  float fw = length(fwidth(p));
-  g *= mix(1.0, 0.35, smoothstep(0.3, 1.5, fw));
+  float lost = 0.0;
+  float f = 0.62;
+  float a = 0.4;
+  for (int i = 0; i < 10; i++) {
+    vec2 d = vec2(cos(a), sin(a));
+    float ph = dot(q, d) * f + t * sqrt(f) * 1.5 + float(i) * 1.9;
+    float s = i < 4 ? 0.125 : 0.10;
+    float keep = 1.0 - smoothstep(0.7, 2.6, fw * f);
+    float e = exp(1.6 * (sin(ph) - 1.0));
+    g += d * cos(ph) * (0.35 + 1.9 * e) * s * keep;
+    lost += s * s * (1.0 - keep * keep);
+    f *= 1.46;
+    a += 2.399;
+  }
+  lost = sqrt(lost);
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 v = normalize(vW - cameraPosition);
-  vec3 r = refract(v, -n, 1.2);
-  vec3 tir = waterCol(reflect(v, -n)) * 0.85;
-  vec3 col = tir;
-  if (dot(r, r) > 1e-4) {
-    vec3 sky = mix(vec3(1.0, 1.35, 1.5), vec3(0.4, 0.8, 1.45), clamp(r.y, 0.0, 1.0)) * 2.4;
-    vec3 sa = normalize(-uSun * vec3(0.7, 1.0, 0.7));
-    float s = max(dot(r, sa), 0.0);
-    sky += vec3(1.0, 0.97, 0.9) * (pow(s, 420.0) * 90.0 + pow(s, 24.0) * 3.0);
-    float edge = smoothstep(0.0, 0.45, r.y);
-    col = mix(tir, sky * (0.6 + 0.4 * uLight), edge);
-  }
+  // Snell: below the critical angle nothing gets out and the surface is a mirror.
+  float c = max(dot(v, n), 0.0);
+  float k = 1.0 - 1.77 * (1.0 - c * c);
+  float soft = 0.05 + lost * 1.6;
+  float T = smoothstep(-soft, 0.34 + soft, k);
+  vec3 rr = reflect(v, -n);
+  // The mirror shows the lit floor and the blue between.
+  vec3 tir = waterCol(rr) * 1.15 + vec3(0.004, 0.030, 0.036) * smoothstep(0.1, -0.7, rr.y);
+  vec3 r = normalize(1.33 * v + (sqrt(max(k, 0.0)) - 1.33 * c) * n);
+  vec3 sky = mix(vec3(0.55, 1.05, 1.35), vec3(0.22, 0.58, 1.15), clamp(r.y, 0.0, 1.0)) * 1.7;
+  vec3 sa = normalize(-uSun * vec3(0.7, 1.0, 0.7));
+  float sd = max(dot(r, sa), 0.0);
+  sky += vec3(1.0, 0.97, 0.88) * (pow(sd, 260.0) * 60.0 / (1.0 + lost * 22.0) + pow(sd, 22.0) * 2.6);
+  vec3 col = mix(tir, sky * 1.5 * (0.6 + 0.4 * uLight), T);
   gl_FragColor = vec4(col, 1.0);
 }
 `
@@ -97,7 +110,7 @@ void main() {
   float c = dot(rd, -uSun);
   float g = 0.55;
   float ph = (1.0 - g * g) / (12.566 * pow(1.0 + g * g - 2.0 * g * c, 1.5));
-  gl_FragColor = vec4(vec3(acc * (ph + 0.025)), 1.0);
+  gl_FragColor = vec4(vec3(acc * (ph + 0.018)), 1.0);
 }
 `
 
@@ -148,9 +161,9 @@ void main() {
   vec3 rd = wp - uCam;
   float dist = d >= 0.99999 ? 400.0 : length(rd);
   rd = normalize(rd);
-  vec3 sigma = vec3(0.13, 0.05, 0.042);
+  vec3 sigma = vec3(0.092, 0.038, 0.031);
   vec3 tr = exp(-dist * sigma);
-  c = c * tr + waterCol(rd) * (1.0 - exp(-dist * 0.07 - dist * dist * 0.0004));
+  c = c * tr + waterCol(rd) * (1.0 - exp(-dist * 0.055 - dist * dist * 0.0006));
   c *= exp(-dist * dist * 0.0002);
   vec3 s = texture2D(tShaft, vUv).rgb * 0.4;
   s += texture2D(tShaft, vUv + uShaftTexel * vec2(2.5, 1.0)).rgb * 0.15;
@@ -160,7 +173,9 @@ void main() {
   s *= uShaftCol;
   c += s / (1.0 + 1.2 * max(s.r, max(s.g, s.b)));
   c += texture2D(tBloom, vUv).rgb * 0.12;
-  c = aces(c * 0.95);
+  c = aces(c * 1.12);
+  // A little more bite: water between the beams goes properly dark.
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
   vec2 e = vUv * (1.0 - vUv);
   c *= mix(0.45, 1.0, pow(clamp(e.x * e.y * 12.0, 0.0, 1.0), 0.5));
   // Deeper water toward the bottom corners.
@@ -191,7 +206,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(p, 1.0);
   vB = 0.35 + 0.65 * fract(aSeed * 13.7);
   float size = (0.012 + 0.016 * fract(aSeed * 7.3)) * uPx / -mv.z;
-  gl_PointSize = clamp(size, 1.0, 10.0);
+  gl_PointSize = clamp(size, 1.0, 5.0);
   gl_Position = projectionMatrix * mv;
 }
 `
@@ -229,9 +244,24 @@ void main() {
 `
 
 const ROCK_H = /* glsl */ `
-float rockH(vec3 p) {
-  return vnoise(p.xz * 7.0 + p.y * 2.0) * 0.45 + vnoise(p.xy * 13.0 + p.z) * 0.3 + vnoise(p.zy * 23.0 - p.x) * 0.25;
+float h13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float vn3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(
+    mix(mix(h13(i), h13(i + vec3(1, 0, 0)), f.x), mix(h13(i + vec3(0, 1, 0)), h13(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(h13(i + vec3(0, 0, 1)), h13(i + vec3(1, 0, 1)), f.x), mix(h13(i + vec3(0, 1, 1)), h13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
+// Pits and nodules in crusted stone, finest first to go.
+float rockH(vec3 p, float fw) {
+  float h = abs(vn3(p * 5.0) - 0.5) * 1.1;
+  h += abs(vn3(p * 12.0 + 7.0) - 0.5) * 0.55 * (1.0 - smoothstep(0.25, 0.7, fw * 12.0));
+  h += vn3(p * 31.0 + 3.0) * 0.22 * (1.0 - smoothstep(0.25, 0.7, fw * 31.0));
+  return h;
+}
+// A world-space bump from any of these, by finite differences (screen
+// derivatives would show their two-pixel blocks).
+vec3 bumpW(vec3 n, vec3 grad, float k) { return normalize(n - k * (grad - dot(grad, n) * n)); }
 `
 
 // ---- Material injection: the caustic net on the sun, and per-material extras.
@@ -247,6 +277,10 @@ interface Extra {
 }
 
 function underwater(mat: THREE.MeshStandardMaterial, shared: Record<string, THREE.IUniform>, extra: Extra = {}) {
+  // three keys programs on this closure's source, which is the same for every
+  // material here: without a key of their own the fish were drawn with the grass's shader.
+  const key = JSON.stringify(extra)
+  mat.customProgramCacheKey = () => key
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared)
     sh.vertexShader = sh.vertexShader
@@ -325,85 +359,170 @@ function floorY(x: number, z: number) {
   return y
 }
 
-/** A small silver fish facing +z, about 0.38 m long, flanks along x. */
+/**
+ * A sardine facing +z, about 0.4 m from snout to fork: a slim body with a blunt
+ * head and a keeled belly, a deeply forked tail and small clear fins. The colour
+ * attribute marks what a vertex is: 0 body, 1 fin.
+ */
+const Z0 = -0.15
+const Z1 = 0.18
 function fishGeometry() {
-  const rings = 16
-  const seg = 12
-  const z0 = -0.13
-  const z1 = 0.17
+  const rings = 15
+  const seg = 10
   const pos: number[] = []
   const idx: number[] = []
+  const half = (u: number) => {
+    const top = 0.64
+    if (u > top) return Math.pow(Math.max(0, 1 - Math.pow((u - top) / (1 - top), 2.1)), 0.62)
+    const k = u / top
+    return 0.17 + 0.83 * (k * k * (3 - 2 * k)) ** 0.8
+  }
   for (let i = 0; i <= rings; i++) {
     const u = i / rings
-    const z = z0 + (z1 - z0) * u
-    const p = Math.max(Math.pow(Math.sin(Math.PI * Math.min(u * 1.05, 1)), 0.62), 0.14)
-    const h = 0.062 * p
-    const w = 0.022 * p
+    const z = Z0 + (Z1 - Z0) * (u + 0.035 * Math.sin(u * Math.PI * 2))
+    const p = Math.max(half(u), 0.02)
     for (let j = 0; j < seg; j++) {
-      const a = (j / seg) * Math.PI * 2
-      const y = Math.sin(a) * h * (Math.sin(a) < 0 ? 0.85 : 1)
-      pos.push(Math.cos(a) * w, y, z)
+      const a = ((j + 0.5) / seg) * Math.PI * 2
+      const c = Math.cos(a), sn = Math.sin(a)
+      // Slab sides, a rounded back and a belly drawn to an edge.
+      const wide = Math.sign(c) * Math.pow(Math.abs(c), sn < 0 ? 0.95 : 0.7)
+      pos.push(wide * 0.0185 * p, sn * (sn < 0 ? 0.043 : 0.034) * p, z)
     }
   }
   for (let i = 0; i < rings; i++)
     for (let j = 0; j < seg; j++) {
       const a = i * seg + j
       const b = i * seg + ((j + 1) % seg)
-      const c = a + seg
-      const d = b + seg
-      idx.push(a, c, b, b, c, d)
+      idx.push(a, a + seg, b, b, a + seg, b + seg)
     }
   const body = new THREE.BufferGeometry()
   body.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
   body.setIndex(idx)
   body.computeVertexNormals()
-  // Forked tail fin.
-  const rt = [0, 0.012, z0 + 0.005], rb = [0, -0.012, z0 + 0.005]
-  const tt = [0, 0.058, z0 - 0.085], tb = [0, -0.052, z0 - 0.08], nn = [0, 0, z0 - 0.045]
-  const finPos = [...rt, ...tt, ...nn, ...rt, ...nn, ...rb, ...rb, ...nn, ...tb]
-  const fin = new THREE.BufferGeometry()
-  fin.setAttribute("position", new THREE.Float32BufferAttribute(finPos, 3))
-  fin.setAttribute("normal", new THREE.Float32BufferAttribute(new Array(9).fill([1, 0, 0]).flat(), 3))
-  // Dorsal fin.
-  const df = [0, 0.055, 0.03, 0, 0.1, -0.005, 0, 0.05, -0.03]
-  const dorsal = new THREE.BufferGeometry()
-  dorsal.setAttribute("position", new THREE.Float32BufferAttribute(df, 3))
-  dorsal.setAttribute("normal", new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3))
-  const merged = mergeGeometries([body.toNonIndexed(), fin, dorsal])!
+  const parts = [body.toNonIndexed()]
+  const fin = (tris: number[]) => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute("position", new THREE.Float32BufferAttribute(tris, 3))
+    g.computeVertexNormals()
+    parts.push(g)
+  }
+  // The tail: two swept lobes, each two triangles so the trailing edge curves.
+  const zr = Z0 + 0.012
+  for (const s of [1, -1]) {
+    const root = [0, 0.006 * s, zr], tip = [0, 0.062 * s, Z0 - 0.095], lead = [0, 0.030 * s, Z0 - 0.028], inner = [0, 0.020 * s, Z0 - 0.052], mid = [0, 0, Z0 - 0.026]
+    fin([...root, ...lead, ...inner, ...lead, ...tip, ...inner, ...root, ...inner, ...mid])
+  }
+  // Dorsal, anal and a pair of pectorals held a little out from the body.
+  fin([0, 0.031, 0.045, 0, 0.060, 0.012, 0, 0.032, 0.0, 0, 0.032, 0.0, 0, 0.060, 0.012, 0, 0.040, -0.012])
+  fin([0, -0.026, -0.055, 0, -0.045, -0.09, 0, -0.017, -0.1])
+  for (const s of [1, -1]) fin([0.013 * s, -0.018, 0.095, 0.034 * s, -0.036, 0.045, 0.013 * s, -0.026, 0.075])
+  const merged = mergeGeometries(parts)!
+  const n = merged.attributes.position.count
+  const bodyN = parts[0].attributes.position.count
+  const part = new Float32Array(n)
+  part.fill(1, bodyN)
+  merged.setAttribute("aPart", new THREE.BufferAttribute(part, 1))
   return merged
 }
 
-function rockGeometry(r: () => number, sx: number, sy: number, sz: number) {
-  const ico = new THREE.IcosahedronGeometry(1, 5)
+/** A unit sphere with shared vertices, to be pushed into rocks and coral heads. */
+function ball(detail: number) {
+  const ico = new THREE.IcosahedronGeometry(1, detail)
   ico.deleteAttribute("normal")
   ico.deleteAttribute("uv")
-  const g = mergeVertices(ico)
+  return mergeVertices(ico, 1e-5)
+}
+
+/** A reef boulder: a lumpy mass, cleft where the lumps meet. Colour is how deep in a cleft we are. */
+function rockGeometry(base: THREE.BufferGeometry, r: () => number, sx: number, sy: number, sz: number) {
+  const g = base.clone()
   const p = g.attributes.position as THREE.BufferAttribute
   const o = r() * 100
-  const col: number[] = []
+  const col = new Float32Array(p.count * 3)
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i)
-    const n = fbm3(x * 1.3 + o, y * 1.3, z * 1.3) - 0.5
-    const ridge = Math.abs(noise3(x * 3.1 + o, y * 3.1, z * 3.1) - 0.5)
-    const fine = fbm3(x * 7 + o, y * 7, z * 7) - 0.5
-    const k = 1 + n * 0.8 - ridge * 0.3 + fine * 0.12
+    const w = noise3(x * 1.1 + o, y * 1.1, z * 1.1 + 5)
+    const n = fbm3(x * 1.2 + o, y * 1.2, z * 1.2) - 0.47
+    const l1 = Math.min(1, Math.abs(noise3(x * 2.1 + o + w, y * 2.1, z * 2.1) - 0.5) * 4)
+    const l2 = Math.min(1, Math.abs(noise3(x * 5.3 + o, y * 5.3 + w * 2, z * 5.3) - 0.5) * 4)
+    const l3 = Math.min(1, Math.abs(noise3(x * 12.0 + o, y * 12.0, z * 12.0) - 0.5) * 4)
+    const k = 0.80 + n * 1.0 + 0.24 * Math.sqrt(l1) + 0.085 * Math.sqrt(l2) + 0.03 * l3
     const fy = y < -0.2 ? 0.55 + 0.45 * (y + 1) : 1
     p.setXYZ(i, x * k * sx, y * k * sy * fy, z * k * sz)
-    // Dark stone; green-brown growth on the tops; pale encrusting patches.
-    const top = Math.max(0, y)
-    const enc = noise3(x * 4 + o, y * 4, z * 4)
-    const moss = Math.max(0, Math.min(1, top * 1.6 + (noise3(x * 2 + o, y * 2, z * 2) - 0.5) * 1.5))
-    let cr = 0.13 + moss * 0.05, cg = 0.11 + moss * 0.12, cb = 0.09 - moss * 0.02
-    if (enc > 0.68) {
-      cr = 0.5
-      cg = 0.38
-      cb = 0.42
-    }
-    const v = 0.75 + 0.5 * noise3(x * 9 + o, y * 9, z * 9)
-    col.push(cr * v, cg * v, cb * v)
+    const ao = (0.35 + 0.65 * Math.sqrt(l1)) * (0.55 + 0.45 * Math.sqrt(l2))
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = ao
   }
-  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3))
   g.computeVertexNormals()
+  return g
+}
+
+/** Branching coral, or with flat set a sea fan that spreads in one plane. Colour runs from the holdfast to pale tips. */
+function branchGeometry(r: () => number, flat: boolean) {
+  const pos: number[] = []
+  const nor: number[] = []
+  const col: number[] = []
+  const idx: number[] = []
+  const sides = flat ? 4 : 6
+  const dir = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3(), n = new THREE.Vector3()
+  const ring = (c: THREE.Vector3, d: THREE.Vector3, rad: number, tone: number) => {
+    u.set(0.31, 0.2, 0.93).cross(d).normalize()
+    v.crossVectors(d, u)
+    const at = pos.length / 3
+    for (let j = 0; j < sides; j++) {
+      const a = (j / sides) * Math.PI * 2
+      n.copy(u).multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a))
+      pos.push(c.x + n.x * rad, c.y + n.y * rad, c.z + n.z * rad)
+      nor.push(n.x, n.y, n.z)
+      col.push(tone, tone, tone)
+    }
+    return at
+  }
+  const grow = (from: THREE.Vector3, d0: THREE.Vector3, rad: number, len: number, level: number, tone: number) => {
+    const c = from.clone()
+    const d = d0.clone()
+    const steps = 3
+    let prev = ring(c, d, rad, tone)
+    const levels = flat ? 6 : 4
+    for (let i = 1; i <= steps; i++) {
+      dir.set((r() - 0.5) * 0.35, 0.10, flat ? 0 : (r() - 0.5) * 0.35)
+      d.add(dir).normalize()
+      c.addScaledVector(d, len / steps)
+      const end = level === levels && i === steps
+      const rr = end ? rad * 0.35 : rad * (1 - (0.22 * i) / steps)
+      const to = level + i / steps
+      const cur = ring(c, d, rr, Math.min(1, to / levels))
+      for (let j = 0; j < sides; j++) {
+        const j2 = (j + 1) % sides
+        idx.push(prev + j, prev + j2, cur + j, prev + j2, cur + j2, cur + j)
+      }
+      prev = cur
+    }
+    if (level >= levels) return
+    const kids = flat ? (level < 2 ? 3 : 2) : level === 0 ? 5 : 2 + (r() < 0.45 ? 1 : 0)
+    const spin = r() * 6.28
+    for (let k = 0; k < kids; k++) {
+      const out = new THREE.Vector3()
+      if (flat) out.set((k - (kids - 1) / 2) * 0.85 + (r() - 0.5) * 0.35, 0.85, (r() - 0.5) * 0.06)
+      else {
+        const a = spin + (k / kids) * 6.28 + (r() - 0.5) * 0.6
+        out.set(Math.cos(a) * 0.75, 0.7 + r() * 0.35, Math.sin(a) * 0.75)
+      }
+      const nd = d.clone().multiplyScalar(flat ? 0.75 : 0.7).add(out).normalize()
+      grow(c.clone().addScaledVector(d, -rad * 0.4), nd, rad * (flat ? 0.70 : 0.78), len * (flat ? 0.86 : 0.8) * (0.8 + r() * 0.4), level + 1, (level + 1) / levels)
+    }
+  }
+  if (flat) grow(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(0, 1, 0), 0.028, 0.26, 0, 0)
+  else
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * 6.28 + r()
+      grow(new THREE.Vector3(Math.cos(a) * 0.1, -0.08, Math.sin(a) * 0.1), new THREE.Vector3(Math.cos(a) * 0.5, 1, Math.sin(a) * 0.5).normalize(), 0.05, 0.24, 0, 0)
+    }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3))
+  g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3))
+  g.setIndex(idx)
   return g
 }
 
@@ -447,7 +566,9 @@ ${WATER_GLSL}
 varying vec3 vD;
 void main() {
   vec3 d = normalize(vD);
-  vec3 c = waterCol(d) * 1.6;
+  // The sides are brighter than the eye sees them: a flank mirrors light that
+  // reached it from every lit metre of water.
+  vec3 c = waterCol(d) * 1.6 + vec3(0.13, 0.20, 0.23) * smoothstep(-0.7, 0.35, d.y);
   float win = smoothstep(0.62, 0.8, d.y);
   c = mix(c, vec3(1.2, 1.9, 2.1) * 2.2, win);
   c += vec3(4.0) * pow(max(dot(d, -uSun), 0.0), 60.0);
@@ -493,8 +614,14 @@ void main() {
   float patchy = vnoise(vCW.xz * 0.35);
   diffuseColor.rgb *= 0.78 + 0.32 * grain;
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.78, 0.7), smoothstep(0.55, 0.8, patchy));
-  float speck = step(0.93, hash12(floor(vCW.xz * 40.0)));
-  diffuseColor.rgb *= 1.0 - speck * 0.45;`,
+  // Bits of shell and coral, each a soft fleck of its own size, gone before they are a pixel.
+  vec2 sp = vCW.xz * 26.0;
+  vec2 si = floor(sp);
+  float sh = hash12(si);
+  vec2 so = vec2(hash12(si + 3.1), hash12(si + 7.7)) * 0.5 + 0.25;
+  float fleck = step(0.90, sh) * smoothstep(0.30, 0.12, length((fract(sp) - so) * vec2(1.0, 1.7)));
+  fleck *= 1.0 - smoothstep(0.15, 0.4, length(fwidth(sp)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, sh > 0.96 ? vec3(0.75, 0.70, 0.62) : vec3(0.26, 0.21, 0.17), fleck * 0.7);`,
     normalFragment: /* glsl */ `
   {
     // Ripples across the dunes, bent by noise, faded below a pixel.
@@ -503,7 +630,7 @@ void main() {
     vec2 dir = normalize(vec2(1.0, 0.35));
     float ph = dot(q, dir) * 5.2 + warp;
     float fw = length(fwidth(q)) * 5.2;
-    float amp = 0.11 * (1.0 - smoothstep(0.4, 2.0, fw));
+    float amp = 0.075 * (0.4 + 0.9 * vnoise(q * 0.23 + 4.0)) * (1.0 - smoothstep(0.4, 2.0, fw));
     vec2 grad = dir * cos(ph) * 5.2 * amp;
     vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
     nW = normalize(nW + vec3(-grad.x, 0.0, -grad.y));
@@ -516,69 +643,208 @@ void main() {
 
   // ---- Rocks: a dark one close on the left framing the view, more behind.
   const r = rng(11)
-  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, envMap: env, envMapIntensity: 0.2 })
-  underwater(rockMat, shared, {
-    fragmentHead: ROCK_H,
-    colorFragment: /* glsl */ `
-  float lic = vnoise(vCW.xz * 6.0 + vCW.y * 3.0);
-  diffuseColor.rgb *= 0.7 + 0.6 * lic;
-  diffuseColor.rgb *= 0.75 + 0.5 * smoothstep(0.3, 0.7, rockH(vCW));`,
-    normalFragment: /* glsl */ `
+  const geos: THREE.BufferGeometry[] = []
+  const stones: THREE.Mesh[] = []
+  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, envMap: env, envMapIntensity: 0.25 })
+  const BUMP = /* glsl */ `
   {
-    // Pitted, crusted stone: a bump from a height field, faded below a pixel.
-    float H = rockH(vCW);
-    float fw = length(fwidth(vCW)) * 7.0;
-    vec2 dH = vec2(dFdx(H), dFdy(H)) * 0.07 * (1.0 - smoothstep(0.6, 2.0, fw));
-    vec3 sp = -vViewPosition;
-    vec3 sx = dFdx(sp), sy = dFdy(sp);
-    vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
-    float det = dot(sx, r1) * faceDirection;
-    vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
-    normal = normalize(abs(det) * normal - grad);
+    vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float fw = length(fwidth(vCW));
+    float e = max(0.012, fw);
+    float h0 = rockH(vCW, fw);
+    vec3 g = vec3(rockH(vCW + vec3(e, 0, 0), fw), rockH(vCW + vec3(0, e, 0), fw), rockH(vCW + vec3(0, 0, e), fw)) - h0;
+    nW = bumpW(nW, g / e, 0.11);
+    normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+  }`
+  underwater(rockMat, shared, {
+    vertexHead: "varying vec3 vRN;",
+    vertexBegin: "vRN = normalize(mat3(modelMatrix) * normal);",
+    fragmentHead: `varying vec3 vRN;\n${ROCK_H}`,
+    colorFragment: /* glsl */ `
+  {
+    // Dark stone under a living crust: olive turf on what faces the light, pink
+    // coralline algae in plates, a little orange sponge in the shade of the clefts.
+    float cleft = vColor.r;
+    float n1 = vn3(vCW * 1.7 + 2.0) * 0.6 + vn3(vCW * 6.1) * 0.4;
+    float n2 = vn3(vCW * 2.6 + 19.0) * 0.6 + vn3(vCW * 9.0 + 4.0) * 0.4;
+    float fine = vn3(vCW * 26.0);
+    vec3 c = mix(vec3(0.16, 0.13, 0.11), vec3(0.30, 0.26, 0.21), n1);
+    float up = vRN.y;
+    float turf = smoothstep(0.05, 0.55, up + (n1 - 0.5) * 1.3);
+    c = mix(c, mix(vec3(0.13, 0.17, 0.05), vec3(0.32, 0.33, 0.11), fine), turf * 0.85);
+    float pink = smoothstep(0.55, 0.62, n2 + (cleft - 0.6) * 0.12);
+    c = mix(c, mix(vec3(0.46, 0.17, 0.27), vec3(0.62, 0.36, 0.44), fine), pink * 0.9);
+    float orange = smoothstep(0.66, 0.70, vn3(vCW * 3.7 + 41.0)) * smoothstep(0.75, 0.35, up);
+    c = mix(c, vec3(0.75, 0.24, 0.05) * (0.7 + 0.5 * fine), orange);
+    diffuseColor.rgb = c * cleft * cleft * (0.75 + 0.5 * rockH(vCW, 0.02));
   }`,
+    normalFragment: BUMP,
   })
   const rocks: [number, number, number, number, number, number][] = [
-    [-7.4, -0.2, 6.5, 2.6, 1.9, 2.2],
+    [-7.4, -0.2, 5.4, 2.4, 1.9, 2.0],
     [-10.5, 0.0, 0.5, 3.2, 2.6, 2.8],
     [-4.2, 0.0, -7.5, 2.0, 1.4, 1.8],
     [9.5, 0.0, -4.0, 2.8, 2.2, 2.4],
-    [7.0, 0.0, 4.5, 1.2, 0.8, 1.1],
+    [6.4, 0.0, 2.6, 1.5, 1.05, 1.3],
     [13.0, 0.0, -12.0, 4.0, 3.4, 3.0],
     [-14.0, 0.0, -14.0, 4.5, 3.6, 3.6],
     [1.5, 0.0, -16.0, 3.0, 1.8, 2.6],
-    [-1.8, 0.0, 3.2, 0.7, 0.45, 0.6],
-    [4.6, 0.0, 6.8, 0.5, 0.35, 0.45],
+    [-1.8, 0.0, 0.8, 0.7, 0.45, 0.6],
+    [3.6, 0.0, 4.4, 0.55, 0.36, 0.5],
   ]
+  const fineBall = ball(34)
+  const farBall = ball(16)
+  geos.push(fineBall, farBall)
   for (const [x, y, z, sx, sy, sz] of rocks) {
-    const m = new THREE.Mesh(rockGeometry(r, sx, sy, sz), rockMat)
+    const m = new THREE.Mesh(rockGeometry(z > -5 && sx > 1 ? fineBall : farBall, r, sx, sy, sz), rockMat)
     m.position.set(x, floorY(x, z) + y + sy * 0.1, z)
     m.rotation.y = r() * 6.28
     m.castShadow = true
     m.receiveShadow = true
+    m.updateMatrixWorld()
+    scene.add(m)
+    stones.push(m)
+  }
+
+  // ---- What grows on them: brain coral, staghorn and sea fans, set down on the
+  // boulders by dropping a line from above.
+  const drop = new THREE.Raycaster()
+  const ground = (x: number, z: number) => {
+    drop.set(new THREE.Vector3(x, 9, z), new THREE.Vector3(0, -1, 0))
+    const hit = drop.intersectObjects(stones, false)[0]
+    const y = floorY(x, z)
+    return hit && hit.point.y > y ? { y: hit.point.y, n: hit.face!.normal.clone().transformDirection(hit.object.matrixWorld) } : { y, n: new THREE.Vector3(0, 1, 0) }
+  }
+  const brainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, envMap: env, envMapIntensity: 0.3 })
+  underwater(brainMat, shared, {
+    vertexHead: "varying vec3 vOP;",
+    vertexBegin: "vOP = position;",
+    fragmentHead: `varying vec3 vOP;\n${ROCK_H}
+// Valleys that wander over the head and never cross.
+float maze(vec3 p) {
+  p += 0.10 * vec3(vn3(p * 9.0), vn3(p * 9.0 + 5.0), vn3(p * 9.0 + 11.0));
+  return 0.5 + 0.5 * sin((vn3(p * 3.6 + 4.0) + 0.8 * vn3(p * 7.7)) * 38.0);
+}`,
+    colorFragment: /* glsl */ `
+  {
+    float fade = 1.0 - smoothstep(0.02, 0.07, length(fwidth(vOP)));
+    float mz = mix(0.55, maze(vOP), fade);
+    diffuseColor.rgb = mix(vec3(0.06, 0.07, 0.02), vec3(0.34, 0.25, 0.10), mz) * (0.6 + 0.7 * vn3(vOP * 2.3)) * vColor.r;
+  }`,
+    normalFragment: /* glsl */ `
+  {
+    vec3 nW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float fade = 1.0 - smoothstep(0.02, 0.07, length(fwidth(vOP)));
+    float e = 0.012;
+    vec3 g = vec3(maze(vOP + vec3(e, 0, 0)), maze(vOP + vec3(0, e, 0)), maze(vOP + vec3(0, 0, e))) - maze(vOP);
+    nW = bumpW(nW, g / e, 0.028 * fade);
+    normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
+  }`,
+  })
+  const brains: [number, number, number][] = [
+    [5.6, 3.5, 0.42], [-6.2, 4.6, 0.5], [2.3, 3.6, 0.3], [8.6, -2.6, 0.7], [-3.4, 2.2, 0.36], [-9.2, 2.2, 0.7], [0.6, -3.5, 0.5],
+  ]
+  for (const [x, z, k] of brains) {
+    const g = farBall.clone()
+    const p = g.attributes.position as THREE.BufferAttribute
+    const col = new Float32Array(p.count * 3)
+    const o = r() * 50
+    for (let i = 0; i < p.count; i++) {
+      const px = p.getX(i), py = p.getY(i), pz = p.getZ(i)
+      const b = 0.88 + 0.28 * noise3(px * 1.6 + o, py * 1.6, pz * 1.6)
+      p.setXYZ(i, px * b, py * b * 0.78, pz * b)
+      col.fill(THREE.MathUtils.smoothstep(py, -0.5, 0.45) * 0.75 + 0.25, i * 3, i * 3 + 3)
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3))
+    g.computeVertexNormals()
+    const m = new THREE.Mesh(g, brainMat)
+    m.scale.setScalar(k)
+    m.position.set(x, ground(x, z).y + k * 0.12, z)
+    m.rotation.y = r() * 6.28
+    m.castShadow = m.receiveShadow = true
     scene.add(m)
   }
 
+  const stagMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0, envMap: env, envMapIntensity: 0.3 })
+  underwater(stagMat, shared, {
+    colorFragment: /* glsl */ `
+  {
+    float to = vColor.r;
+    vec3 c = mix(vec3(0.20, 0.10, 0.04), vec3(0.62, 0.36, 0.13), smoothstep(0.0, 0.7, to));
+    c = mix(c, vec3(0.92, 0.86, 0.95), smoothstep(0.86, 1.0, to));
+    diffuseColor.rgb = c * (0.8 + 0.4 * vnoise(vCW.xz * 40.0 + vCW.y * 37.0)) * (0.35 + 0.65 * smoothstep(0.0, 0.45, to));
+  }`,
+  })
+  const fanMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, envMap: env, envMapIntensity: 0.3 })
+  underwater(fanMat, shared, {
+    vertexBegin: /* glsl */ `
+  {
+    float ph = instanceMatrix[3][0] * 1.7 + instanceMatrix[3][2];
+    float h2 = position.y * position.y;
+    transformed.z += (sin(uTime * 0.9 + ph) * 0.10 + sin(uTime * 2.1 + ph + position.x * 3.0) * 0.02) * h2;
+  }`,
+    colorFragment: "diffuseColor.rgb = mix(vec3(0.22, 0.04, 0.16), vec3(0.66, 0.16, 0.42), vColor.r) * (0.5 + 0.5 * vColor.r);",
+  })
+  const plant = (geo: THREE.BufferGeometry, mat: THREE.Material, spots: [number, number, number, number][]) => {
+    geos.push(geo)
+    const im = new THREE.InstancedMesh(geo, mat, spots.length)
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), qy = new THREE.Quaternion(), upY = new THREE.Vector3(0, 1, 0)
+    spots.forEach(([x, z, k, turn], i) => {
+      const g = ground(x, z)
+      q.setFromUnitVectors(upY, g.n.lerp(upY, 0.6).normalize()).multiply(qy.setFromAxisAngle(upY, turn))
+      m.compose(new THREE.Vector3(x, g.y - 0.02, z), q, new THREE.Vector3(k, k * (0.9 + r() * 0.25), k))
+      im.setMatrixAt(i, m)
+    })
+    im.castShadow = im.receiveShadow = true
+    im.frustumCulled = false
+    scene.add(im)
+  }
+  const stagA = branchGeometry(r, false)
+  const stagB = branchGeometry(r, false)
+  plant(stagA, stagMat, [[6.6, 2.5, 0.75, 1.2], [4.5, 5.0, 0.55, 3.1], [-5.6, 4.0, 0.7, 0.4], [9.4, -3.6, 1.3, 2.2], [-8.8, 1.2, 1.2, 4.0], [1.6, 1.4, 0.5, 5.2]])
+  plant(stagB, stagMat, [[7.4, 3.4, 0.6, 0.2], [2.9, 4.9, 0.42, 1.0], [-7.6, 5.0, 0.75, 2.9], [5.7, 1.4, 0.8, 5.0], [-4.4, -7.0, 1.2, 1.7], [-2.6, 1.3, 0.45, 2.0]])
+  plant(branchGeometry(r, true), fanMat, [[7.1, 1.9, 0.95, 0.3], [-6.6, 3.9, 0.95, -0.4], [8.3, -2.6, 1.5, 0.2], [4.1, 4.0, 0.6, 0.5]])
+  plant(branchGeometry(r, true), fanMat, [[5.4, 2.2, 0.7, -0.3], [-8.4, 4.4, 1.1, 0.35], [10.8, -3.8, 1.5, -0.2]])
+
   // ---- Sea grass in patches, swaying.
-  const bladeGeo = new THREE.PlaneGeometry(0.11, 1, 1, 6)
+  const bladeGeo = new THREE.PlaneGeometry(0.05, 1, 2, 7)
   bladeGeo.translate(0, 0.5, 0)
   {
+    // A strap that keeps its width and rounds off at the tip, folded a little along its rib.
     const p = bladeGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - p.getY(i) * 0.8))
+    const n = bladeGeo.attributes.normal as THREE.BufferAttribute
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i), side = p.getX(i) / 0.025
+      p.setX(i, p.getX(i) * Math.sqrt(Math.max(0.02, 1 - Math.pow(y, 5))) * (0.7 + 0.3 * Math.min(1, y * 3)))
+      p.setZ(i, side * side * 0.008 + y * y * 0.18)
+      const l = Math.hypot(side * 0.55, 1)
+      n.setXYZ(i, (side * 0.55) / l, 0.25, 1 / l)
+    }
   }
-  const grassMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.2, 0.42, 0.14), roughness: 0.6, metalness: 0, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.3 })
+  const grassMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.19, 0.40, 0.11), roughness: 0.5, metalness: 0, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.35 })
   underwater(grassMat, shared, {
+    vertexHead: "varying float vH;",
     vertexBegin: /* glsl */ `
   {
     vec3 ip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
     float h = position.y;
-    float sw = sin(uTime * 0.9 + ip.x * 0.35 + ip.z * 0.22) * 0.6 + sin(uTime * 1.7 + ip.x * 1.3) * 0.2;
-    transformed.x += sw * h * h * 0.35;
+    vH = h;
+    float sw = sin(uTime * 0.9 + ip.x * 0.55 + ip.z * 0.32) * 0.6 + sin(uTime * 1.7 + ip.x * 1.3) * 0.2 + 0.25;
+    transformed.x += sw * h * h * 0.34;
     transformed.z += cos(uTime * 0.7 + ip.z * 0.4) * h * h * 0.15;
   }`,
+    fragmentHead: "varying float vH;",
     colorFragment: /* glsl */ `
-  diffuseColor.rgb *= 0.65 + 0.7 * vnoise(vCW.xz * 3.0);`,
+  {
+    float tuft = vnoise(vCW.xz * 1.3);
+    float one_ = hash12(floor(vCW.xz * 9.0));
+    vec3 c = mix(vec3(0.10, 0.24, 0.07), vec3(0.34, 0.46, 0.13), tuft * 0.6 + one_ * 0.4);
+    // Old tips go brown and furred; the foot stands in its own shade.
+    c = mix(c, vec3(0.34, 0.25, 0.12), smoothstep(0.72, 1.0, vH) * 0.6);
+    diffuseColor.rgb = c * mix(0.25, 1.25, smoothstep(0.0, 0.6, vH));
+  }`,
   })
-  const BLADES = 2400
+  const BLADES = 9000
   const grass = new THREE.InstancedMesh(bladeGeo, grassMat, BLADES)
   {
     const m = new THREE.Matrix4()
@@ -586,16 +852,18 @@ void main() {
     const e = new THREE.Euler()
     let k = 0
     let tries = 0
-    while (k < BLADES && tries < 60000) {
+    while (k < BLADES && tries < 90000) {
       tries++
       const x = -24 + r() * 44
       const z = -18 + r() * 28
-      const patchN = fbm3(x * 0.12, 3.3, z * 0.12)
-      if (patchN < 0.52) continue
-      const hgt = 0.5 + r() * 1.6 * (patchN - 0.4)
+      const patchN = fbm3(x * 0.16 + 2.0, 3.3, z * 0.16)
+      // Meadows with ragged edges; none on the boulders or under the title.
+      if (patchN < 0.50 + r() * 0.05 || (x > -7 && x < 0.5 && z > 3)) continue
+      if (rocks.some(([rx, , rz, sx, , sz]) => ((x - rx) / sx) ** 2 + ((z - rz) / sz) ** 2 < 0.9)) continue
+      const hgt = 0.28 + r() * 0.35 + r() * 2.4 * Math.max(0, patchN - 0.48)
       e.set((r() - 0.5) * 0.3, r() * 6.28, (r() - 0.5) * 0.3)
       q.setFromEuler(e)
-      m.compose(new THREE.Vector3(x, floorY(x, z) - 0.05, z), q, new THREE.Vector3(1 + r() * 0.6, hgt, 1))
+      m.compose(new THREE.Vector3(x, floorY(x, z) - 0.05, z), q, new THREE.Vector3(0.8 + r() * 0.6, hgt, hgt))
       grass.setMatrixAt(k++, m)
     }
     grass.count = k
@@ -611,42 +879,54 @@ void main() {
   const swim = new THREE.InstancedBufferAttribute(new Float32Array(MAX_FISH * 2), 2)
   swim.setUsage(THREE.DynamicDrawUsage)
   fishGeo.setAttribute("aSwim", swim)
-  const fishMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.92, 0.95, 1.0), roughness: 0.2, metalness: 1, side: THREE.DoubleSide, envMap: env, envMapIntensity: 1.0 })
+  const fishMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.92, 0.95, 1.0), roughness: 0.26, metalness: 1, side: THREE.DoubleSide, envMap: env, envMapIntensity: 1.25 })
   underwater(fishMat, shared, {
-    vertexHead: /* glsl */ `attribute vec2 aSwim;\nvarying vec3 vF;\nvarying float vFlash;`,
+    vertexHead: /* glsl */ `attribute vec2 aSwim;\nattribute float aPart;\ncentroid varying vec3 vF;\nvarying float vFlash;\nvarying float vPart;`,
     vertexBegin: /* glsl */ `
   {
     // Tail beat: a travelling wave that grows toward the tail.
-    float w = smoothstep(0.1, -0.22, position.z);
-    transformed.x += sin(aSwim.x + position.z * 16.0) * 0.042 * w * w;
-    transformed.x += sin(aSwim.x) * 0.008;
+    float w = smoothstep(0.12, -0.24, position.z);
+    transformed.x += sin(aSwim.x + position.z * 15.0) * 0.05 * w * w;
+    transformed.x += sin(aSwim.x + 2.0) * 0.006;
     vF = position;
+    vPart = aPart;
     vFlash = aSwim.y;
   }`,
-    fragmentHead: /* glsl */ `varying vec3 vF;\nvarying float vFlash;`,
+    fragmentHead: /* glsl */ `centroid varying vec3 vF;\nvarying float vFlash;\nvarying float vPart;`,
     colorFragment: /* glsl */ `
-  float bodyH = 0.062;
-  float dors = smoothstep(0.1, 0.75, vF.y / bodyH);
-  vec3 back = vec3(0.07, 0.17, 0.2);
-  vec3 col = mix(vec3(0.95, 0.97, 1.0), back, dors);
-  // A dark stripe along the side and fine bars on the back.
-  float stripe = smoothstep(0.012, 0.0, abs(vF.y - 0.012)) * smoothstep(-0.12, 0.0, vF.z);
-  col = mix(col, vec3(0.25, 0.32, 0.36), stripe * 0.5);
-  col *= 1.0 - 0.25 * dors * step(0.5, fract(vF.z * 60.0));
-  // The eye.
-  float eye = smoothstep(0.012, 0.007, length(vec2(vF.z - 0.13, vF.y - 0.01)));
-  col = mix(col, vec3(0.02), eye);
-  col = mix(col, vec3(0.5, 0.6, 0.6), max(step(vF.z, -0.125), step(0.056, vF.y)));
+  float finK = step(0.5, vPart);
+  float ff = length(fwidth(vF.yz));
+  float dors = smoothstep(0.006, 0.020, vF.y);
+  // Steel-blue back, a green shimmer where it meets the silver, a white belly.
+  vec3 col = mix(vec3(0.80, 0.86, 0.90), vec3(0.030, 0.095, 0.150), dors);
+  col = mix(col, vec3(0.55, 0.74, 0.78), exp(-pow((vF.y - 0.009) / 0.005, 2.0)) * 0.4);
+  col = mix(col, vec3(1.0), smoothstep(-0.018, -0.034, vF.y) * 0.6);
+  // Scales in offset rows, and the row of dark spots a sardine wears.
+  vec2 sc = vec2(vF.z * 130.0, vF.y * 150.0);
+  sc.x += 0.5 * floor(mod(sc.y, 2.0));
+  float scale = length(fract(sc) - vec2(0.35, 0.5));
+  col *= 1.0 - 0.35 * smoothstep(0.35, 0.65, scale) * (1.0 - smoothstep(0.0025, 0.006, ff)) * step(vF.z, 0.095);
+  float sz = fract(vF.z * 38.0) - 0.5;
+  float spot = smoothstep(0.0042, 0.0026, length(vec2(sz / 38.0, vF.y - 0.0045))) * step(-0.09, vF.z) * step(vF.z, 0.085);
+  col = mix(col, vec3(0.03, 0.05, 0.07), spot * 0.75);
+  // The gill cover and the eye.
+  float gill = smoothstep(0.003, 0.0, abs(length(vec2(vF.z - 0.132, vF.y + 0.002)) - 0.034)) * step(vF.z, 0.12);
+  col *= 1.0 - gill * 0.5;
+  float ed = length(vec2(vF.z - 0.150, vF.y - 0.007));
+  col = mix(col, vec3(0.85, 0.82, 0.70), smoothstep(0.0085, 0.0070, ed));
+  col = mix(col, vec3(0.005), smoothstep(0.0055, 0.0042, ed));
+  // Clear fins with rays.
+  col = mix(col, vec3(0.30, 0.38, 0.38) * (0.75 + 0.25 * sin(vF.y * 900.0) * (1.0 - smoothstep(0.001, 0.003, ff))), finK);
   diffuseColor.rgb = col;`,
     metalFragment: /* glsl */ `
   {
-    float dors2 = smoothstep(0.1, 0.75, vF.y / 0.062);
-    float finM = max(step(vF.z, -0.125), step(0.056, vF.y));
-    metalnessFactor = mix(1.0, 0.25, max(dors2, finM));
+    float dors2 = smoothstep(0.006, 0.020, vF.y);
+    metalnessFactor = mix(0.88, 0.5, max(dors2, step(0.5, vPart)));
+    metalnessFactor *= 1.0 - 0.6 * smoothstep(-0.018, -0.034, vF.y);
   }`,
     afterMaps: /* glsl */ `
   #ifdef USE_ENVMAP
-  radiance *= 1.0 + vFlash * 2.5;
+  radiance *= (1.0 + vFlash * 2.5) * mix(1.15, 1.0, smoothstep(0.006, 0.020, vF.y));
   #endif`,
   })
   const fish = new THREE.InstancedMesh(fishGeo, fishMat, MAX_FISH)
@@ -707,6 +987,7 @@ void main() {
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   hdr.depthTexture = new THREE.DepthTexture(4, 4)
   const shaftRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
+  const shaftB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
   const bloomA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
   const bloomB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
   const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
@@ -771,6 +1052,7 @@ void main() {
     const sh = Math.max(4, Math.round(h * s))
     hdr.setSize(sw, sh)
     shaftRT.setSize(Math.max(2, sw >> 1), Math.max(2, sh >> 1))
+    shaftB.setSize(Math.max(2, sw >> 1), Math.max(2, sh >> 1))
     bloomA.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
     bloomB.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
     snowMat.uniforms.uPx.value = sh
@@ -805,6 +1087,7 @@ void main() {
 
   function updateFish(count: number) {
     const { pos, vel, roll, size: sz, phase, fear } = school
+    const now = shared.uTime.value
     const sa = swim.array as Float32Array
     for (let i = 0; i < count; i++) {
       const ix = i * 3
@@ -812,7 +1095,9 @@ void main() {
       xA.crossVectors(up, zA).normalize()
       yA.crossVectors(zA, xA)
       // Roll about the heading.
-      const c = Math.cos(roll[i]), s = Math.sin(roll[i])
+      // Each one also rocks a little by itself, so there is always some glitter in the ball.
+      const lean = roll[i] + 0.20 * Math.sin(now * (0.9 + (i % 7) * 0.13) + i * 2.4)
+      const c = Math.cos(lean), s = Math.sin(lean)
       const x0 = xA.x, x1 = xA.y, x2 = xA.z
       xA.set(x0 * c + yA.x * s, x1 * c + yA.y * s, x2 * c + yA.z * s)
       yA.crossVectors(zA, xA)
@@ -863,7 +1148,7 @@ void main() {
       par.x += (mx - 0.5 - par.x) * kPar
       par.y += (my - 0.5 - par.y) * kPar
       const drift = Math.sin(t * 0.13) * 0.35
-      camera.position.set(-2.2 + tall * 3.6 + par.x * 0.9 + drift, 2.6 - par.y * 0.4 + Math.sin(t * 0.21) * 0.12, 8.6 + tall * 3.0)
+      camera.position.set(-2.2 + tall * 3.6 + par.x * 0.9 + drift, 2.6 - par.y * 0.4 + Math.sin(t * 0.21) * 0.12, 8.6 + tall * 1.0)
       look.set(1.6 + tall * 0.9 + par.x * 1.6, 5.2 - par.y * 1.0, -1.5)
       camera.lookAt(look)
       camera.updateMatrixWorld()
@@ -939,6 +1224,13 @@ void main() {
 
       invVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert()
       pass(shaftMat, shaftRT)
+      // Smooth the dither out of the shafts before they are laid over the picture.
+      blurMat.uniforms.tSrc.value = shaftRT.texture
+      blurMat.uniforms.uDir.value.set(1.3 / shaftRT.width, 0)
+      pass(blurMat, shaftB)
+      blurMat.uniforms.tSrc.value = shaftB.texture
+      blurMat.uniforms.uDir.value.set(0, 1.3 / shaftRT.height)
+      pass(blurMat, shaftRT)
       pass(brightMat, bloomA)
       blurMat.uniforms.tSrc.value = bloomA.texture
       blurMat.uniforms.uDir.value.set(1 / bloomA.width, 0)
@@ -947,7 +1239,7 @@ void main() {
       blurMat.uniforms.uDir.value.set(0, 1 / bloomA.height)
       pass(blurMat, bloomA)
 
-      finalMat.uniforms.uShaftCol.value.setRGB(0.4, 1.1, 1.2).multiplyScalar(0.34 * light)
+      finalMat.uniforms.uShaftCol.value.setRGB(0.32, 1.0, 1.25).multiplyScalar(0.17 * light)
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)
       pass(finalMat, out.target)
@@ -961,8 +1253,9 @@ void main() {
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
         else mat?.dispose()
       })
+      for (const g of geos) g.dispose()
       env.dispose()
-      for (const rt of [hdr, shaftRT, bloomA, bloomB]) rt.dispose()
+      for (const rt of [hdr, shaftRT, shaftB, bloomA, bloomB]) rt.dispose()
       for (const mm of [shaftMat, brightMat, blurMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
       out.dispose()
