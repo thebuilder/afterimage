@@ -137,6 +137,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     uTime: { value: 0 },
     uSun: { value: sun },
     uFlow: { value: 1 },
+    uHalf: { value: new THREE.Vector2(640, 400) },
   }
 
   const disposeCave = buildCave(scene, U, floor)
@@ -227,6 +228,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
     hdr.setSize(sw, sh)
+    U.uHalf.value.set(sw / 2, sh / 2)
     for (const rt of [bloomA, bloomB, shaftA, shaftB]) rt.setSize(Math.max(2, sw >> 2), Math.max(2, sh >> 2))
     finalMat.uniforms.uRes.value.set(w, h)
     brightMat.uniforms.uTexel.value.set(1 / sw, 1 / sh)

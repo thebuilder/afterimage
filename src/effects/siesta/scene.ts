@@ -84,15 +84,20 @@ void main() {
 }
 `
 
+/** Written squeezed into 0..1, so the edges of the slats average cleanly against the bright garden; undone after the resolve. */
+const PACK = "gl_FragColor.rgb /= 1.0 + max(gl_FragColor.r, max(gl_FragColor.g, gl_FragColor.b));"
+const UNPACK = "vec3 unpack(vec3 c) { return c / max(1.0 - max(c.r, max(c.g, c.b)), 0.04); }"
+
 const BRIGHT_FRAG = /* glsl */ `
 uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uThreshold;
 varying vec2 vUv;
+${UNPACK}
 void main() {
   vec3 c = vec3(0.0);
-  c += texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb;
-  c += texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb;
-  c += texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb;
-  c += texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  c += unpack(texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb);
+  c += unpack(texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb);
+  c += unpack(texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb);
+  c += unpack(texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb);
   c *= 0.25;
   float l = max(c.r, max(c.g, c.b));
   gl_FragColor = vec4(c * max(l - uThreshold, 0.0) / max(l, 1e-4), 1.0);
@@ -117,11 +122,12 @@ uniform sampler2D tScene; uniform sampler2D tShaft; uniform sampler2D tBloom;
 uniform vec3 uShaftCol; uniform float uExposure; uniform float uTime; uniform vec2 uRes;
 uniform float uFade; uniform vec3 uFadeCol;
 varying vec2 vUv;
+${UNPACK}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
-  vec3 c = texture2D(tScene, vUv).rgb;
+  vec3 c = unpack(texture2D(tScene, vUv).rgb);
   vec3 s = texture2D(tShaft, vUv).rgb;
   // Beams add light but never fog the room: compress them before adding.
   s *= uShaftCol;
@@ -174,7 +180,8 @@ varying float vBright;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
   float a = 1.0 - smoothstep(0.2, 1.0, length(q));
-  gl_FragColor = vec4(uSunCol * vBright * a * 0.9, 1.0);
+  vec3 c = uSunCol * vBright * a * 0.9;
+  gl_FragColor = vec4(c / (1.0 + max(c.r, max(c.g, c.b))), 1.0);
 }
 `
 
@@ -196,7 +203,7 @@ void main() {
   c = mix(c, uLeaf * mix(vec3(0.45, 0.55, 0.5), vec3(1.5, 1.45, 1.1), smoothstep(0.3, 0.7, sunny)), mass);
   // A far hedge and the lawn in front of it.
   c = mix(c, uLeaf * vec3(1.25, 1.2, 0.8), smoothstep(0.30, 0.24, p.y + 0.03 * fbm(vec2(p.x * 6.0, 1.0))));
-  gl_FragColor = vec4(c, 1.0);
+  gl_FragColor = vec4(c / (1.0 + max(c.r, max(c.g, c.b))), 1.0);
 }
 `
 
@@ -234,6 +241,7 @@ function withBlind<T extends THREE.MeshStandardMaterial>(mat: T, u: BlindUniform
           `getDirectionalLightInfo( directionalLight, directLight );\n\t\tsb_foot = min(fwidth(vSiestaWorld.y - uSun.y * (${BLIND_Z.toFixed(4)} - vSiestaWorld.z) / min(-uSun.z, -0.02)), 0.05);\n\t\tdirectLight.color *= blindVis( vSiestaWorld );`
         )
       )
+      .replace("#include <dithering_fragment>", `#include <dithering_fragment>\n${PACK}`)
   }
   mat.customProgramCacheKey = () => "siesta-blind"
   return mat

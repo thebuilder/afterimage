@@ -88,7 +88,7 @@ void main() {
 const LEAF_VERT = /* glsl */ `
 attribute vec4 aSeed; // phase, hue, stiffness, -
 attribute float aS; // 0 at the root, 1 at the tip
-uniform float uTime;
+uniform float uTime; uniform vec2 uHalf; // half the picture, in pixels
 varying vec3 vW; varying vec3 vN; varying float vS; varying float vHue;
 void main() {
   vec4 w = instanceMatrix * vec4(position, 1.0);
@@ -97,6 +97,10 @@ void main() {
   w.y += sin(uTime * 2.3 + aSeed.x * 1.7) * 0.02 * k;
   vW = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vS = aS; vHue = aSeed.y;
   gl_Position = projectionMatrix * viewMatrix * w;
+  // A leaflet seen edge on is thinner than a pixel and breaks into dots: each edge steps out half a pixel.
+  vec4 c = projectionMatrix * viewMatrix * (w + vec4(normalize(mat3(instanceMatrix) * vec3(0.0, 1.0, 0.0)) * 0.01, 0.0));
+  vec2 side = (c.xy / c.w - gl_Position.xy / gl_Position.w) * uHalf;
+  gl_Position.xy += side / max(length(side), 1e-4) * sign(normal.y) * 0.6 / uHalf * gl_Position.w;
 }
 `
 const LEAF_FRAG = /* glsl */ `
@@ -305,12 +309,12 @@ function frondGeo() {
     const s = 0.1 + (0.9 * i) / N
     const o = rib(s)
     const len = 0.27 * Math.pow(Math.sin(Math.PI * Math.min(1, s * 0.86 + 0.17)), 0.8) + 0.012
-    const w = 0.0155 * (0.6 + len * 2.6)
+    const w = 0.018 * (0.66 + len * 2.4)
     for (const sd of [-1, 1]) {
       // Three joints along the leaflet, angled forward and curling down.
       const at = (t: number) => [sd * len * t, o[1] + len * t * 0.42, o[2] - len * t * t * 0.4 + 0.012 * t]
       const J = [0, 0.18, 0.42, 0.68, 0.88, 1]
-      const W = [0.35, 0.95, 1, 0.75, 0.4, 0]
+      const W = [0.45, 0.95, 1, 0.82, 0.55, 0]
       const wide = (p: number[], k: number) => [
         [p[0], p[1] - w * k, p[2]],
         [p[0], p[1] + w * k, p[2]],
@@ -330,7 +334,7 @@ function frondGeo() {
   for (let i = 0; i < 12; i++) {
     const a = rib(i / 12)
     const b = rib((i + 1) / 12)
-    const w = 0.0095 * (1.2 - i / 12)
+    const w = 0.013 * (1.25 - i / 12)
     tri([-w, a[1], a[2]], [w, a[1], a[2]], [0, b[1], b[2]], i / 12, [0, 0, 1])
     tri([w, a[1], a[2]], [w * 0.8, b[1], b[2]], [0, b[1], b[2]], i / 12, [0, 0, 1])
   }
@@ -440,7 +444,7 @@ export function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUn
     for (let k = 1; k <= n; k++) {
       const s = k / n
       const c = new THREE.Vector3(p.x + bend * s * s + Math.sin(s * 9 + i) * 0.025, p.y + 0.1 - L * s, p.z + Math.cos(s * 7 + i) * 0.025)
-      const w = (0.005 + (i % 4) * 0.0015) * (1.15 - s * 0.7)
+      const w = (0.0075 + (i % 4) * 0.0015) * (1.12 - s * 0.5)
       stems.push(prev.x - w, prev.y, prev.z, prev.x + w, prev.y, prev.z, c.x + w, c.y, c.z, prev.x - w, prev.y, prev.z, c.x + w, c.y, c.z, c.x - w, c.y, c.z)
       const a = k * 2.4 + i
       const dir = new THREE.Vector3(Math.cos(a), -0.5 - rnd() * 0.5, Math.sin(a) * 0.8)

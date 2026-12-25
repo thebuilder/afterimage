@@ -99,6 +99,11 @@ void main() {
   float u = texture2D(tPrev, up).b;
   up.x -= u * uDt / ${f(HALF_W * 2)};
   vec4 s = up.y > 0.0 ? texture2D(tPrev, up) : vec4(0.0);
+  // Water holds together: what one strand is pushed, its neighbours above, below and beside it are pushed too,
+  // so the curtain bends in long curves and never tears across.
+  vec2 e1 = vec2(2.5 / 384.0, 0.0), e2 = vec2(0.0, 7.0 / 320.0);
+  vec2 near = (texture2D(tPrev, up + e1).gb + texture2D(tPrev, up - e1).gb + texture2D(tPrev, up + e2).gb + texture2D(tPrev, max(up - e2, 0.0)).gb) * 0.25;
+  if (up.y > 0.0) s.gb = mix(s.gb, near, 1.0 - exp(-uDt * 36.0));
   s.r *= exp(-uDt * 0.3);
   s.b *= exp(-uDt * 0.7);
   s.g += s.b * uDt;
@@ -114,7 +119,7 @@ void main() {
   float m = (1.0 - smoothstep(0.5, 1.08, e)) * uOn;
   float rim = (1.0 - smoothstep(1.0, 1.55, e)) * uOn;
   s.r = max(s.r, m);
-  s.b = mix(s.b, clamp(q.x, -1.1, 1.1) * 0.62, rim);
+  s.b = mix(s.b, clamp(q.x, -1.1, 1.1) * 0.46, rim);
   s.a = max(s.a, rim * (1.0 - m) * smoothstep(-0.9, 0.5, q.y));
   gl_FragColor = s;
 }
@@ -174,6 +179,7 @@ void main() {
   float px = fwidth(P.x);
   float tau = tauOf(P.y);
   vec4 S = simSmooth(simUV(P));
+  S.g = 0.26 * tanh(S.g / 0.26); // a strand leans aside only so far before it falls straight again
   // Water pushed aside piles up beside the opening; where it is sheared hard it goes to spray instead of bending.
   float pile = smoothstep(0.12, 0.5, abs(S.b)) * (1.0 - smoothstep(0.35, 0.7, S.r));
   vec2 dv = vec2(0.0, 0.024);
@@ -189,6 +195,7 @@ void main() {
   // A second, thinner sheet a little farther out.
   vec2 P2 = P + d.xy * (0.55 / -d.z);
   vec4 S2 = simSmooth(simUV(P2));
+  S2.g = 0.26 * tanh(S2.g / 0.26);
   vec2 b = sheet(P2.x - S2.g, tauOf(P2.y), 13.7, px, S2.r, S2.a * 0.5, 0.0);
   b.x *= 0.7 * mix(0.35, 1.0, whole);
   // Water bends the valley sideways, more where the strand is steep.

@@ -2714,12 +2714,12 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       "A quiet room in the afternoon. Sun comes through a wooden venetian blind, lies in stripes across an oak desk and the floor and stands in the dusty air. Drag up or down to tilt the slats.",
     explanation: [
       { title: "One window", body: "All the sunlight in the room is one question: does a straight line from this point to the sun get through the window and past the slats? The desk, the floor, the beams in the air and every mote of dust ask it the same way, so the stripes, the shafts and the glints always agree." },
-      { title: "The blind", body: "Each of the 26 slats has its own angle. Your drag turns the top one, and each slat below follows the one above on its ladder tape, so a turn runs down the blind. A draft from the window rocks the lower slats, and the stripes on the floor breathe with them." },
+      { title: "The blind", body: "Each of the 17 slats has its own angle. Your drag turns the top one, and each slat below follows the one above on its ladder tape, so a turn runs down the blind. A draft from the window rocks the lower slats, and the stripes on the floor breathe with them." },
       { title: "A photograph", body: "Oak, plaster, cloth, glaze and brass are baked once from noise at start-up. The room is lit by one sun, a little skylight and the warm bounce off the sunlit boards, all in linear light, then tone-mapped once like film and dithered." },
     ],
     rationale: {
       idea: "A real room in the afternoon where you turn the blind and watch the sun change everywhere at once.",
-      firstSeconds: "A dim green plaster room, a bright window behind a wooden blind, sun stripes on an oak desk with a vase of olive branches, and a striped patch of light on the floor with leaf shadows in it, while the slats drift and dust turns in the beams.",
+      firstSeconds: "A dim, warm plaster room, a bright window behind a wooden blind, sun stripes on an oak desk with a vase of olive branches, and a striped patch of light on the floor with leaf shadows in it, while the slats drift and dust turns in the beams.",
       interaction: "Turning the slats is the light switch of the whole scene: the stripes widen, narrow and close on the desk and the floor, the beams fade, and the room dims or fills with warm bounce, so one small gesture changes everything you see.",
       headline: "The window and desk sit centre right and the sun falls right of centre, so the lower left is dim floorboards in shade.",
       nearest: "Lancet also throws window light on a floor, but through coloured glass with the pointer as the sun. Siesta is the first three.js scene: a furnished, photographic room where you operate the blind itself.",
