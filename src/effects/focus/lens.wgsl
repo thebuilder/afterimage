@@ -158,8 +158,8 @@ fn carBody(l: Lens, q: vec2f, c: Car) -> vec4f {
 
   let albedo = paint(c);
   let lamp = pools(c.x, zC);
-  let amb = vec3f(1.0, 0.84, 0.66) * (0.02 + 0.3 * lamp);
-  let skyRef = vec3f(0.1, 0.072, 0.065);
+  let amb = vec3f(1.0, 0.78, 0.54) * (0.05 + 0.42 * lamp) + vec3f(0.13, 0.18, 0.34);
+  let skyRef = vec3f(0.13, 0.15, 0.28);
   let avg = albedo * amb * 0.8 + vec3f(0.006) + skyRef * 0.06;
   let detail = 1.0 - smoothstep(0.12, 0.4, r / size);
   if (detail <= 0.0) { return vec4f(avg * cov, cov); }
@@ -197,7 +197,7 @@ fn carBody(l: Lens, q: vec2f, c: Car) -> vec4f {
     // Distance from the car's front, whichever way it is driving.
     let lz = select(c.z + c.L - P.z, P.z - c.z, c.coming);
     let up = N.y > 0.5;
-    let env = select(vec3f(0.035, 0.03, 0.026), skyRef, up) + vec3f(1.0, 0.8, 0.55) * lamp * select(0.03, 0.12, up);
+    let env = select(vec3f(0.070, 0.060, 0.075), skyRef, up) + vec3f(1.0, 0.8, 0.55) * lamp * select(0.03, 0.12, up);
     let diff = albedo * amb * select(0.55, 1.0, up);
     let paintC = diff + env * fres;
     let glassC = vec3f(0.004, 0.005, 0.007) + env * max(fres, 0.14) * 1.3;
@@ -336,8 +336,8 @@ fn carLights(l: Lens, p: vec2f, mirror: bool) -> vec3f {
       let stretch = select(1.0, 6.0, mirror);
       let d = 1.0 / z;
       let dx = c.W * 0.5 - select(0.17, 0.24, coming);
-      sum += pointLight(l, p, project(l, vec3f(c.x - dx, ly, z)), d, e, col, F * 0.12 / z, stretch, 1.0);
-      sum += pointLight(l, p, project(l, vec3f(c.x + dx, ly, z)), d, e, col, F * 0.12 / z, stretch, 1.0);
+      sum += pointLight(l, p, project(l, vec3f(c.x - dx, ly, z)), d, e, col, F * 0.13 / z, stretch, 1.0);
+      sum += pointLight(l, p, project(l, vec3f(c.x + dx, ly, z)), d, e, col, F * 0.13 / z, stretch, 1.0);
       if (c.kind == 3.0 && !mirror) {
         let zs = c.z + c.cab * c.L;
         sum += pointLight(l, p, project(l, vec3f(c.x, c.top + c.hc + 0.12, zs)), 1.0 / zs, 0.25 * min(pow(45.0 / zs, 1.5), 2.0), vec3f(1.0, 0.7, 0.3), F * 0.25 / zs, 1.0, 1.0);

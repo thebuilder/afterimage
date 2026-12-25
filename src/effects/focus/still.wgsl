@@ -4,7 +4,7 @@
 // Drawn in linear light into a half-float texture, and only drawn again when
 // the focus or the lens changes.
 import { hash21 } from "../../shaders/common.wgsl";
-import { Lens, coc, project, building, segment, traceSide, hiddenOnSide, lineOf, pools, pulse, pointLight, areaLight, rowRange, aboveParapet, F, H0, CAM_H, KERB_L, KERB_R, Z_END, PARAPET_Y, D_PARAPET, D_SKYLINE, BLOCK, GAP, SEG, COLS, STOREY, SHOP_H } from "./scene.wgsl";
+import { Lens, coc, project, building, segment, traceSide, traceFrom, dusk, haze, hiddenOnSide, lineOf, pools, pulse, pointLight, areaLight, rowRange, aboveParapet, F, H0, CAM_H, KERB_L, KERB_R, Z_END, PARAPET_Y, D_PARAPET, D_SKYLINE, BLOCK, GAP, SEG, COLS, STOREY, SHOP_H } from "./scene.wgsl";
 
 struct Params {
   res: vec2f,
@@ -25,10 +25,16 @@ fn towerTop(qx: f32) -> f32 {
 }
 
 fn sky(q: vec2f) -> vec3f {
-  // A city sky: low cloud lit from below, browner near the horizon.
-  var c = mix(vec3f(0.11, 0.075, 0.07), vec3f(0.03, 0.033, 0.055), smoothstep(-0.02, 0.45, q.y));
-  if (q.y < towerTop(q.x)) { c = vec3f(0.014, 0.014, 0.02); }
+  let c = dusk(q);
+  if (q.y < towerTop(q.x)) { return mix(vec3f(0.050, 0.046, 0.090), c, 0.22); }
   return c;
+}
+
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = fract(p);
+  let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x), mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x), u.y);
 }
 
 struct Surf {
@@ -46,15 +52,19 @@ fn windowGrid(mat: f32) -> vec4f {
 }
 
 fn albedo(mat: f32, seed: f32) -> vec3f {
-  var c = vec3f(0.06, 0.032, 0.022);
-  if (mat > 0.5) { c = vec3f(0.085, 0.075, 0.062); }
-  if (mat > 1.5) { c = vec3f(0.02, 0.025, 0.034); }
-  if (mat > 2.5) { c = vec3f(0.055, 0.055, 0.056); }
+  var c = vec3f(0.200, 0.082, 0.050);
+  if (mat > 0.5) { c = vec3f(0.250, 0.215, 0.170); }
+  if (mat > 1.5) { c = vec3f(0.050, 0.062, 0.085); }
+  if (mat > 2.5) { c = vec3f(0.150, 0.148, 0.150); }
   return c * (0.75 + 0.5 * seed);
 }
 
 /// A building face at hit (z, face, distance from the axis, height).
 fn facade(l: Lens, s: i32, h: vec4f) -> vec3f {
+  return haze(masonry(l, s, h), h.x);
+}
+
+fn masonry(l: Lens, s: i32, h: vec4f) -> vec3f {
   let z = h.x;
   let xa = h.z;
   let y = h.w;
@@ -73,8 +83,12 @@ fn facade(l: Lens, s: i32, h: vec4f) -> vec3f {
   let dz = z - (14.0 + 32.0 * k);
   let wash = exp(-dz * dz / 110.0) * exp(-max(y - 3.0, 0.0) / 8.0);
   let up = exp(-y / 7.0);
-  let lightAmt = 0.22 + 1.1 * up + 1.5 * wash + 0.25 * smoothstep(20.0, 80.0, y);
-  let warm = vec3f(1.0, 0.82, 0.62);
+  let lightAmt = 1.0;
+  // Warm from the lamps and shops below, blue from the sky above, and a last
+  // glow from the far end of the avenue.
+  let warm = vec3f(1.0, 0.76, 0.50) * (0.10 + 0.95 * up + 1.5 * wash)
+    + vec3f(0.30, 0.44, 0.92) * (0.34 + 0.40 * smoothstep(4.0, 40.0, y))
+    + vec3f(0.95, 0.36, 0.16) * 0.40 * smoothstep(0.0, 260.0, z);
 
   // The cornice: a lit lip along the roofline with its shadow under it.
   let cornice = clamp((y - (bd.x - 0.7)) / fy + 0.5, 0.0, 1.0);
@@ -83,7 +97,7 @@ fn facade(l: Lens, s: i32, h: vec4f) -> vec3f {
   if (h.y > 0.5) {
     // A blank side wall facing down the street, where the nearer neighbour
     // stops short: party-wall brick in shade, lit only near the ground.
-    var c = base * vec3f(1.0, 0.92, 0.85) * (0.14 + 0.7 * up + 0.5 * wash) * warm;
+    var c = base * vec3f(1.0, 0.92, 0.85) * 0.62 * warm;
     c = mix(c, base * 1.8 * lightAmt * warm, cornice);
     return c * (1.0 - 0.5 * underLip);
   }
@@ -104,7 +118,7 @@ fn facade(l: Lens, s: i32, h: vec4f) -> vec3f {
     let bay = pulse(u, 0.06, 0.94, fu);
     let glass = bay * pulse(y / SHOP_H, 0.06, 0.8, fy / SHOP_H);
     let fascia = bay * pulse(y / SHOP_H, 0.82, 0.96, fy / SHOP_H);
-    c = mix(c, vec3f(0.01, 0.009, 0.008) + base * 0.2, glass);
+    c = mix(c, vec3f(0.030, 0.026, 0.028) + base * 0.2, glass);
     c = mix(c, base * 0.5 * lightAmt, fascia);
     // The kerb-side plinth catches the lamps.
     c += base * warm * wash * 1.5 * (1.0 - pulse(y / SHOP_H, 0.04, 1.0, fy / SHOP_H));
@@ -120,7 +134,8 @@ fn facade(l: Lens, s: i32, h: vec4f) -> vec3f {
 
   if (mat > 1.5 && mat < 2.5) {
     // Curtain wall: glass reflecting the city glow, dark spandrels, mullions.
-    let sky = vec3f(0.03, 0.026, 0.03) * (0.6 + 0.6 * smoothstep(0.0, bd.x, y)) + vec3f(0.03, 0.02, 0.012) * up;
+    let pane = hash21(vec2f(floor(u) + sg.x, floor(v) + 3.0)) - 0.5;
+    let sky = dusk(vec2f(0.9 + 0.5 * pane, 0.02 + 0.30 * clamp((y - 6.0) / 40.0, 0.0, 1.0) + 0.05 * pane)) * 0.62 + vec3f(0.10, 0.06, 0.03) * up;
     let spandrel = 1.0 - wv;
     c = mix(sky, base * lightAmt * 0.8, spandrel * 0.85);
     c += vec3f(0.035, 0.032, 0.03) * (1.0 - wu) * wv * (0.5 + up);
@@ -135,13 +150,25 @@ fn facade(l: Lens, s: i32, h: vec4f) -> vec3f {
   let jamb = pulse(u, L.y - 0.05, L.y, fu) * wv;
   let reveal = pulse(u, L.x, L.x + 0.04, fu) * wv + pulse(v, L.w - 0.05, L.w, fv) * wu;
   let sill = pulse(u, L.x - 0.03, L.y + 0.03, fu) * pulse(v, L.z - 0.045, L.z, fv);
-  let glassC = vec3f(0.007, 0.008, 0.011) + vec3f(0.02, 0.016, 0.012) * up + vec3f(0.008, 0.008, 0.012) * hash21(vec2f(floor(u) + sg.x, floor(v)));
+  let glassC = mix(vec3f(0.014, 0.020, 0.040), vec3f(0.055, 0.075, 0.150), hash21(vec2f(floor(u) + sg.x, floor(v)))) + vec3f(0.05, 0.032, 0.018) * up;
   c = mix(c, glassC, win * 0.92);
   c = mix(c, base * 0.35 * lightAmt, reveal * roof * 0.8);
   c = mix(c, base * 1.6 * lightAmt * warm, jamb * roof * 0.7);
   c = mix(c, base * 2.0 * lightAmt * warm, sill * roof);
   c = mix(c, base * 2.2 * lightAmt * warm, cornice);
   return c * (1.0 - 0.55 * underLip);
+}
+
+/// The lit shops and windows of a facade, as the wet road repeats them.
+fn mirrored(side: i32, h: vec4f) -> vec3f {
+  if (h.y > 0.5) { return vec3f(0.0); }
+  let g = colIndex(h.x);
+  let j = max(-1.0, floor((h.w - SHOP_H) / STOREY));
+  let bd = building(f32(side), h.x);
+  let r = hash21(vec2f(g * 1.3 + f32(side) * 71.0, j + 9.0));
+  if (j < 0.0) { return shopColour(g, f32(side)) * step(r, 0.72) * 0.60; }
+  let glassy = bd.z > 1.5 && bd.z < 2.5;
+  return windowColour(hash21(vec2f(g + f32(side) * 31.0, j))) * step(r, litShare(h.x, glassy)) * step(h.w, bd.x - 2.0) * 0.30;
 }
 
 struct Post {
@@ -191,7 +218,8 @@ fn surface(l: Lens, p: vec2f) -> Surf {
   let q = p - l.centre;
   if (p.y < PARAPET_Y) {
     let edge = exp(-(PARAPET_Y - p.y) * 60.0);
-    return Surf(vec3f(0.004, 0.004, 0.005) + vec3f(0.03, 0.022, 0.016) * edge, D_PARAPET, 4);
+    let grain = 0.8 + 0.4 * hash21(floor(p * 220.0));
+    return Surf((vec3f(0.020, 0.026, 0.050) + vec3f(0.10, 0.09, 0.13) * edge) * grain, D_PARAPET, 4);
   }
   var out = Surf(sky(q), D_SKYLINE, 0);
   if (q.y < 0.0) {
@@ -199,10 +227,14 @@ fn surface(l: Lens, p: vec2f) -> Surf {
     let z = 1.0 / t;
     let x = q.x / (F * t);
     let light = pools(x, z) + 0.06;
-    var c = vec3f(0.006, 0.006, 0.007) + vec3f(0.16, 0.12, 0.08) * light * 0.35;
+    var c = vec3f(0.012, 0.014, 0.022) + vec3f(0.22, 0.15, 0.09) * light * 0.35;
     if (x < KERB_L || x > KERB_R) {
       // Pavement, a step up, its kerb edge catching the lamps.
-      c = vec3f(0.012, 0.011, 0.011) + vec3f(0.2, 0.15, 0.1) * light * 0.45;
+      c = vec3f(0.034, 0.038, 0.058) + vec3f(0.34, 0.23, 0.14) * light * 0.45;
+      // The shop windows spill over the paving in front of them.
+      let wallX = select(x + 11.0, 21.0 - x, x > 0.0);
+      let shop = 0.55 + 0.45 * step(0.4, hash21(vec2f(floor(z / 3.75), step(0.0, x))));
+      c += vec3f(0.42, 0.29, 0.16) * exp(-max(wallX, 0.0) / 2.6) * shop * step(GAP, fract(z / BLOCK) * BLOCK);
       let w = F * t * 0.12;
       let kerb = clamp((w - min(abs(x - KERB_L), abs(x - KERB_R)) * F * t) / l.px + 0.5, 0.0, 1.0) * min(1.0, 2.0 * w / l.px);
       c += vec3f(0.12, 0.1, 0.08) * kerb * light;
@@ -217,7 +249,26 @@ fn surface(l: Lens, p: vec2f) -> Surf {
       }
       c += vec3f(0.55, 0.5, 0.4) * mark * light * 0.4;
     }
-    out = Surf(c, t, 1);
+    // Rain has just stopped: the street mirrors what stands and shines above
+    // it, dragged downward by the ripple of the asphalt.
+    let grain = hash21(p * 913.0 + 1.7);
+    let sway = vnoise(vec2f(x * 1.6, z * 0.35)) - 0.5;
+    let wet = 0.50 + 0.50 * smoothstep(0.30, 0.65, vnoise(vec2f(x * 0.42 + 40.0, z * 0.13)));
+    var seen = vec3f(0.0);
+    for (var i = 0; i < 3; i++) {
+      let drag = (f32(i) + grain) / 3.0 - 0.5;
+      let mq = vec2f(q.x * (1.0 + sway * 0.012), -q.y * (1.0 + 0.42 * drag + 0.10 * sway));
+      var one = dusk(mq) * 0.9;
+      for (var s = 0; s < 2; s++) {
+        let h = traceFrom(mq, s, -CAM_H);
+        if (h.x < 0.0) { continue; }
+        one = facade(l, s, h) * 0.8 + mirrored(s, h);
+      }
+      seen += one / 3.0;
+    }
+    let fres = 0.05 + 0.80 * pow(1.0 - clamp(CAM_H * t * 1.0, 0.0, 1.0), 4.0);
+    c = c * (1.0 - 0.5 * fres) + seen * fres * wet * select(1.0, 0.45, x < KERB_L || x > KERB_R);
+    out = Surf(haze(c, z), t, 1);
   }
   for (var s = 0; s < 2; s++) {
     let h = traceSide(q, s);
@@ -240,6 +291,21 @@ fn windowColour(h: f32) -> vec3f {
   if (h < 0.78) { return vec3f(1.0, 0.88, 0.7); }
   if (h < 0.94) { return vec3f(0.72, 0.85, 1.0); }
   return vec3f(0.6, 1.0, 0.85);
+}
+
+/// How many of a building's windows are lit at this hour.
+fn litShare(z: f32, glassy: bool) -> f32 {
+  return mix(0.26, 0.40, smoothstep(40.0, 110.0, z)) + select(0.0, 0.10, glassy);
+}
+
+/// A shop's light: mostly warm, some cool, and here and there a sign's colour.
+fn shopColour(g: f32, side: f32) -> vec3f {
+  let h = hash21(vec2f(g * 0.71 + 3.0, side * 17.0 + 2.0));
+  if (h < 0.46) { return vec3f(1.0, 0.68, 0.36); }
+  if (h < 0.70) { return vec3f(1.0, 0.86, 0.66); }
+  if (h < 0.84) { return vec3f(0.72, 0.90, 1.0); }
+  if (h < 0.92) { return vec3f(1.0, 0.24, 0.30); }
+  return vec3f(0.20, 0.85, 0.80);
 }
 
 /// The column index along one side: twenty to a block, four to a building.
@@ -290,16 +356,16 @@ fn facadeLights(l: Lens, p: vec2f, side: i32) -> vec3f {
       if (j < 0.0) {
         // Shopfronts on the ground floor: wide and warm, most still lit.
         zc = zs + (col + 0.5) * cw;
-        if (h > mix(0.45, 0.7, smoothstep(40.0, 90.0, zc))) { continue; }
+        if (h > 0.72) { continue; }
         yw = SHOP_H * 0.43;
         half = vec2f(0.42 * cw, SHOP_H * 0.36);
         e = 1.1;
-        tint = mix(vec3f(1.0, 0.78, 0.5), vec3f(0.85, 0.95, 1.0), step(0.3, h));
+        tint = shopColour(g, f32(side));
       } else {
         zc = zs + (col + 0.5 * (L.x + L.y)) * cw;
         yw = SHOP_H + (j + 0.5 * (L.z + L.w)) * STOREY;
-        // Near offices are mostly closed for the night; glass towers less so.
-        let lit = mix(0.05, 0.3, smoothstep(40.0, 110.0, zc)) + select(0.0, 0.12, glassy);
+        // People are home and offices are emptying; glass towers stay lit longer.
+        let lit = litShare(zc, glassy);
         if (yw > bd.x - 2.0 || h > lit) { continue; }
         half = vec2f(0.5 * (L.y - L.x) * cw, 0.5 * (L.w - L.z) * STOREY);
         e = 0.75 + 0.5 * hash21(vec2f(g, j + 3.0));

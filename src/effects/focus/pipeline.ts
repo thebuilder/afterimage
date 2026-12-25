@@ -46,8 +46,8 @@ export function strings(aspect: number): { ends: V4[]; str: V4[] } {
         [a * 0.34, 1.06, a + 0.05, 0.56],
       ],
       str: [
-        [0.15, D_NEAR, 0.075, 0],
-        [0.07, D_FAR_STRING, 0.06, 2],
+        [0.15, D_NEAR, 0.115, 0],
+        [0.07, D_FAR_STRING, 0.088, 2],
       ],
     }
   }
@@ -57,8 +57,8 @@ export function strings(aspect: number): { ends: V4[]; str: V4[] } {
       [a * 0.2, 1.05, a + 0.05, 0.7],
     ],
     str: [
-      [0.08, D_NEAR, 0.07, 0],
-      [0.05, D_FAR_STRING, 0.055, 2],
+      [0.08, D_NEAR, 0.1, 0],
+      [0.05, D_FAR_STRING, 0.08, 2],
     ],
   }
 }
