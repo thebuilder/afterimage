@@ -169,11 +169,11 @@ void main() {
   float az = atan(d.x, -d.z);
   float s = max(dot(d, uSunW), 0.0);
   vec3 c = mix(vec3(0.07, 0.21, 0.58), vec3(0.30, 0.52, 0.84), exp(-max(el, 0.0) * 3.2));
-  c = mix(c, vec3(0.98, 0.84, 0.70), exp(-max(el, 0.0) * 9.0) * 0.62);
-  c += vec3(1.0, 0.72, 0.42) * (pow(s, 7.0) * 0.26 + pow(s, 50.0) * 0.75) + vec3(1.0, 0.93, 0.8) * pow(s, 1800.0) * 25.0;
+  c = mix(c, vec3(0.98, 0.84, 0.70), exp(-max(el, 0.0) * 12.0) * 0.55);
+  c += vec3(1.0, 0.72, 0.42) * (pow(s, 7.0) * 0.20 + pow(s, 60.0) * 0.55) + vec3(1.0, 0.90, 0.72) * (pow(s, 900.0) * 1.1 + pow(s, 14000.0) * 34.0);
   // High thin cloud, combed by the wind.
   vec2 cp = d.xz / max(el + 0.10, 0.05);
-  float cl = smoothstep(0.46, 0.78, fb(cp * vec2(0.7, 2.3) + fb(cp * 1.1) * 1.2 + 3.0)) * smoothstep(0.05, 0.35, el);
+  float cl = smoothstep(0.46, 0.78, fb(cp * vec2(0.7, 2.3) + fb(cp * 1.1) * 1.2 + 3.0)) * smoothstep(0.12, 0.42, el);
   c = mix(c, vec3(1.02, 0.98, 0.98) + vec3(0.5, 0.32, 0.18) * pow(s, 4.0), cl * 0.55);
   vec3 mist = mix(vec3(0.56, 0.64, 0.80), vec3(1.02, 0.78, 0.58), pow(max(dot(normalize(vec2(d.x, d.z)), normalize(uSunW.xz)), 0.0), 6.0));
   // The range.
@@ -181,16 +181,18 @@ void main() {
   float ridge = peak + 0.030 * (fb(vec2(az * 9.0, 1.0)) - 0.4) + 0.045;
   float in_ = smoothstep(ridge + 0.0015, ridge - 0.0015, el);
   float gul = fb(vec2(az * 26.0 + (ridge - el) * 40.0 * sin(az * 7.0), el * 30.0));
-  float snow = smoothstep(0.40, 0.60, gul + (el - ridge + 0.055) * 7.0);
-  vec3 rock = mix(vec3(0.34, 0.42, 0.62), vec3(0.95, 0.95, 1.0), snow * 0.85) * (0.82 + 0.35 * smoothstep(0.35, 0.65, fb(vec2(az * 34.0 + 1.5, el * 22.0))));
-  c = mix(c, mix(mist, rock, 0.22 + 0.62 * smoothstep(0.03, 0.13, el)), in_);
+  float snow = smoothstep(0.44, 0.56, gul + (el - ridge + 0.040) * 8.0);
+  vec3 rock = mix(vec3(0.15, 0.23, 0.42), vec3(1.0, 0.98, 1.0), snow * 0.9) * (0.72 + 0.50 * smoothstep(0.35, 0.65, fb(vec2(az * 34.0 + 1.5, el * 22.0))));
+  c = mix(c, mix(mist, rock, 0.30 + 0.62 * smoothstep(0.03, 0.12, el)), in_);
   // Three woods, each clearer than the one behind.
   vec4 w1 = wood(vec2(az, el), 0.050 + 0.030 * n2(vec2(az * 4.0, 2.0)), 0.020, 0.30);
   c = mix(c, mix(w1.rgb, mist, 0.48), w1.a);
   c = mix(c, mist, 0.40 * smoothstep(0.045, 0.015, el));
   vec4 w2 = wood(vec2(az + 1.0, el), 0.022 + 0.030 * n2(vec2(az * 3.0 + 4.0, 5.0)), 0.036, 0.45);
   c = mix(c, mix(w2.rgb * vec3(0.80, 0.78, 0.78), mist, 0.12), w2.a);
-  c = mix(c, mist, 0.22 * smoothstep(0.014, -0.004, el));
+  // Where the wood stands on the meadow it is dark, and the meadow runs right up to it.
+  c = mix(c, vec3(0.20, 0.25, 0.12), 0.75 * smoothstep(0.012, 0.0, el));
+  c = mix(c, mix(vec3(0.27, 0.37, 0.085), mist, 0.12), smoothstep(0.0005, -0.0015, el));
   gl_FragColor = vec4(c, 1.0);
 }
 `
@@ -291,7 +293,7 @@ function flowerTexture(): THREE.DataTexture {
   }
   // The eye and the stamens with their pollen.
   const eye = ctx.createRadialGradient(0, 0, 0, 0, 0, R * 0.15)
-  eye.addColorStop(0, "rgba(196, 84, 118, 0.55)")
+  eye.addColorStop(0, "rgba(196, 84, 118, 0.38)")
   eye.addColorStop(1, "rgba(200, 60, 100, 0)")
   ctx.fillStyle = eye
   ctx.beginPath()
@@ -410,7 +412,7 @@ function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean, 
     instanceSway(sh, swayed)
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\n${PETAL_GLSL}\nvarying float vOpen;`)
-      .replace("#include <color_fragment>", "#include <color_fragment>\n  // Light bounced from flower to flower turns pinker, never grey.\n  diffuseColor.rgb *= mix(vec3(0.74, 0.36, 0.47), vec3(1.0, 0.965, 0.97), smoothstep(0.02, 0.72, vOpen));")
+      .replace("#include <color_fragment>", "#include <color_fragment>\n  // Light bounced from flower to flower turns pinker, never grey.\n  diffuseColor.rgb *= mix(vec3(0.70, 0.31, 0.45), vec3(1.0, 0.955, 0.96), smoothstep(0.04, 0.80, vOpen));")
       .replace(
         "#include <aomap_fragment>",
         `#include <aomap_fragment>
@@ -419,7 +421,7 @@ function petalMaterial(shared: Record<string, THREE.IUniform>, swayed: boolean, 
     vec3 V = normalize(vViewPosition);
     float through = pow(max(dot(-V, uSunV), 0.0), 3.0) * 1.35 + 0.42;
     float wrap = 0.5 + 0.5 * abs(dot(normal, uSunV));
-    totalEmissiveRadiance += diffuseColor.rgb * uSunCol * through * wrap * (0.22 + 0.78 * vOpen) * 0.62;
+    totalEmissiveRadiance += diffuseColor.rgb * uSunCol * through * wrap * (0.10 + 1.05 * vOpen * vOpen) * 0.72;
   }`
       )
   }
@@ -448,7 +450,7 @@ export default function createHanami(canvas: HTMLCanvasElement): ThreeScene {
 
   const scene = new THREE.Scene()
   // Spring haze: the meadow fades into the hills.
-  scene.fog = new THREE.Fog(new THREE.Color(0.62, 0.60, 0.50), 16, 90)
+  scene.fog = new THREE.Fog(new THREE.Color(0.30, 0.38, 0.14), 26, 200)
   const camera = new THREE.PerspectiveCamera(40, 16 / 9, 0.2, 400)
 
   const ROOT = new THREE.Vector3(2.5, -0.06, -0.6)
@@ -519,7 +521,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     vec3 d = vGW - cameraPosition;
     vec3 mist = mix(vec3(0.56, 0.64, 0.80), vec3(1.02, 0.78, 0.58), pow(max(dot(normalize(d.xz), normalize(uSunG.xz)), 0.0), 6.0));
     float far = length(d.xz);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, mist, 1.0 - exp(-pow(far / 120.0, 2.0)));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(vec3(0.27, 0.37, 0.085), mist, 0.12) * (0.85 + 0.3 * gn(vGW.xz * vec2(0.25, 0.08))), 0.85 * (1.0 - exp(-pow(far / 60.0, 2.0))));
   }`
       )
       .replace(
@@ -529,14 +531,17 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     vec2 q = vGW.xz;
     float fw = length(fwidth(q));
     float n = gn(q * 0.35) * 0.5 + gn(q * 1.7 + 4.0) * 0.3 + gn(q * 7.0) * 0.2;
-    diffuseColor.rgb = mix(vec3(0.060, 0.100, 0.028), vec3(0.215, 0.255, 0.070), n);
+    // Turf between the standing blades: short leaves lying every way, dark at the root.
+    float turf = gn(q * vec2(34.0, 90.0) + 6.0 * gn(q * 3.0)) * 0.55 + gn(mat2(0.8, 0.6, -0.6, 0.8) * q * vec2(120.0, 40.0)) * 0.45;
+    turf = mix(turf, 0.5, smoothstep(0.012, 0.05, fw));
+    diffuseColor.rgb = mix(vec3(0.045, 0.085, 0.018), vec3(0.20, 0.30, 0.060), n * 0.55 + (turf - 0.5) * 1.5 + 0.18);
     // Beyond the blades the eye sees only their lit tips.
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.25, 0.34, 0.085) * (0.6 + 0.8 * n) * (0.75 + 0.5 * gn(q * vec2(0.5, 1.6) + 3.0)), smoothstep(12.0, 30.0, distance(vGW, cameraPosition)));
     diffuseColor.rgb *= 0.8 + 0.4 * gn(q * 38.0) * (1.0 - smoothstep(0.01, 0.05, fw));
     // Fallen petals gather in drifts under the crown.
-    float under = 1.0 - smoothstep(2.0, 7.5, length((q - uCrown.xz - vec2(0.0, 1.0)) * vec2(0.8, 1.1)));
+    float under = 1.0 - smoothstep(2.5, 8.5, length((q - uCrown.xz - vec2(0.0, 1.0)) * vec2(0.8, 1.1)));
     float drift = smoothstep(0.62 - 0.36 * under, 0.86 - 0.36 * under, gn(q * 0.8 + 9.0) * 0.5 + gn(q * 2.7) * 0.3 + gn(q * 11.0) * 0.2);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.60, 0.67) * (0.55 + 0.6 * gn(q * 46.0)), drift * (0.35 + 0.45 * gn(q * 33.0 + 7.0)) * under);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.70, 0.78) * (0.6 + 0.55 * gn(q * 46.0)), drift * smoothstep(0.30, 0.62, gn(q * 33.0 + 7.0) * 0.6 + drift * 0.45) * 0.9 * under);
     // Bare, shaded earth round the foot of the trunk.
     float foot = 1.0 - smoothstep(0.3, 1.9, length(q - uRoot.xz));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.09, 0.06), foot * 0.75);
@@ -554,7 +559,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   // ---- Grass in front, lit through, and the petals lying in it.
   const rg = rng(17)
   {
-    const blade = new THREE.PlaneGeometry(0.017, 1, 1, 3)
+    const blade = new THREE.PlaneGeometry(0.019, 1, 1, 2)
     blade.translate(0, 0.5, 0)
     const p = blade.attributes.position as THREE.BufferAttribute
     for (let i = 0; i < p.count; i++) {
@@ -590,7 +595,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   totalEmissiveRadiance += diffuseColor.rgb * uSunCol * vec3(1.0, 1.1, 0.5) * sh_ * vH * (0.5 + 1.6 * pow(max(dot(-V, uSunV), 0.0), 4.0));`
         )
     }
-    const N = 84000
+    const N = 128000
     const grass = new THREE.InstancedMesh(blade, mat, N)
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), col = new THREE.Color()
     let i = 0
@@ -600,12 +605,12 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
       const x = 1 + (rg() - 0.5) * (12 + (11.2 - z) * 1.45)
       const bare = Math.hypot(x - ROOT.x, z - ROOT.z)
       if (bare < 0.7 + rg() * 0.9) continue
-      const tall = 0.10 + 0.17 * rg() * (0.5 + 0.5 * Math.sin(x * 1.3) * Math.sin(z * 1.1 + 1))
-      for (let k = 0; k < 9 && i < N; k++, i++) {
+      const tall = 0.095 + 0.10 * rg() + 0.07 * (0.5 + 0.5 * Math.sin(x * 1.3) * Math.sin(z * 1.1 + 1))
+      for (let k = 0; k < 4 && i < N; k++, i++) {
         const a = rg() * 6.28
         e.set((rg() - 0.5) * 0.5, a, (rg() - 0.5) * 0.5)
         const hgt = tall * (0.7 + 0.6 * rg())
-        m.compose(new THREE.Vector3(x + Math.cos(a) * 0.11 * rg(), 0, z + Math.sin(a) * 0.09 * rg()), q.setFromEuler(e), new THREE.Vector3(1 + Math.max(0, 7 - z) * 0.075, hgt, hgt))
+        m.compose(new THREE.Vector3(x + (rg() - 0.5) * 0.30, 0, z + (rg() - 0.5) * 0.30), q.setFromEuler(e), new THREE.Vector3(1 + Math.max(0, 7 - z) * 0.075, hgt, hgt))
         grass.setMatrixAt(i, m)
         const g = rg()
         col.setRGB(0.20 + 0.16 * g, 0.31 + 0.12 * rg(), 0.075 + 0.05 * g)
@@ -653,11 +658,15 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
     float ring = bn(vBW * vec3(5.0, 26.0, 5.0) + bn(vBW * 5.0) * 1.5);
     float bands = smoothstep(0.62, 0.86, ring) * smoothstep(0.35, 0.6, bn(vBW * vec3(9.0, 5.0, 9.0)));
     float plate = bn(vBW * vec3(24.0, 5.0, 24.0) + bn(vBW * 9.0) * 0.8);
-    float crack = smoothstep(0.40, 0.16, plate);
+    // Fissures: thin, running up the trunk, forking where two sets meet.
+    vec3 bq = vec3(vBW.x * 0.8 + vBW.z * 0.6, vBW.y, vBW.z * 0.8 - vBW.x * 0.6) + 0.10 * (vec3(bn(vBW * 6.0), bn(vBW * 6.0 + 9.0), bn(vBW * 6.0 + 4.0)) - 0.5);
+    float fa = abs(bn(bq * vec3(13.0, 2.6, 13.0)) - 0.5), fb_ = abs(bn(bq * vec3(27.0, 6.5, 27.0) + 3.0) - 0.5);
+    float crack = max(smoothstep(0.10, 0.015, fa), 0.7 * smoothstep(0.09, 0.02, fb_));
+    diffuseColor.rgb *= 1.0 + 0.55 * smoothstep(0.10, 0.22, fa) * old;
     diffuseColor.rgb *= 0.70 + 0.65 * bn(vBW * 13.0);
     diffuseColor.rgb *= mix(vec3(1.0), vec3(1.25, 0.95, 0.88), 1.0 - old);
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.26, 0.22), bands * (1.0 - 0.6 * old) * 0.35);
-    diffuseColor.rgb *= 1.0 - 0.38 * crack * (0.25 + 0.75 * old);
+    diffuseColor.rgb *= 1.0 - 0.72 * crack * (0.18 + 0.82 * old);
     // Young wood is red-brown and smooth, and light comes to it from the blossom all round.
     diffuseColor.rgb = mix(diffuseColor.rgb * 1.25, vec3(0.42, 0.26, 0.23) * (0.7 + 0.5 * bn(vBW * 21.0)), smoothstep(0.11, 0.025, vThick));
     float wetSide = bn(vBW * 1.7 + 7.0) * 0.6 + bn(vBW * 6.0) * 0.4;
@@ -675,10 +684,10 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
     // Relief: rings standing proud, plates split apart.
     vec3 e = vec3(0.006, 0.0, 0.0);
     float old = smoothstep(3.6, 0.4, vBW.y);
-    #define RELIEF(P) (bn((P) * vec3(5.0, 26.0, 5.0) + bn((P) * 5.0) * 1.5) * 0.30 + smoothstep(0.16, 0.42, bn((P) * vec3(24.0, 5.0, 24.0) + bn((P) * 9.0) * 0.8)) * (0.4 + 0.9 * old) + bn((P) * 28.0) * 0.35)
+    #define RELIEF(P) (bn((P) * vec3(5.0, 26.0, 5.0) + bn((P) * 5.0) * 1.5) * 0.30 + smoothstep(0.02, 0.16, abs(bn(vec3((P).x * 0.8 + (P).z * 0.6, (P).y, (P).z * 0.8 - (P).x * 0.6) * vec3(13.0, 2.6, 13.0) + 1.3 * bn((P) * 6.0)) - 0.5)) * (0.4 + 1.3 * old) + bn((P) * 28.0) * 0.35)
     float r0 = RELIEF(vBW);
     vec3 g = vec3(RELIEF(vBW + e.xyy), RELIEF(vBW + e.yxy), RELIEF(vBW + e.yyx)) - r0;
-    float fade = 1.0 - smoothstep(0.006, 0.03, length(fwidth(vBW)));
+    float fade = 1.0 - smoothstep(0.014, 0.05, length(fwidth(vBW)));
     normal = normalize(normal - (viewMatrix * vec4(g, 0.0)).xyz * 1.15 * fade);
   }`
       )

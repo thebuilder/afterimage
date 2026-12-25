@@ -29,6 +29,7 @@ const L = new THREE.Vector3(-0.30, 0.47, -0.74).normalize()
 const LIGHT_GLSL = /* glsl */ `
 uniform sampler2D uTint; uniform mat4 uTintM;
 const vec3 SUN = vec3(${L.x.toFixed(5)}, ${L.y.toFixed(5)}, ${L.z.toFixed(5)});
+float gSoft = 0.0; // extra softness, for light seen as dusty air
 const vec3 SUNC = vec3(1.0, 0.80, 0.54) * 5.2;
 float th(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float tn(vec2 p) {
@@ -57,20 +58,20 @@ vec3 sunAt(vec3 p, bool tinted) {
   float k = (${WALL_Z.toFixed(2)} - p.z) / SUN.z;
   if (k < 0.0) return vec3(0.0);
   vec3 q = p + SUN * k;
-  float o = opening(q.xy, 0.008 + 0.011 * k);
+  float o = opening(q.xy, 0.008 + 0.011 * k + gSoft);
   if (!tinted || o <= 0.0 || p.z < -0.3) return vec3(o);
   vec4 t = uTintM * vec4(p, 1.0);
   vec2 uv = t.xy * 0.5 + 0.5;
-  // The sun is a disc, so the further the shadow falls the softer its edge;
-  // turned at every pixel, the copies melt together.
+  // The sun is a disc, so the further the shadow falls the softer its edge:
+  // a ring of taps, each already as blurred as the gap to the next.
   float w = 0.0014 + 0.0040 * max(p.z, 0.0);
-  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832;
+  float lod = max(log2(w * 1024.0 * 0.62), 0.0);
   vec3 c = vec3(0.0);
-  for (int i = 0; i < 9; i++) {
-    float a = float(i) * 2.39996 + turn;
-    c += texture2D(uTint, uv + vec2(cos(a), sin(a)) * w * sqrt((float(i) + 0.5) / 9.0)).rgb;
+  for (int i = 0; i < 12; i++) {
+    float a = float(i) * 2.39996;
+    c += textureLod(uTint, uv + vec2(cos(a), sin(a) * 1.5) * w * sqrt((float(i) + 0.5) / 12.0), lod).rgb;
   }
-  return o * c / 9.0;
+  return o * c / 12.0;
 }
 // Soft daylight from the row of windows on a surface facing n.
 vec3 daylight(vec3 p, vec3 n) {
@@ -105,7 +106,7 @@ vec3 dye(vec2 uv) {
   c *= 0.90 + 0.20 * tfbm(vec2(uv.x * 9.0, v * 14.0) + uSeed);
   // Rolled hems, twice the cloth.
   float e = min(min(uv.x, 1.0 - uv.x) * 0.55, uv.y * 1.6);
-  return mix(pow(c, vec3(1.7)), c, smoothstep(0.006, 0.010, e));
+  return mix(pow(c, vec3(1.28)) * 0.92, c, smoothstep(0.006, 0.010, e));
 }
 `
 
@@ -436,12 +437,12 @@ void main() {
   float edge = smoothstep(0.375, 0.39, skin) * smoothstep(0.43, 0.395, skin);
   vec3 wash = mix(vec3(0.62, 0.58, 0.50), vec3(0.74, 0.71, 0.63), tfbm(q * 1.7));
   wash = mix(wash, vec3(0.40, 0.50, 0.47), smoothstep(0.52, 0.66, tfbm(q * 0.55 + 5.0)) * 0.55);
-  wash *= 0.86 + 0.18 * tn(vec2(q.x * 7.0, q.y * 0.6)) + 0.07 * (1.0 - mortar);
+  wash *= 0.86 + 0.18 * tn(vec2(q.x * 7.0, q.y * 0.6)) + 0.012 * (1.0 - mortar);
   vec3 a = mix(wash, brick, bare) * (1.0 + 0.08 * edge) * (1.0 - 0.35 * bare * smoothstep(0.340, 0.355, skin));
   a *= mix(1.0, 0.55, damp * 0.8) * (0.93 + 0.14 * tfbm(q * 14.0));
   vec3 lit = daylight(vW, n) * 0.70;
   // Light the wet floor and the silks throw back.
-  lit += vec3(1.0, 0.80, 0.60) * 0.20 * exp(-vW.y * 0.32) * (0.6 + 0.4 * max(-n.y, 0.0)) + vec3(0.080, 0.085, 0.100);
+  lit += vec3(1.0, 0.80, 0.60) * 0.20 * exp(-vW.y * 0.32) * (0.6 + 0.4 * max(-n.y, 0.0)) + vec3(0.115, 0.115, 0.125);
   // Deep in the openings the stone is struck by the sky and the sun itself.
   float in_ = smoothstep(${WALL_Z.toFixed(2)} - 0.02, ${WALL_Z.toFixed(2)} - 0.45, vW.z) * step(0.5, 1.0 - g.z);
   lit += in_ * vec3(1.5, 1.6, 1.7) + step(vW.z, ${WALL_Z.toFixed(2)} - 0.001) * SUNC * max(dot(n, SUN), 0.0);
@@ -475,24 +476,34 @@ void main() {
     // Beaten copper gone brown, bright where hands and ladles rub it.
     // Told by place, not by angle, so nothing meets itself in a seam.
     vec2 rd = vec2(dot(vW.xz, vec2(0.80, 0.60)), dot(vW.xz, vec2(-0.60, 0.80)));
-    float beat = tn(rd * 20.0 + vW.y * 22.0);
-    n = normalize(n + (vec3(beat, tn(vW.yx * 24.0), tn(vW.zy * 24.0)) - 0.5) * 0.14);
+    float beat = tn(rd * 13.0 + vW.y * 15.0);
+    n = normalize(n + (vec3(beat, tn(vW.yx * 15.0), tn(vW.zy * 15.0)) - 0.5) * 0.18 * (1.0 - smoothstep(0.25, 0.6, abs(n.y))));
     r = reflect(-v, n);
     float worn = smoothstep(0.35, 0.65, tfbm(rd * 2.4 + vW.y * vec2(3.0, 1.2)));
-    a = mix(vec3(0.24, 0.090, 0.045), vec3(0.86, 0.42, 0.23), worn);
+    a = mix(vec3(0.42, 0.155, 0.075), vec3(0.95, 0.47, 0.27), worn);
     a = mix(a, vec3(0.16, 0.40, 0.34), smoothstep(0.62, 0.74, tfbm(rd * 3.1 + vW.y * vec2(1.0, 4.0) + 4.0)) * 0.35);
     gloss = 0.9;
   }
   vec3 lit = daylight(vW, n) + vec3(0.12, 0.125, 0.14) + vec3(1.0, 0.8, 0.6) * 0.14 * max(-n.y, 0.0);
   vec3 sun = SUNC * sunAt(vW + n * 0.02, true);
-  vec3 c = a * (lit + sun * max(dot(n, SUN), 0.0)) * (1.0 - 0.7 * gloss);
+  vec3 c = a * (lit + sun * max(dot(n, SUN), 0.0) * (uKind > 1.5 ? 0.6 : 1.0)) * (1.0 - (uKind > 1.5 ? 0.88 : 0.7) * gloss);
   // What a polished part mirrors: the windows as bright soft bars.
   if (gloss > 0.0) {
     float k = r.z < -0.05 ? (${WALL_Z.toFixed(2)} - vW.z) / r.z : -1.0;
-    vec3 e = vec3(0.10, 0.10, 0.11) + vec3(0.25, 0.20, 0.16) * max(-r.y, 0.0);
-    if (k > 0.0) e += vec3(1.9, 1.95, 2.0) * opening((vW + r * k).xy, 0.12);
-    c += e * a * gloss + sun * pow(max(dot(r, SUN), 0.0), 60.0) * a * gloss * 2.0;
+    vec3 e = vec3(0.07, 0.07, 0.085) + vec3(0.55, 0.42, 0.30) * smoothstep(0.1, -0.7, r.y);
+    if (k > 0.0) e += vec3(1.9, 1.95, 2.0) * opening((vW + r * k).xy, 0.12) * (uKind > 1.5 ? 1.5 : 1.0);
+    // The far side of the hall has its own tall windows; they stand in the curve of a vat as streaks.
+    if (uKind > 1.5) {
+      float up = smoothstep(-0.10, 0.05, r.y) * smoothstep(0.62, 0.45, r.y);
+      e += vec3(1.75, 1.6, 1.4) * up * (smoothstep(0.075, 0.045, abs(r.x + 0.46)) + 0.55 * smoothstep(0.06, 0.03, abs(r.x + 0.24)) + 0.4 * smoothstep(0.05, 0.02, abs(r.x - 0.62))) * step(0.0, r.z);
+      // Down its foot, inside it and over the turned rim there is only the floor and itself to see.
+      float rim = smoothstep(0.3, 0.7, abs(n.y));
+      e = mix(e, vec3(0.42, 0.38, 0.34), max(rim, gl_FrontFacing ? 0.0 : 0.85));
+      e *= 0.25 + 0.75 * smoothstep(0.02, 0.45, vW.y);
+    }
+    c += e * a * gloss + min(sun * pow(max(dot(r, SUN), 0.0), 60.0) * 2.0, vec3(1.2)) * a * gloss;
   }
+  if (uKind > 1.5) c *= 0.30 + 0.70 * smoothstep(0.0, 0.16, vW.y);
   gl_FragColor = vec4(c, 1.0);
 }`
 
@@ -516,7 +527,7 @@ void main() {
   float joint = smoothstep(0.012 + foot, 0.004, gap);
   float relief = tfbm(q * 2.3) * 0.6 + tfbm(q * 9.0) * 0.4;
   float low = tfbm(q * 0.42 + 2.0) + 0.10 * (th(id) - 0.5) + 0.16 * (relief - 0.5) + 0.05 * joint;
-  float pool = smoothstep(0.490, 0.550, low);
+  float pool = smoothstep(0.455, 0.545, low + 0.05 * smoothstep(-0.8, 1.6, vW.z));
   float wet = smoothstep(0.30, 0.52, low);
   vec3 a = mix(vec3(0.30, 0.275, 0.24), vec3(0.42, 0.40, 0.355), th(id + 4.0)) * (0.62 + 0.70 * relief);
   a = mix(a, vec3(0.075, 0.068, 0.06), joint * 0.85);
@@ -527,16 +538,24 @@ void main() {
     float k = smoothstep(0.72, 0.15, r) * 0.55 + smoothstep(0.52, 0.49, r) * smoothstep(0.40, 0.49, r) * 0.25;
     a = mix(a, a * uStain[i] * 2.6 + uStain[i] * 0.03, clamp(k, 0.0, 1.0));
   }
-  a *= mix(0.80, 0.36, wet);
+  a *= mix(0.80, 0.36, wet) * mix(1.0, 0.62, pool);
   // The surface: rough stone where dry, a film that follows it where wet,
   // flat water in the puddles with a shiver from the drips.
   float hx = tfbm((q + vec2(0.012, 0.0)) * 9.0) - tfbm((q - vec2(0.012, 0.0)) * 9.0);
   float hz = tfbm((q + vec2(0.0, 0.012)) * 9.0) - tfbm((q - vec2(0.0, 0.012)) * 9.0);
   vec2 slope = vec2(hx, hz) * mix(1.2, 0.16, wet) * (1.0 - pool);
-  slope += pool * 0.006 * vec2(sin(q.x * 31.0 + uTime * 2.1 + 3.0 * tn(q * 5.0)), cos(q.y * 37.0 - uTime * 1.7));
+  slope += pool * 0.011 * (vec2(tfbm(q * vec2(5.0, 8.0) + vec2(uTime * 0.35, 0.0)), tfbm(q * vec2(5.0, 8.0) + vec2(9.0, uTime * 0.30))) - 0.47) * 2.0;
+  slope += pool * 0.0035 * vec2(sin(q.x * 31.0 + uTime * 2.1 + 3.0 * tn(q * 5.0)), cos(q.y * 37.0 - uTime * 1.7));
   slope += (vec2(0.0, 1.0) * 0.4) * smoothstep(0.05, 0.0, gap) * (e.y < e.x ? sign(fract(w.y / 0.92) - 0.5) : 0.0) * (1.0 - pool) * 0.4;
   vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
   vec3 light = SUNC * sunAt(vW, true) * max(dot(n, SUN), 0.0) * 1.05 + daylight(vW, n) * 0.9 + vec3(0.07, 0.075, 0.09);
+  // And under the round of each vat.
+  float under = 1.0;
+  under *= 1.0 - 0.85 * smoothstep(0.95, 0.42, length(q - vec2(-4.75, -1.9)));
+  under *= 1.0 - 0.85 * smoothstep(0.86, 0.38, length(q - vec2(-6.3, -2.6)));
+  under *= 1.0 - 0.85 * smoothstep(0.90, 0.40, length(q - vec2(5.0, -2.3)));
+  under *= 1.0 - 0.85 * smoothstep(0.99, 0.44, length(q - vec2(6.35, -1.2)));
+  light *= under;
   // Shade gathers along the foot of the wall.
   light *= 0.5 + 0.5 * smoothstep(-4.3, -3.0, vW.z);
   vec3 c = a * light;
@@ -552,7 +571,7 @@ void main() {
   }
   mir /= 10.0;
   float f = pow(1.0 - max(dot(n, V), 0.0), 5.0);
-  float shine = mix(mix(0.012, 0.05, wet) + 0.25 * f * mix(0.35, 1.0, wet), 0.10 + 0.90 * f, pool);
+  float shine = mix(mix(0.012, 0.09, wet) + 0.25 * f * mix(0.35, 1.0, wet), 0.30 + 0.70 * f, pool);
   c = c * (1.0 - shine) + mir * shine * 1.15;
   // The sun's own glare off the film.
   vec3 R = reflect(-V, n);
@@ -600,7 +619,7 @@ void main() {
   vec2 fuv = fwidth(vUv);
   float slubW = (tn(vec2(vUv.x * 230.0, vUv.y * 5.0)) - 0.5) * (1.0 - smoothstep(0.35, 1.0, fuv.x * 230.0));
   float slubH = (tn(vec2(vUv.x * 3.0, vUv.y * 620.0)) - 0.5) * (1.0 - smoothstep(0.35, 1.0, fuv.y * 620.0));
-  col *= 1.0 + 0.20 * slubW + 0.24 * slubH;
+  col *= 1.0 + 0.34 * slubW + 0.42 * slubH;
   col *= 0.93 + 0.14 * tfbm(vUv * vec2(26.0, 90.0));
   // Threads, while they are wide enough to see.
   vec2 wv = vUv * vec2(520.0, 1700.0);
@@ -636,6 +655,7 @@ void main() {
   float open_ = texture2D(tScene, vUv).a;
   float at0 = d.z < 0.0 ? -uCam.z / d.z : 20.0;
   float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  gSoft = 0.14;
   vec3 sum = vec3(0.0);
   const float N = 26.0;
   float dt = (far - 1.5) / N;
@@ -643,7 +663,7 @@ void main() {
     float t = 1.5 + (i + j) * dt;
     vec3 p = uCam + d * t;
     float dust = 0.55 + 0.9 * tn(p.xy * 1.1 + vec2(uTime * 0.04, -uTime * 0.05) + p.z * 0.7);
-    sum += sunAt(p, true) * dust * (t > at0 ? open_ : 1.0);
+    sum += (sunAt(p, true) + 0.07) * dust * (t > at0 ? open_ : 1.0);
   }
   float mu = dot(d, SUN);
   gl_FragColor = vec4(SUNC * sum * dt * 0.0030 * (0.6 + 1.6 * pow(max(mu, 0.0), 3.0)), 1.0);
@@ -659,7 +679,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const camera = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 80)
 
   // The silks as the sun sees them: white where nothing hangs.
-  const tint = new THREE.WebGLRenderTarget(1024, 640, { type: THREE.UnsignedByteType, depthBuffer: true })
+  const tint = new THREE.WebGLRenderTarget(1024, 640, { type: THREE.UnsignedByteType, depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
   const sunCam = new THREE.OrthographicCamera(-4.6, 4.6, 3.0, -3.0, 0.1, 40)
   sunCam.position.copy(L).multiplyScalar(16).add(new THREE.Vector3(0, 2.8, 0))
   sunCam.lookAt(0, 2.8, 0)
@@ -903,7 +923,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     brightMat.uniforms.uTexel.value.set(1 / sw, 1 / sh)
     camera.aspect = w / h
     // Wide screens see the whole row; tall ones the middle three, floor to roof.
-    camera.fov = camera.aspect >= 1 ? 39 : 52
+    camera.fov = camera.aspect >= 1 ? 42 : 55
     camera.updateProjectionMatrix()
   }
 
@@ -964,8 +984,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       // Standing off to the right, looking along the row so the silks overlap in depth.
       const dist = tall ? 7.9 : 8.9
       const yaw = (tall ? 0.2 : 0.24) + sway.x * 0.06
-      camera.position.set(Math.sin(yaw) * dist, 1.75 - sway.y * 0.15, Math.cos(yaw) * dist)
-      camLook.set(sway.x * 0.1 - (tall ? 0.1 : 0), tall ? 2.45 : 2.28, -0.3)
+      camera.position.set(Math.sin(yaw) * dist, 2.05 - sway.y * 0.15, Math.cos(yaw) * dist)
+      camLook.set(sway.x * 0.1 - (tall ? 0.1 : 0), tall ? 2.12 : 1.96, -0.3)
       camera.lookAt(camLook)
       camera.updateMatrixWorld()
 

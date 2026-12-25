@@ -134,17 +134,22 @@ fn keyOn(p: vec3f, n: vec3f) -> f32 {
 }
 
 fn plinthTone(p: vec3f, n: vec3f) -> vec3f {
-  return select(vec3f(0.80, 0.76, 0.70), vec3f(0.72, 0.68, 0.62), n.y > 0.5) * (0.97 + 0.05 * hash21(floor(p.xz * 700.0 + p.y * 900.0)));
+  return select(vec3f(0.80, 0.76, 0.70), vec3f(0.72, 0.68, 0.62), n.y > 0.5);
 }
 
 /// A surface as a mirror sees it: lit, but without tracing any further.
 fn plain(p: vec3f, h: Hit, d: vec3f) -> vec3f {
   let ambient = view.ground.rgb * 0.34 * (0.7 - 0.3 * h.n.y) + vec3f(0.10);
-  if (h.id == PLINTH) { return plinthTone(p, h.n) * (keyOn(p, h.n) * 0.75 + ambient * 0.8) * mix(0.18, 0.95, smoothstep(0.03, 0.33, length(p.xz))); }
+  if (h.id == PLINTH) {
+    // Seen in a bead the plinth melts into the paper round it, with no hard rim.
+    let r = length(p.xz);
+    let own = plinthTone(p, h.n) * (keyOn(p, h.n) * 0.75 + ambient * 0.8) * mix(0.18, 0.95, smoothstep(0.03, 0.30, r));
+    return mix(own, view.ground.rgb * 0.42, smoothstep(0.16, PLINTH_R, r) * 0.85);
+  }
   let c = view.tint[h.id];
-  if (c.w > 0.5) { return c.rgb * studio(p, reflect(d, h.n)) * 0.9; }
+  if (c.w > 0.5) { return c.rgb * min(studio(p, reflect(d, h.n)), vec3f(1.1)) * 0.9; }
   let f = 0.05 + 0.95 * pow(1.0 - max(-dot(d, h.n), 0.0), 5.0);
-  return c.rgb * (keyOn(p, h.n) * 0.85 + ambient) + min(studio(p, reflect(d, h.n)) * f, vec3f(0.6));
+  return c.rgb * (keyOn(p, h.n) * 0.85 + ambient) + min(studio(p, reflect(d, h.n)), vec3f(1.4)) * f;
 }
 
 /// Everything along a mirror ray from a surface.
@@ -155,7 +160,7 @@ fn mirror(p: vec3f, d: vec3f, skip: i32) -> vec3f {
     if (d.y < -0.02) {
       // The floor, darker close in where the sculpture stands over it.
       let f = p + d * ((FLOOR - p.y) / d.y);
-      return c * mix(0.45, 1.15, smoothstep(0.2, 1.1, length(f.xz)));
+      return c * mix(1.0, mix(0.45, 1.15, smoothstep(0.2, 1.1, length(f.xz))), smoothstep(0.02, 0.30, -d.y));
     }
     return c;
   }
@@ -195,9 +200,17 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
     let side = normalize(cross(ba, rd));
     let k = clamp(dot(off, side) / rad, -1.0, 1.0);
     let n = normalize(side * k - rd * sqrt(1.0 - k * k));
-    let r = reflect(rd, n);
-    let soft = studio(q, normalize(r + vec3f(0.0, 0.25, 0.0)));
-    c = mix(c, vec3f(0.55, 0.54, 0.53) * min(soft, vec3f(1.7)) + vec3f(0.13, 0.12, 0.12), cover);
+    // What a polished rod mirrors is only a few pixels across: the softbox
+    // along its top, the strip lamps down its sides, the paper from below and
+    // dark between, each band no sharper than the pixel can hold.
+    let aw = clamp(0.5 * w / rad, 0.06, 0.6);
+    let key = smoothstep(0.42 - aw, 0.70 + aw, n.y);
+    let strip = smoothstep(0.50 - aw, 0.72 + aw, n.x) * (1.0 - 0.7 * smoothstep(0.80, 1.0, n.x));
+    let low = smoothstep(0.45 - aw, 0.75 + aw, -n.x) * 0.45;
+    let under = smoothstep(-0.10 + aw, -0.75 - aw, n.y);
+    let bars = max(max(key * 1.5, strip * 1.35), low);
+    let metal = mix(vec3f(0.075, 0.066, 0.068), view.ground.rgb * 0.55, under) + vec3f(1.0, 0.97, 0.93) * bars;
+    c = mix(c, metal * mix(0.45, 1.0, smoothstep(0.0, 0.10, length(q - b))), cover);
   }
   return c;
 }
@@ -282,7 +295,7 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
         let hub = smoothstep(0.050, 0.047, r);
         col = tone * light * (1.0 + 0.25 * smoothstep(0.012, 0.0, PLINTH_R - r));
         col = mix(col, vec3f(0.55) * mirror(p, reflect(rd, normalize(n + vec3f(p.x, 0.0, p.z) * 6.0)), -1), hub);
-        col += min(mirror(p + n * 0.002, reflect(rd, n), -1), vec3f(1.2)) * 0.05 * gloss;
+        col += min(mirror(p + n * 0.002, reflect(rd, n), -1), vec3f(1.2)) * (0.06 + 0.5 * pow(1.0 - c, 5.0)) * gloss;
       }
     } else {
       let tint = view.tint[h.id];

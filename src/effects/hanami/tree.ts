@@ -237,7 +237,7 @@ export function growTree(seed: number, root: THREE.Vector3, maxFlowers: number, 
         const d = s * CELL * 0.9
         through += grid.get(key(flowers[i * 4] + w.x * d, flowers[i * 4 + 1] + w.y * d, flowers[i * 4 + 2] + w.z * d)) ?? 0
       }
-      light += share * Math.exp(-through * 0.042)
+      light += share * Math.exp(-through * 0.060)
     }
     openness[i] = 0.1 + 0.9 * Math.min(1, light * 1.25)
   }

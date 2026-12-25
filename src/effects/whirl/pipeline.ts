@@ -60,7 +60,7 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
     const dt = Math.min(Math.max(inputs.dt, 1 / 240), 1 / 20)
     const aspect = tgt.size[0] / Math.max(tgt.size[1], 1)
     const wide = smooth(0.9, 1.4, aspect)
-    const zoom = Math.min(0.92, aspect * 1.72)
+    const zoom = Math.min(1.0, aspect * 1.72)
     const live = inputs.pointer > 0.05
     const pressed = (inputs.pressed ?? false) && live
     const mx = inputs.mouse[0] * aspect
@@ -101,7 +101,7 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
     }
     lag = Math.max(-1.2, Math.min(1.2, lag))
     lean = Math.max(-0.12, Math.min(0.12, lean))
-    const wantFlare = smooth(1.2, 11, Math.abs(omega))
+    const wantFlare = smooth(1.1, 7.5, Math.abs(omega))
     flare += (wantFlare - flare) * (1 - Math.exp(-dt * 3))
 
     // The hand near it opens the turns level with it, before it is touched.
