@@ -465,9 +465,9 @@ float fw2 = max(fwidth(fp.x), fwidth(fp.y));
       par.x += (inputs.mouse[0] - 0.5 - par.x) * kPar
       par.y += (inputs.mouse[1] - 0.5 - par.y) * kPar
       const orbit = -0.55 + Math.sin(t * 0.03) * 0.12 + par.x * 0.12
-      const dist = 36 + tall * 5.5
+      const dist = 38.5 + tall * 3
       const elev = 0.52 + tall * 0.42 - par.y * 0.07
-      look.set(-7.6 + tall * 7.2, 0, 2.9 + tall * 1.4)
+      look.set(-5.6 + tall * 5.2, 0, 2.9 + tall * 1.4)
       camera.position.set(look.x + Math.sin(orbit) * Math.cos(elev) * dist, Math.sin(elev) * dist, look.z + Math.cos(orbit) * Math.cos(elev) * dist)
       camera.lookAt(look)
       camera.updateMatrixWorld()

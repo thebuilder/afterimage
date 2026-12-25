@@ -33,7 +33,7 @@ vec3 skyBase(vec3 d) {
   vec3 c = mix(zen, vec3(0.105, 0.300, 0.680), pow(1.0 - y, 2.2));
   c = mix(c, hor, pow(1.0 - y, 9.0));
   float mu = max(dot(d, uSunW), 0.0);
-  c += sunCol() * (pow(mu, 5.0) * 0.13 + pow(mu, 26.0) * 0.40 + pow(mu, 160.0) * 1.3 + pow(mu, 1400.0) * 5.0);
+  c += sunCol() * (pow(mu, 5.0) * 0.05 + pow(mu, 26.0) * 0.18 + pow(mu, 160.0) * 0.55 + pow(mu, 1800.0) * 9.0);
   return c * 1.0;
 }
 // Looks the ray-marched clouds up in the panorama made when the scene opens.
@@ -191,7 +191,7 @@ function sandH(x: number, z: number) {
 }
 
 /** How much larger than a pocket stunt kite this one is flown. */
-const KITE = 1.75
+const KITE = 2.2
 
 const VERT_FS = /* glsl */ `
 varying vec2 vUv;
@@ -918,7 +918,10 @@ export default function createKite(canvas: HTMLCanvasElement): ThreeScene {
     rod(nose, new THREE.Vector3(-1.75, -0.3, -0.3), 0.016)
     rod(nose, new THREE.Vector3(1.75, -0.3, -0.3), 0.016)
     rod(nose, new THREE.Vector3(0, -0.05, 0.02), 0.014)
-    rod(new THREE.Vector3(-0.95, 0.2, -0.12), new THREE.Vector3(0.95, 0.2, -0.12), 0.012)
+    // The spreader is two halves meeting in a fitting on the spine, bowed back with the wings.
+    const hub = new THREE.Vector3(0, 0.2, 0.05)
+    for (const s of [-1, 1]) rod(hub, new THREE.Vector3(s * 0.95, 0.2, -0.13), 0.012)
+    rod(new THREE.Vector3(0, 0.14, 0.045), new THREE.Vector3(0, 0.26, 0.045), 0.028)
   }
   kite.scale.setScalar(KITE)
   scene.add(kite)

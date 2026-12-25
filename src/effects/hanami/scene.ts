@@ -154,7 +154,7 @@ vec4 wood(vec2 p, float top, float size, float pink) {
       float n = fb(p / size * 5.0 + c * 3.0) - 0.5;
       float e = length(d) + n * 0.55;
       float in_ = max(smoothstep(1.0, 0.86, e), step(p.y, at.y) * smoothstep(1.0, 0.86, abs(d.x) + n * 0.55));
-      float lit = clamp(0.45 - d.x * 0.35 + d.y * 0.45 + n * 0.9, 0.0, 1.0);
+      float lit = clamp(0.40 - d.x * 0.55 + d.y * 0.55 + n * 1.3, 0.0, 1.0);
       vec3 leaf = mix(vec3(0.10, 0.16, 0.07), vec3(0.50, 0.56, 0.22), lit);
       vec3 blos = mix(vec3(0.42, 0.25, 0.34), vec3(1.25, 0.92, 0.95), lit);
       vec3 c3 = mix(leaf, blos, step(h2(vec2(c, row * 3.0 + 21.0)), pink));
@@ -189,7 +189,7 @@ void main() {
   c = mix(c, mix(w1.rgb, mist, 0.48), w1.a);
   c = mix(c, mist, 0.40 * smoothstep(0.045, 0.015, el));
   vec4 w2 = wood(vec2(az + 1.0, el), 0.022 + 0.030 * n2(vec2(az * 3.0 + 4.0, 5.0)), 0.036, 0.45);
-  c = mix(c, mix(w2.rgb * vec3(0.80, 0.78, 0.78), mist, 0.12), w2.a);
+  c = mix(c, mix(w2.rgb * vec3(0.72, 0.70, 0.70), mist, 0.20 + 0.25 * smoothstep(0.05, 0.0, el)), w2.a);
   // Where the wood stands on the meadow it is dark, and the meadow runs right up to it.
   c = mix(c, vec3(0.20, 0.25, 0.12), 0.75 * smoothstep(0.012, 0.0, el));
   c = mix(c, mix(vec3(0.27, 0.37, 0.085), mist, 0.12), smoothstep(0.0005, -0.0015, el));
@@ -521,7 +521,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     vec3 d = vGW - cameraPosition;
     vec3 mist = mix(vec3(0.56, 0.64, 0.80), vec3(1.02, 0.78, 0.58), pow(max(dot(normalize(d.xz), normalize(uSunG.xz)), 0.0), 6.0));
     float far = length(d.xz);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(vec3(0.27, 0.37, 0.085), mist, 0.12) * (0.85 + 0.3 * gn(vGW.xz * vec2(0.25, 0.08))), 0.85 * (1.0 - exp(-pow(far / 60.0, 2.0))));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(vec3(0.27, 0.37, 0.085), mist, 0.12) * (0.85 + 0.3 * gn(vGW.xz * vec2(0.25, 0.08))), 0.85 * (1.0 - exp(-pow(far / 95.0, 2.0))));
   }`
       )
       .replace(
@@ -592,7 +592,7 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
   #ifdef USE_SHADOWMAP
   sh_ = getShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, 1.0, directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]);
   #endif
-  totalEmissiveRadiance += diffuseColor.rgb * uSunCol * vec3(1.0, 1.1, 0.5) * sh_ * vH * (0.5 + 1.6 * pow(max(dot(-V, uSunV), 0.0), 4.0));`
+  totalEmissiveRadiance += diffuseColor.rgb * uSunCol * vec3(1.05, 0.98, 0.52) * sh_ * vH * (0.5 + 1.6 * pow(max(dot(-V, uSunV), 0.0), 4.0));`
         )
     }
     const N = 128000
@@ -601,8 +601,8 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
     let i = 0
     while (i < N) {
       // Tufts, thick near us, thinning into the distance and under the trunk.
-      const z = 11.2 - 44 * Math.pow(rg(), 1.6)
-      const x = 1 + (rg() - 0.5) * (12 + (11.2 - z) * 1.45)
+      const z = 12.7 - 47 * Math.pow(rg(), 1.6)
+      const x = 1 + (rg() - 0.5) * (12 + (12.7 - z) * 1.45)
       const bare = Math.hypot(x - ROOT.x, z - ROOT.z)
       if (bare < 0.7 + rg() * 0.9) continue
       const tall = 0.095 + 0.10 * rg() + 0.07 * (0.5 + 0.5 * Math.sin(x * 1.3) * Math.sin(z * 1.1 + 1))
@@ -613,7 +613,12 @@ float gn(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 
         m.compose(new THREE.Vector3(x + (rg() - 0.5) * 0.30, 0, z + (rg() - 0.5) * 0.30), q.setFromEuler(e), new THREE.Vector3(1 + Math.max(0, 7 - z) * 0.075, hgt, hgt))
         grass.setMatrixAt(i, m)
         const g = rg()
-        col.setRGB(0.20 + 0.16 * g, 0.31 + 0.12 * rg(), 0.075 + 0.05 * g)
+        {
+          // Now and then a dry stalk; whole patches lean cooler or yellower.
+          const p2 = 0.5 + 0.5 * Math.sin(x * 0.7 + 2) * Math.sin(z * 0.45)
+          if (rg() < 0.05) col.setRGB(0.42, 0.36, 0.18)
+          else col.setRGB(0.17 + 0.13 * g + 0.05 * p2, 0.27 + 0.09 * rg(), 0.095 + 0.05 * g - 0.02 * p2)
+        }
         grass.setColorAt(i, col)
       }
     }
@@ -929,8 +934,8 @@ float bn(vec3 x) { vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
       const kPar = 1 - Math.exp(-dt * 1.5)
       par.x += (inputs.mouse[0] - 0.5 - par.x) * kPar
       par.y += (inputs.mouse[1] - 0.5 - par.y) * kPar
-      camera.position.set(-0.6 + tall * 2.0 + par.x * 0.8, 1.05 + tall * 0.35 + par.y * 0.25, 11.9 + tall * 1.3)
-      look.set(0.45 + tall * 1.1 + par.x * 0.3, 3.35 + tall * 0.35, 0)
+      camera.position.set(-0.6 + tall * 2.0 + par.x * 0.8, 1.05 + tall * 0.35 + par.y * 0.25, 13.5 + tall * 0.4)
+      look.set(0.45 + tall * 1.1 + par.x * 0.3, 3.75 + tall * 0.55, 0)
       camera.lookAt(look)
       camera.updateMatrixWorld()
       ;(shared.uSunV.value as THREE.Vector3).copy(sunW).transformDirection(camera.matrixWorldInverse)

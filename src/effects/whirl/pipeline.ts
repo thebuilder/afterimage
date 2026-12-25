@@ -119,11 +119,11 @@ export function createWhirl(setup: EffectSetup, src: WhirlSources): EffectInstan
       const bead = i >= OUTER
       const j = bead ? i - OUTER : i
       const u = j / ((bead ? INNER : OUTER) - 1)
-      const r = bead ? [0.058, 0.04, 0.05, 0.036][j % 4] * (1.12 - 0.4 * u) : 0.128 - 0.072 * u
+      const r = bead ? [0.058, 0.04, 0.05, 0.036][j % 4] * (1.12 - 0.4 * u) : 0.116 - 0.060 * u
       const y = bead ? -0.84 + 1.66 * (u - 0.12 * u * u) / 0.88 : -0.795 + 1.6 * Math.pow(u, 0.88)
       const swell = Math.sin(Math.min(1, u * 1.15) * Math.PI)
       const R = bead ? 0 : 0.4 - 0.17 * u + 0.05 * swell + flare * (0.06 + 0.42 * u * u) + open * 0.13 * Math.exp(-((y - openY) ** 2) / 0.05)
-      const th = bead ? 0 : j * (0.46 + 0.1 * u) + angle + lag * u * u
+      const th = bead ? 0 : j * (0.58 + 0.04 * u) + angle + lag * u * u
       const lift = flare * 0.10 * u
       let px = Math.cos(th) * R
       const pz = Math.sin(th) * R

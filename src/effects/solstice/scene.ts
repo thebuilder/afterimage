@@ -800,7 +800,7 @@ void main() {
       shadeCam.updateMatrixWorld()
       U.uShade.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(shadeCam.projectionMatrix).multiply(shadeCam.matrixWorldInverse)
       // Exposure opens up as the light goes, like an eye.
-      const target = (0.57 + 0.17 * lowSun) * day + 2.6 * twi * (1 - day) + 7 * night * (1 - twi)
+      const target = (0.54 + 0.12 * lowSun) * day + 2.6 * twi * (1 - day) + 7 * night * (1 - twi)
       finalMat.uniforms.uExposure.value += (Math.max(target, 0.54) - finalMat.uniforms.uExposure.value) * (1 - Math.exp(-dt * 2))
 
       // Camera: a slow breathing sway, leaning a little toward the hand.

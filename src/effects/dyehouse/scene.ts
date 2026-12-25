@@ -479,9 +479,9 @@ void main() {
     float beat = tn(rd * 13.0 + vW.y * 15.0);
     n = normalize(n + (vec3(beat, tn(vW.yx * 15.0), tn(vW.zy * 15.0)) - 0.5) * 0.18 * (1.0 - smoothstep(0.25, 0.6, abs(n.y))));
     r = reflect(-v, n);
-    float worn = smoothstep(0.35, 0.65, tfbm(rd * 2.4 + vW.y * vec2(3.0, 1.2)));
+    float worn = smoothstep(0.35, 0.65, tfbm(rd * 5.0 + vW.y * vec2(8.0, 5.0)));
     a = mix(vec3(0.42, 0.155, 0.075), vec3(0.95, 0.47, 0.27), worn);
-    a = mix(a, vec3(0.16, 0.40, 0.34), smoothstep(0.62, 0.74, tfbm(rd * 3.1 + vW.y * vec2(1.0, 4.0) + 4.0)) * 0.35);
+    a = mix(a, vec3(0.16, 0.40, 0.34), smoothstep(0.64, 0.74, tfbm(rd * 7.0 + vW.y * vec2(3.0, 9.0) + 4.0)) * 0.30);
     gloss = 0.9;
   }
   vec3 lit = daylight(vW, n) + vec3(0.12, 0.125, 0.14) + vec3(1.0, 0.8, 0.6) * 0.14 * max(-n.y, 0.0);
@@ -491,6 +491,12 @@ void main() {
   if (gloss > 0.0) {
     float k = r.z < -0.05 ? (${WALL_Z.toFixed(2)} - vW.z) / r.z : -1.0;
     vec3 e = vec3(0.07, 0.07, 0.085) + vec3(0.55, 0.42, 0.30) * smoothstep(0.1, -0.7, r.y);
+    if (uKind > 1.5 && r.y < -0.02) {
+      // Below, the floor it stands on: bright where the sun lies on it, dark where it does not.
+      vec3 at = vW - r * (vW.y / r.y);
+      float on = dot(sunAt(vec3(at.x, 0.01, at.z), true), vec3(0.4));
+      e = mix(vec3(0.05, 0.045, 0.04), vec3(1.5, 1.15, 0.8), clamp(on, 0.0, 1.0)) + vec3(0.12, 0.13, 0.15) * smoothstep(-0.8, 0.0, r.y);
+    }
     if (k > 0.0) e += vec3(1.9, 1.95, 2.0) * opening((vW + r * k).xy, 0.12) * (uKind > 1.5 ? 1.5 : 1.0);
     // The far side of the hall has its own tall windows; they stand in the curve of a vat as streaks.
     if (uKind > 1.5) {
@@ -776,7 +782,11 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       list.push({ p: [s * w, 0.05, 0], s: [0.18, 0.1, 1.5], c: 0.8 })
       for (const z of [-1, 1]) list.push({ p: [s * w, 0.42, z * 0.36], s: [0.08, 0.95, 0.08], r: [-z * 0.72, 0, 0], c: 0.95 })
     }
-    for (let i = -3; i <= 3; i++) list.push({ p: [i * PITCH + PITCH / 2, 7.1, 1.5], s: [0.26, 0.34, 12], c: 0.7 + 0.1 * (i & 1) })
+    for (let i = -3; i <= 3; i++) list.push({ p: [i * PITCH + PITCH / 2, 7.1, 0.5], s: [0.26, 0.34, 14], c: 0.7 + 0.1 * (i & 1) })
+    // Each beam sits on a stone corbel let into the wall.
+    for (let i = -3; i <= 3; i++) for (const [y, w, d] of [[6.86, 0.40, 0.44], [6.72, 0.32, 0.28]]) list.push({ p: [i * PITCH + PITCH / 2, y, WALL_Z + d / 2 - 0.02], s: [w, 0.14, d], c: 0.55 })
+    // And behind the piers, at the level of the sills, something dark to close the joint in the wall.
+    for (let i = -4; i <= 3; i++) list.push({ p: [i * PITCH + PITCH / 2, 0.75, WALL_Z - 0.1], s: [PITCH - 1.56, 0.3, 0.12], c: 0.12 })
     list.push({ p: [0, 7.38, 0.6], s: [18, 0.24, 0.22], c: 0.75 })
     for (let i = 0; i < 44; i++) list.push({ p: [-8.4 + i * 0.39, 8.9, 1.5], s: [0.38, 0.05, 13], c: 0.42 + 0.22 * Math.abs(Math.sin(i * 12.9898)) })
     instanced(box, oak, list)
