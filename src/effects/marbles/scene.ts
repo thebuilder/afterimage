@@ -1,7 +1,9 @@
 import * as THREE from "three"
+import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { softShadow } from "../three/shadow"
 import { smoothOut } from "../three/smooth"
 import { createCradleSound } from "../cradle/sound"
 import { CAUSTIC_HEIGHTS, traceCaustics } from "./caustics"
@@ -32,34 +34,38 @@ float tn(vec2 p) {
 }
 `
 
-/** Oiled wood in planks: growth rings drawn as flame figure, pores as fine streaks, dark seams. */
+/**
+ * Oiled wood in boards: q.x runs across the grain, q.y along it. Most boards are
+ * near the quarter, with fine drifting year rings; a few are flat-sawn and open
+ * into narrow arches. Rings, fibre and pores each fade out below a pixel.
+ */
 const WOOD_GLSL = /* glsl */ `
-vec4 wood(vec2 q, float plankW, float plankL, vec3 a, vec3 b) {
+vec4 wood(vec2 q, float plankW, float plankL, float rings, vec3 a, vec3 b) {
   float pi = floor(q.x / plankW);
   float off = th(vec2(pi, 7.0)) * plankL;
   float pj = floor((q.y + off) / plankL);
   vec2 g = vec2(q.x - pi * plankW, q.y + off - pj * plankL);
-  float seed = th(vec2(pi, pj)) * 40.0;
-  // Flame figure: rings cut at a slant, wobbling along the board.
-  float w = g.x + tn(vec2(g.x * 0.3 + seed, g.y * 0.03)) * 1.6 + tn(vec2(seed, g.y * 0.01)) * 2.5;
-  float ring = fract(w * 0.7 + tn(vec2(g.x * 2.0, g.y * 0.05)) * 0.3);
-  float late = smoothstep(0.5, 0.92, ring) * (1.0 - smoothstep(0.92, 1.0, ring));
-  late *= 1.0 - smoothstep(0.3, 0.8, fwidth(w * 0.7));
-  // Pores: long fine streaks along the grain, faded before they alias.
-  vec2 sp = vec2(g.x * 9.0, g.y * 0.18);
-  float fade = 1.0 - smoothstep(0.25, 0.6, fwidth(sp.x));
-  float pore = smoothstep(0.62, 0.9, tn(sp + seed)) * fade;
-  vec3 c = mix(a, b, late * 0.3 + tn(vec2(g.x * 0.35 + seed, g.y * 0.015)) * 0.45 + tn(vec2(g.x * 3.0, g.y * 0.08) + seed) * 0.15);
-  c *= 0.86 + 0.24 * th(vec2(pi, pj) + 3.1);
-  c *= 1.0 - pore * 0.22;
-  // Seams between boards and at their ends.
+  float seed = th(vec2(pi, pj));
+  float fx = fwidth(q.x) + fwidth(q.y) * 0.05;
+  float drift = tn(vec2(g.x * 0.06 + seed * 40.0, g.y * 0.02)) - 0.5;
+  float wob = tn(vec2(g.x * 0.22 + seed * 17.0, g.y * 0.06)) - 0.5;
+  float bx = g.x / plankW - 0.5;
+  float plain = g.x * rings + drift * 6.0 + wob * 1.1;
+  float arch = g.y * rings * 0.06 * (seed > 0.5 ? 1.0 : -1.0) + bx * bx * plankW * rings * 2.4 + drift * 5.0 + wob * 1.5;
+  float w = mix(plain, arch, smoothstep(0.62, 0.70, th(vec2(pi, pj + 5.0)))) + seed * 9.0;
+  float fw = fwidth(w);
+  float ring = mix(smoothstep(0.05, 0.90, fract(w)) * smoothstep(1.0, 0.92, fract(w)), 0.45, smoothstep(0.2, 0.7, fw));
+  ring *= 0.55 + 0.6 * th(vec2(floor(w), pi));
+  float fibre = (tn(vec2(g.x * 14.0, g.y * 0.35 + seed * 31.0)) * 0.6 + tn(vec2(g.x * 5.0, g.y * 0.15 + seed * 11.0)) * 0.4 - 0.5) * (1.0 - smoothstep(0.05, 0.13, fx));
+  float pore = smoothstep(0.72, 0.93, tn(vec2(g.x * 11.0, g.y * 0.8 + seed * 7.0))) * (1.0 - smoothstep(0.03, 0.10, fx)) * (0.3 + ring);
+  float curl = tn(vec2(g.x * 0.20, g.y * 0.30 + wob * 3.0));
+  vec3 c = mix(a, b, ring * 0.7);
+  c *= (0.90 + 0.20 * curl) * (0.86 + 0.28 * seed) * (1.0 + 0.45 * fibre) * (1.0 - pore * 0.35);
   float ex = min(g.x, plankW - g.x);
   float ey = min(g.y, plankL - g.y);
-  float fs = fwidth(q.x) * 1.5 + 0.02;
-  float seam = 1.0 - smoothstep(0.0, 0.05 + fs, ex) * smoothstep(0.0, 0.05 + fs, ey);
-  c *= 1.0 - seam * 0.55;
-  float rough = 0.42 + late * 0.12 + pore * 0.15 + seam * 0.3;
-  return vec4(c, rough);
+  float seam = 1.0 - smoothstep(0.0, 0.04 + fx, ex) * smoothstep(0.0, 0.04 + fx, ey);
+  c *= 1.0 - seam * 0.6;
+  return vec4(c, 0.40 + ring * 0.10 + pore * 0.18 + seam * 0.3 - curl * 0.06);
 }
 `
 
@@ -291,10 +297,10 @@ const SWIRLS: { base: string; bands: string[]; turns: number; amp: number; width
   { base: "#121518", bands: ["#e8b23a", "#e8e2d4"], turns: 3, amp: 0.28, width: 0.06 },
   { base: "#7a1f1c", bands: ["#f0d9a8", "#e7e2d8"], turns: 1, amp: 0.36, width: 0.12 },
   { base: "#e6f1ec", bands: ["#1b8a6b", "#f2a33a", "#1b8a6b"], turns: 2, amp: 0.3, width: 0.07 },
-  { base: "#24365e", bands: ["#f2f0ea", "#d9a441"], turns: 4, amp: 0.22, width: 0.05 },
+  { base: "#24365e", bands: ["#f2f0ea", "#d9a441"], turns: 3, amp: 0.26, width: 0.05 },
   { base: "#f3e7c8", bands: ["#9b3b8f", "#2a9fbc"], turns: 3, amp: 0.34, width: 0.08 },
   { base: "#d9572b", bands: ["#f8efe0", "#2d2a26"], turns: 2, amp: 0.3, width: 0.07 },
-  { base: "#eef3f6", bands: ["#2c7fd0", "#6cc3e8", "#e04b3c"], turns: 5, amp: 0.2, width: 0.05 },
+  { base: "#eef3f6", bands: ["#2c7fd0", "#6cc3e8", "#e04b3c"], turns: 3, amp: 0.26, width: 0.05 },
 ]
 
 function swirlAtlas(): THREE.CanvasTexture {
@@ -410,7 +416,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   sun.shadow.bias = -0.0003
   sun.shadow.normalBias = 0.04
-  sun.shadow.radius = 3
+  sun.shadow.radius = 1.6
   sun.position.copy(L).multiplyScalar(220)
   sun.target.position.set(0, 0, 0)
   scene.add(sun, sun.target)
@@ -420,9 +426,9 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const gobo = new THREE.Group()
   {
     const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })
-    const add = (w: number, h: number, x: number, y: number) => {
+    const add = (w: number, h: number, x: number, y: number, z = 0) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 1), ghost)
-      m.position.set(x, y, 0)
+      m.position.set(x, y, z)
       m.castShadow = true
       gobo.add(m)
     }
@@ -433,11 +439,11 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     add(200, OH, -OW / 2 - 100, 0) // left
     add(200, OH, OW / 2 + 100, 0) // right
     add(OW, 2.2, 0, 0) // transom
-    add(2.2, OH, 0, 0) // mullion
+    add(2.2, OH, 0, 0, 1.4) // mullion, set back so it never shares a plane with the transom
     // Glazing bars: small panes, as in an old sash.
     for (const fy of [-0.5, 0.5]) add(OW, 0.8, 0, (OH / 2) * fy)
-    for (const fx of [-0.5, 0.5]) add(0.8, OH, (OW / 2) * fx, 0)
-    gobo.position.copy(L).multiplyScalar(150).add(new THREE.Vector3(-9, 0, 4))
+    for (const fx of [-0.5, 0.5]) add(0.8, OH, (OW / 2) * fx, 0, 1.4)
+    gobo.position.copy(L).multiplyScalar(150).add(new THREE.Vector3(-12.5, 0, 4))
     gobo.lookAt(gobo.position.clone().sub(L))
   }
   scene.add(gobo)
@@ -463,7 +469,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const trayInv = { value: new THREE.Matrix4() }
 
   // ---- Table: dark oiled oak boards.
-  const tableMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, envMap: env, envMapIntensity: 0.35, clearcoat: 0.25, clearcoatRoughness: 0.35 })
+  const tableMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, envMap: env, envMapIntensity: 0.25, clearcoat: 0.12, clearcoatRoughness: 0.4 })
   tableMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vTW;")
@@ -473,11 +479,12 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-  vec4 wd = wood(vTW.xz + vec2(300.0), 17.0, 260.0, vec3(0.2, 0.11, 0.055), vec3(0.11, 0.055, 0.025));
+  vec4 wd = wood(vTW.xz + vec2(300.0), 15.0, 260.0, 1.1, vec3(0.135, 0.066, 0.034), vec3(0.062, 0.028, 0.014));
   diffuseColor.rgb *= wd.rgb;`
       )
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = wd.a;")
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = wd.a + 0.12;")
   }
+  softShadow(tableMat)
   const table = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), tableMat)
   table.rotation.x = -Math.PI / 2
   table.receiveShadow = true
@@ -506,17 +513,28 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
-  // Grain runs along each wall; the floor boards run front to back.
+  // The frame is mitred: grain runs along each rail and turns at the corners,
+  // where a hairline shows on top. The floor's three boards run front to back.
+  float onFloor = step(max(abs(vTL.x) - ${HW.toFixed(1)}, abs(vTL.z) - ${HD.toFixed(1)}), 0.02) * step(vTL.y, ${(FLOOR + 0.05).toFixed(2)});
+  float sideRail = step(abs(vTL.z), abs(vTL.x));
+  float across = sideRail > 0.5 ? abs(vTL.x) - ${HW.toFixed(1)} + vTL.y : abs(vTL.z) - ${HD.toFixed(1)} + vTL.y;
+  vec2 rail = vec2(across + 3.0 + (sideRail > 0.5 ? 40.0 : 80.0) + (vTL.x + vTL.z > 0.0 ? 200.0 : 0.0), sideRail > 0.5 ? vTL.z : vTL.x);
+  vec4 wd = onFloor > 0.5
+    ? wood(vTL.xz + vec2(${(HW + 26 / 3 * 3).toFixed(1)}, 0.0), ${(26 / 3).toFixed(4)}, 400.0, 1.5, vec3(0.66, 0.44, 0.22), vec3(0.50, 0.29, 0.125))
+    : wood(rail, 40.0, 400.0, 2.0, vec3(0.50, 0.26, 0.105), vec3(0.33, 0.145, 0.05));
+  float mitre = abs(abs(vTL.x) - abs(vTL.z)) * 0.7071;
+  wd.rgb *= 1.0 - (1.0 - onFloor) * 0.55 * (1.0 - smoothstep(0.02, 0.05 + fwidth(mitre) * 1.3, mitre));
   vec3 an = abs(vTN);
-  vec2 q = an.y > 0.6 ? vTL.xz : (an.x > an.z ? vec2(vTL.y * 3.0 + 40.0, vTL.z) : vec2(vTL.y * 3.0 + 80.0, vTL.x));
-  float pw = an.y > 0.6 ? 18.0 : 30.0;
-  vec4 wd = wood(q + vec2(18.0, 0.0), pw, 400.0, vec3(0.62, 0.38, 0.17), vec3(0.42, 0.22, 0.09));
   // Wear: the floor is a touch paler and duller where marbles have run for years.
-  float worn = an.y > 0.6 ? smoothstep(8.0, 17.0, max(abs(vTL.x), abs(vTL.z))) : 0.0;
+  float worn = onFloor * (1.0 - smoothstep(4.0, 12.0, length(vTL.xz)));
+  // The corner where floor and rail meet never sees the whole room.
+  float nook = onFloor * (1.0 - smoothstep(0.0, 1.6, min(${HW.toFixed(1)} - abs(vTL.x), ${HD.toFixed(1)} - abs(vTL.z))));
+  wd.rgb *= 1.0 - 0.35 * nook;
   diffuseColor.rgb *= wd.rgb * (1.0 + worn * 0.08);`
       )
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = wd.a + worn * 0.1;")
   }
+  softShadow(trayMat)
   const trayGeos: THREE.BufferGeometry[] = []
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, rad: number) => {
     const g = new RoundedBoxGeometry(w, h, d, 3, rad)
@@ -527,11 +545,34 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     m.receiveShadow = true
     tray.add(m)
   }
-  box(HW * 2 + WALL * 2, FLOOR, HD * 2 + WALL * 2, 0, FLOOR / 2, 0, 0.3)
-  box(WALL, RIM + FLOOR, HD * 2 + WALL * 2, -HW - WALL / 2, (RIM + FLOOR) / 2, 0, 0.5)
-  box(WALL, RIM + FLOOR, HD * 2 + WALL * 2, HW + WALL / 2, (RIM + FLOOR) / 2, 0, 0.5)
-  box(HW * 2 + 0.2, RIM + FLOOR, WALL, 0, (RIM + FLOOR) / 2, -HD - WALL / 2, 0.5)
-  box(HW * 2 + 0.2, RIM + FLOOR, WALL, 0, (RIM + FLOOR) / 2, HD + WALL / 2, 0.5)
+  box(HW * 2 + 0.6, FLOOR, HD * 2 + 0.6, 0, FLOOR / 2, 0, 0.05)
+  {
+    // The frame in one piece, its edges eased, its corners rounded outside.
+    const ring = (hw: number, hd: number, r: number, path: THREE.Path) => {
+      path.moveTo(-hw + r, -hd)
+      path.lineTo(hw - r, -hd)
+      path.absarc(hw - r, -hd + r, r, -Math.PI / 2, 0, false)
+      path.lineTo(hw, hd - r)
+      path.absarc(hw - r, hd - r, r, 0, Math.PI / 2, false)
+      path.lineTo(-hw + r, hd)
+      path.absarc(-hw + r, hd - r, r, Math.PI / 2, Math.PI, false)
+      path.lineTo(-hw, -hd + r)
+      path.absarc(-hw + r, -hd + r, r, Math.PI, Math.PI * 1.5, false)
+      return path
+    }
+    const E = 0.32
+    const shape = ring(HW + WALL - E, HD + WALL - E, 1.3, new THREE.Shape()) as THREE.Shape
+    shape.holes.push(ring(HW + E, HD + E, 0.25, new THREE.Path()))
+    const g0 = new THREE.ExtrudeGeometry(shape, { depth: RIM + FLOOR - 2 * E, bevelEnabled: true, bevelThickness: E, bevelSize: E, bevelSegments: 6, curveSegments: 12 })
+    g0.rotateX(-Math.PI / 2)
+    g0.translate(0, E, 0)
+    const g = toCreasedNormals(g0, 0.6)
+    g0.dispose()
+    trayGeos.push(g)
+    const m = new THREE.Mesh(g, trayMat)
+    m.castShadow = m.receiveShadow = true
+    tray.add(m)
+  }
   for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(3, 0.8, 3, fx * (HW - 1), -0.4, fz * (HD - 1), 0.3)
 
   // ---- The marbles.
@@ -552,10 +593,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   ]
   const VANE_COLS = ["#e03a2f", "#1f63c9", "#f2b51f", "#1a9a5c", "#ec6a1e", "#7a3fb0", "#f0f0ea", "#14a3b8", "#d43a8a"]
   const plan: Kind[] = []
-  for (let i = 0; i < 26; i++) plan.push("eye")
-  for (let i = 0; i < 10; i++) plan.push("tint")
-  for (let i = 0; i < 22; i++) plan.push("swirl")
-  for (let i = 0; i < 2; i++) plan.push("steel")
+  for (let i = 0; i < 34; i++) plan.push("eye")
+  for (let i = 0; i < 13; i++) plan.push("tint")
+  for (let i = 0; i < 24; i++) plan.push("swirl")
+  for (let i = 0; i < 3; i++) plan.push("steel")
   for (const kind of plan) {
     const big = kind !== "steel" && rand() < 0.07
     const r = big ? 1.25 : kind === "steel" ? 0.8 : 0.78 + rand() * 0.06
@@ -606,6 +647,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   const swirlGeo = sphere.clone()
   swirlGeo.setAttribute("aRow", aRow)
+  softShadow(swirlMat, 4)
   const swirl = new THREE.InstancedMesh(swirlGeo, swirlMat, counts.swirl)
   swirl.castShadow = true
   swirl.receiveShadow = true
@@ -770,10 +812,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     camera.fov = 28
     camera.updateProjectionMatrix()
     // Fit the tray: its height on wide screens, its width on tall ones.
-    const half = HW + WALL + 1.5
+    const half = HW + WALL + 0.4
     const tanV = Math.tan(THREE.MathUtils.degToRad(14))
     const tanH = tanV * camera.aspect
-    camDist = Math.max((half * 1.0) / tanV, (half * 1.1) / tanH)
+    camDist = Math.max((half * 0.98) / tanV, (half * 1.05) / tanH)
   }
 
   function step(dt: number, gx: number, gz: number) {
@@ -961,8 +1003,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         tz = THREE.MathUtils.clamp(hit.z / (HD * 1.1), -1, 1)
       }
       // Idle: rocked gently by an unseen hand, so the marbles slosh back and forth.
-      const ix = Math.sin(t * 0.55) * 0.42 + Math.sin(t * 0.23 + 2.0) * 0.14
-      const iz = Math.sin(t * 0.41 + 1.3) * 0.34 + Math.sin(t * 0.17) * 0.12
+      const ix = Math.sin(t * 0.55) * 0.30 + Math.sin(t * 0.23 + 2.0) * 0.08
+      const iz = Math.sin(t * 0.41 + 1.3) * 0.26 + Math.sin(t * 0.17) * 0.08
       tx = THREE.MathUtils.lerp(tx, ix, idle)
       tz = THREE.MathUtils.lerp(tz, iz, idle)
       const len = Math.hypot(tx, tz)
@@ -1022,7 +1064,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const sy = live ? (inputs.mouse[1] - 0.5) * 2 : 0
       sway.x += (sx - sway.x) * (1 - Math.exp(-dt * 1.5))
       sway.y += (sy - sway.y) * (1 - Math.exp(-dt * 1.5))
-      const el = THREE.MathUtils.degToRad((camera.aspect < 1 ? 60 : 47) + sway.y * 2)
+      const el = THREE.MathUtils.degToRad((camera.aspect < 1 ? 56 : 45) + sway.y * 2)
       const az = THREE.MathUtils.degToRad(sway.x * 3)
       camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(camDist).add(camTarget)
       camera.lookAt(camTarget)
