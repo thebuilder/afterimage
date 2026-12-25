@@ -1,6 +1,6 @@
 import { NOISE_GLSL } from "./noise"
 import { RUN_N } from "./drips"
-import { DOMAIN, TOP } from "./shape"
+import { DOMAIN, SHAPE_GLSL, TOP } from "./shape"
 
 /**
  * The honey itself: a thick film on a height field. Between every two
@@ -14,6 +14,7 @@ uniform sampler2D tHoney; uniform sampler2D tBase; uniform float uN; uniform flo
 uniform vec4 uPourA; uniform vec4 uPourB; // where the thread lands before and after this step, xz at the top and at the plate
 uniform vec3 uFoot[RUNS]; uniform float uRad; uniform float uRate; uniform int uStride; uniform bool uDiag;
 ${NOISE_GLSL}
+${SHAPE_GLSL}
 int N;
 vec2 at(ivec2 c) { return texelFetch(tHoney, clamp(c, ivec2(0), ivec2(N) - 1), 0).rg; }
 float hAt(ivec2 c) { return at(c).r; }
@@ -60,6 +61,9 @@ void main() {
   for (int i = 0; i < RUNS; i++) { vec2 q = (p - uFoot[i].xy) / 0.34; h += uFoot[i].z * uDt * exp(-dot(q, q)) / 0.363; }
   // The waffle drinks it, slowly; the plate only keeps so much.
   h -= uDt * (0.0032 / max(texelFetch(tBase, c, 0).b, 0.1) + (0.012 + 0.16 * max(h - 0.35, 0.0)) * h * (1.0 - k));
+  // What goes over the side goes down in the runs (drips.ts), never as a sheet on the crust.
+  float o = max(-outline(upperP(p), 11.0), -outline(lowerP(p), 3.0));
+  h *= exp(-uDt * 40.0 * smoothstep(0.42, 0.22, o) * smoothstep(-0.12, 0.0, o) * step(1.25, b));
   vec2 g = vec2(topAt(c + ivec2(1, 0)) - topAt(c - ivec2(1, 0)), topAt(c + ivec2(0, 1)) - topAt(c - ivec2(0, 1))) / (2.0 * dx);
   gl_FragColor = vec4(max(h, 0.0), 1.0 / sqrt(1.0 + dot(g, g)), 0.0, 1.0);
 }

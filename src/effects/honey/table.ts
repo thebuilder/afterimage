@@ -465,7 +465,7 @@ void main() {
     c += room(reflect(-v, n), 0.06) * f * (vL.y < 1.25 ? mix(0.08, 1.0, smoothstep(2.9, 4.2, abs(vL.x + 0.12 * vL.z)) * smoothstep(-1.0, 3.0, abs(vL.x) - vL.z + 3.0)) : 1.0);
   } else {
     float ring = smoothstep(2.5, 3.2, r + 0.5 * (vn(vL.xz * 2.0) - 0.5));
-    vec3 alb = mix(vec3(0.040, 0.014, 0.006), vec3(0.50, 0.23, 0.08), ring * 0.8 + 0.55 * smoothstep(0.42, 0.72, fbm(vL.xz * 0.9 + 1.2 * vec2(vn(vL.xz * 0.8), vn(vL.zx * 0.8 + 5.0)))));
+    vec3 alb = mix(vec3(0.040, 0.014, 0.006), vec3(0.50, 0.23, 0.08), ring * 0.85 + 0.30 * smoothstep(0.40, 0.78, fbm(vL.xz * 0.9 + 1.2 * vec2(vn(vL.xz * 0.8), vn(vL.zx * 0.8 + 5.0)))));
     alb *= 0.8 + 0.4 * vn(vL.xz * 9.0);
     float lit = smoothstep(-0.4, 0.4, 3.1 - length(vL.xz - uSun.xz * -1.0));
     c = alb * (SUNC * s * lit * uSun.y + skyLight(n) * 0.7) * 0.5;

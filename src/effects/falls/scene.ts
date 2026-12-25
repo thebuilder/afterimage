@@ -153,7 +153,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   add(new THREE.PlaneGeometry(HALF_W * 2, LIP + 0.4), CURTAIN_FRAG).position.y = (LIP - 0.4) / 2
   const pool = add(new THREE.PlaneGeometry(18, 12).rotateX(-Math.PI / 2), POOL_FRAG)
   pool.position.set(0, 0, 6)
-  for (const [z, s] of [[0.12, 1.1], [0.42, 0.8]]) {
+  for (const [z, s] of [[0.12, 1.9], [0.42, 1.4], [0.85, 0.7]]) {
     const m = add(new THREE.PlaneGeometry(13, s), SPLASH_FRAG)
     m.position.set(0, s / 2 - 0.02, z)
     m.renderOrder = 1

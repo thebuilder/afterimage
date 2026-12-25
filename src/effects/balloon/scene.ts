@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -42,9 +43,16 @@ float walls(vec2 p) {
 }
 // Eroded tuff: a plateau cut by steep-walled valleys, its walls stepped into
 // the strata of the ash beds, the valley floors gently rolling.
-vec3 bandCol(float i) {
-  float k = th(vec2(i, 3.0));
-  return k < 0.34 ? vec3(0.62, 0.42, 0.33) : k < 0.58 ? vec3(0.64, 0.34, 0.3) : k < 0.8 ? vec3(0.68, 0.42, 0.22) : vec3(0.76, 0.64, 0.54);
+// The ash beds, thick and thin, cream to rose to rust: a colour for a height,
+// each thickness fading out before it falls under a pixel (px, in metres).
+vec3 beds(vec3 w, float px) {
+  float y = w.y + 9.0 * (tn(w.xz * 0.005) - 0.5) + 1.2 * (tn(w.xz * 0.05) - 0.5);
+  float a = tn(vec2(y * 0.040, 3.0)), b = tn(vec2(y * 0.15, 9.0)), c = tn(vec2(y * 0.62, 17.0)), d = tn(vec2(y * 1.7, 23.0));
+  float fb = 1.0 - smoothstep(1.5, 5.0, px), fc = 1.0 - smoothstep(0.4, 1.3, px), fd = 1.0 - smoothstep(0.15, 0.5, px);
+  vec3 col = mix(vec3(0.56, 0.40, 0.27), vec3(0.50, 0.265, 0.18), smoothstep(0.34, 0.68, a));
+  col = mix(col, vec3(0.42, 0.17, 0.095), smoothstep(0.60, 0.78, b) * 0.65 * fb);
+  col = mix(col, vec3(0.68, 0.55, 0.42), smoothstep(0.38, 0.22, b) * 0.6 * fb);
+  return col * (1.0 + (c - 0.5) * 0.55 * fc + (d - 0.5) * 0.40 * fd);
 }
 float ridge(vec2 p) { return 1.0 - abs(2.0 * tn(p) - 1.0); }
 float terrain(vec2 p, int oct) {
@@ -74,40 +82,47 @@ float terrain(vec2 p, int oct) {
 
 const SKY_GLSL = /* glsl */ `
 uniform vec3 uSunW;
-vec3 sunCol() { return vec3(1.0, 0.64, 0.36); }
+vec3 sunCol() { return vec3(1.0, 0.52, 0.225); }
+float gMist = 1.0; // how thickly the mist lies here, set by whoever knows the ground
 vec3 skyCol(vec3 d) {
-  float y = d.y;
+  float y = max(d.y, 0.0);
   float mu = max(dot(d, uSunW), 0.0);
-  vec3 zen = vec3(0.12, 0.26, 0.58);
-  vec3 hor = vec3(1.02, 0.7, 0.5);
-  vec3 c = mix(hor, zen, pow(clamp(y * 1.6 + 0.05, 0.0, 1.0), 0.55));
-  // Warm side toward the sun, cool and pink away from it.
-  float side = pow(dot(d, uSunW) * 0.5 + 0.5, 3.0);
-  c *= mix(vec3(0.82, 0.88, 1.02), vec3(1.25, 0.92, 0.68), side);
-  c = mix(c, vec3(1.15, 0.62, 0.42), (1.0 - smoothstep(0.0, 0.22, y)) * side * 0.5);
+  float side = pow(dot(d, uSunW) * 0.5 + 0.5, 2.0);
+  // Night still overhead, a band of rose above the earth's own blue shadow
+  // away from the sun, gold where it has just come up.
+  vec3 c = mix(vec3(0.34, 0.42, 0.72), vec3(0.055, 0.14, 0.42), smoothstep(0.10, 0.85, y));
+  c = mix(mix(vec3(0.92, 0.48, 0.44), vec3(1.30, 0.76, 0.38), side), c, smoothstep(0.02, 0.34 + 0.10 * side, y));
+  c = mix(mix(vec3(0.56, 0.50, 0.66), vec3(1.45, 0.80, 0.38), side), c, smoothstep(-0.03, 0.10, y));
   c += sunCol() * (pow(mu, 10.0) * 0.8 + pow(mu, 200.0) * 3.0);
-  c += vec3(30.0, 24.0, 16.0) * smoothstep(0.9993, 0.9997, mu);
-  return c * 1.1;
+  c += vec3(30.0, 22.0, 12.0) * smoothstep(0.9993, 0.9997, mu);
+  return c;
 }
 // Morning haze: denser low down, warm toward the sun.
 vec3 hazeCol(vec3 d) {
   float mu = max(dot(normalize(vec3(d.x, 0.02, d.z)), uSunW), 0.0);
-  float side = pow(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSunW.x, 0.0, uSunW.z))) * 0.5 + 0.5, 2.0);
-  return mix(vec3(0.7, 0.66, 0.7), vec3(1.2, 0.8, 0.55), side) + vec3(0.3, 0.2, 0.1) * pow(mu, 8.0);
+  float side = pow(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(uSunW.x, 0.0, uSunW.z))) * 0.5 + 0.5, 1.5);
+  return mix(vec3(0.58, 0.44, 0.54), vec3(1.20, 0.68, 0.38), side) + vec3(0.3, 0.2, 0.1) * pow(mu, 8.0);
 }
 float hazeAmount(vec3 cam, vec3 w) {
   float dist = length(w - cam);
-  float hf = 1.0 / 28.0;
+  float hf = 1.0 / 24.0;
   float y0 = cam.y * hf, y1 = w.y * hf;
   float dy = y1 - y0;
   float od = abs(dy) > 1e-3 ? (exp(-y0) - exp(-y1)) / dy : exp(-y0);
-  return clamp(1.0 - exp(-dist * 0.0008 * od - dist * 0.00008), 0.0, 1.0);
+  return clamp(1.0 - exp(-dist * 0.0030 * gMist * od - dist * 0.00013), 0.0, 1.0);
 }
 vec3 applyHaze(vec3 c, vec3 cam, vec3 w) {
   // Height fog integrated along the ray: mist pools in the valleys.
   vec3 d = w - cam;
   return mix(c, hazeCol(d / max(length(d), 1e-3)), hazeAmount(cam, w));
 }
+`
+
+const CLOUD_GLSL = /* glsl */ `
+float ch(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float cn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + vec2(1, 1)), f.x), f.y); }
+float cf(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * cn(p); p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.03 + 1.7; a *= 0.5; } return s; }
 `
 
 // The sun's shadow map over the near valley: crisp shadows of the walls,
@@ -200,22 +215,37 @@ void main() {
   vec2 wq = vW.xz + (vec2(tn(vW.xz * 0.05), tn(vW.xz * 0.05 + 7.7)) - 0.5) * 14.0;
   float fade1 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.07));
   float fade2 = 1.0 - smoothstep(0.08, 0.3, fwidth(wq.x * 0.19));
-  float rl = (1.0 - smoothstep(0.08, 0.5, 1.0 - N.y)) * 0.4 + 0.6;
+  float rl = 0.55 * (1.0 - steep) + 0.35;
   float ex = 0.6;
   float r0 = ridge(wq * 0.07) * fade1 * 2.4 + ridge(wq * 0.19 + 3.0) * fade2 * 0.9;
   float rx = ridge((wq + vec2(ex, 0.0)) * 0.07) * fade1 * 2.4 + ridge((wq + vec2(ex, 0.0)) * 0.19 + 3.0) * fade2 * 0.9;
   float rz = ridge((wq + vec2(0.0, ex)) * 0.07) * fade1 * 2.4 + ridge((wq + vec2(0.0, ex)) * 0.19 + 3.0) * fade2 * 0.9;
-  N = normalize(N + vec3(r0 - rx, 0.0, r0 - rz) / ex * 0.22 * rl);
+  N = normalize(N + vec3(r0 - rx, 0.0, r0 - rz) / ex * 0.15 * rl);
   float rill = (r0 / 3.3) * max(fade1, 0.3);
-  // Rain grooves down the walls, projected along x and z, blended by facing.
-  float fv = vW.y * 0.035;
-  vec2 ux = vec2(vW.x / 3.5, fv), uz = vec2(vW.z / 3.5 + 31.0, fv);
-  float gx = tn(ux + vec2(0.2, 0.0)) - tn(ux - vec2(0.2, 0.0));
-  float gz = tn(uz + vec2(0.2, 0.0)) - tn(uz - vec2(0.2, 0.0));
-  float wx = N.x * N.x / max(N.x * N.x + N.z * N.z, 1e-4);
-  float fine = 1.0 - smoothstep(0.12, 0.4, max(fwidth(ux.x), fwidth(uz.x)));
-  N = normalize(N - vec3(gx * wx, 0.0, gz * (1.0 - wx)) * steep * fine * 0.4);
-  float groove = (mix(tn(uz), tn(ux), wx) - 0.5) * steep * fine;
+  // Rain has fluted the walls: sharp ribs between round channels, three
+  // sizes, run down x and z and blended by which way the wall faces. Above
+  // them the harder beds stand out as ledges.
+  float wx = smoothstep(0.35, 0.65, N.x * N.x / max(N.x * N.x + N.z * N.z, 1e-4));
+  float pxm = max(length(fwidth(vW.xz)), 1e-3), pxy = max(fwidth(vW.y), 1e-3);
+  vec2 hv = vec2(tn(vW.xz * 0.12), tn(vW.xz * 0.12 + 9.0)) * 1.4;
+  float groove = 0.0; vec2 gn = vec2(0.0);
+  if (steep > 0.01) for (int k = 0; k < 3; k++) {
+    float L = k == 0 ? 11.0 : k == 1 ? 4.6 : 1.9;
+    float fd = 1.0 - smoothstep(0.10, 0.34, pxm / L);
+    if (fd <= 0.0) continue;
+    float yy = vW.y * 0.10 / L + float(k) * 7.0;
+    float ax = vW.x / L + hv.x + 0.22 * (tn(vec2(vW.y * 0.35 / L, 4.0)) - 0.5), az = vW.z / L + 31.0 + hv.y + 0.22 * (tn(vec2(vW.y * 0.35 / L, 8.0)) - 0.5), dd = 0.12;
+    #define FL(u) (1.0 - pow(abs(2.0 * tn(vec2(u, yy)) - 1.0), 0.7))
+    float f0x = FL(ax), f0z = FL(az);
+    gn += vec2((FL(ax + dd) - f0x) * (1.0 - wx), (FL(az + dd) - f0z) * wx) / dd * fd * (k == 0 ? 0.20 : k == 1 ? 0.26 : 0.22);
+    groove += (mix(f0x, f0z, wx) - 0.5) * fd * (k == 0 ? 0.35 : 0.4);
+  }
+  N = normalize(N - vec3(gn.x, 0.0, gn.y) * steep);
+  groove *= steep;
+  float bedY = vW.y + 9.0 * (tn(vW.xz * 0.005) - 0.5) + 1.2 * (tn(vW.xz * 0.05) - 0.5);
+  float bf = 1.0 - smoothstep(0.4, 1.4, pxy);
+  float ledge = tn(vec2(bedY * 0.62 + 0.35, 17.0)) - tn(vec2(bedY * 0.62 - 0.35, 17.0));
+  N = normalize(N + vec3(0.0, ledge * 0.7 * bf * steep, 0.0));
   // Dark streaks of varnish washed down the steepest faces.
   float streak = smoothstep(0.55, 0.85, mix(tn(vec2(vW.z * 0.12, vW.y * 0.012)), tn(vec2(vW.x * 0.12, vW.y * 0.012)), wx)) * steep;
   vec2 gp = vW.xz * 0.35;
@@ -223,18 +253,13 @@ void main() {
   N = normalize(N + vec3(tn(gp) - tn(gp + vec2(0.3, 0.0)), 0.0, tn(gp) - tn(gp + vec2(0.0, 0.3))) * 0.2 * gfade);
   float grit = (th(floor(vW.xz * 2.0 + vW.y)) - 0.5) * gfade;
 
-  // Ash beds banded by height, wavering across the land.
-  float bh = vW.y * 0.05 + tn(vW.xz * 0.004) * 2.0 + tn(vec2(vW.y * 0.3, 1.0)) * 0.6;
-  float bi = floor(bh);
-  float bw = fwidth(bh);
-  vec3 tuff = mix(bandCol(bi), bandCol(bi + 1.0), smoothstep(0.85, 1.0, fract(bh)));
-  tuff = mix(tuff, vec3(0.64, 0.44, 0.34), max(smoothstep(0.3, 0.9, bw), 0.3));
-  tuff *= 0.9 + 0.35 * groove + 0.12 * (tn(vW.xz * 0.08) - 0.5) + 0.1 * grit;
+  vec3 tuff = beds(vW, pxy);
+  tuff *= 1.0 - 0.50 * groove + 0.16 * (tn(vW.xz * 0.08) - 0.5) + 0.12 * grit;
   // Rills hold shade and a little moisture; ribs between them are paler.
   tuff *= mix(1.0, 0.78 + 0.4 * rill, 0.7 * fade1);
   tuff = mix(tuff, tuff * vec3(0.55, 0.5, 0.52), streak * 0.6);
   // Darker cap rock where a wall breaks over onto the plateau.
-  float cap = smoothstep(0.55, 0.8, 1.0 - N.y) * smoothstep(0.75, 0.95, walls(vW.xz)) * step(0.55, th(vec2(bi, 9.0)));
+  float cap = smoothstep(0.55, 0.8, 1.0 - N.y) * smoothstep(0.75, 0.95, walls(vW.xz)) * smoothstep(0.5, 0.7, tn(vW.xz * 0.006 + 40.0));
   tuff = mix(tuff, vec3(0.36, 0.31, 0.28), cap * 0.8);
 
   // Valley floors: fields, vineyards and orchards on a rotated plot grid.
@@ -268,10 +293,12 @@ void main() {
   float ndl = clamp((dot(N, uSunW) + 0.08) / 1.08, 0.0, 1.0);
   float inside;
   float sm = sunMap(vW, N, inside);
-  vec3 sun = sunCol() * 2.7 * ndl * mix(vShadow, sm, inside);
+  vec3 sun = sunCol() * 3.9 * ndl * mix(vShadow, sm, inside);
   // Sky fill from above, dimmer deep in the valleys, plus warm bounce off the lit walls.
   float sky = (0.55 + 0.45 * N.y) * mix(0.6, 1.0, smoothstep(0.0, 160.0, vW.y));
-  vec3 amb = vec3(0.2, 0.25, 0.5) * 0.4 * sky + vec3(0.3, 0.18, 0.1) * 0.18 * (1.0 - N.y);
+  vec3 amb = vec3(0.21, 0.24, 0.50) * 0.46 * sky + vec3(0.42, 0.20, 0.09) * 0.24 * (1.0 - N.y);
+  amb *= 1.0 - 0.45 * clamp(groove, 0.0, 1.0);
+  gMist = 0.35 + 1.5 * smoothstep(0.32, 0.72, tn(vW.xz * 0.0032 + 2.0) * 0.7 + tn(vW.xz * 0.011) * 0.3);
   vec3 c = alb * (sun + amb);
   c = applyHaze(c, uCam, vW);
   gl_FragColor = vec4(c, 1.0);
@@ -363,12 +390,14 @@ varying float vY;
 float chimneyR(float a, float y, float kind, float rnd, float H, out float cap) {
   cap = 0.0;
   float r;
-  if (kind < 0.55) {
-    float body = mix(1.0, 0.3, pow(clamp(y / 0.84, 0.0, 1.0), 0.75));
-    float s = (y - 0.85) / 0.15;
-    float capR = (0.34 + 0.42 * th(vec2(rnd, 4.0))) * pow(max(0.0, 1.0 - pow(2.0 * s - 1.0, 2.0)), 0.35 + 0.3 * th(vec2(rnd, 7.0)));
-    cap = step(0.84, y) * step(0.3, capR / 0.75);
-    r = max(y < 0.86 ? body : 0.26 * (1.0 - smoothstep(0.86, 0.9, y)), capR);
+  if (kind < 0.45) {
+    // A cone worn thin under a slab of dark, hard rock that sits a little askew.
+    float body = mix(1.0, 0.34, pow(clamp(y / 0.88, 0.0, 1.0), 0.70));
+    float s = (y - 0.885) / 0.115;
+    float capR = (0.36 + 0.20 * th(vec2(rnd, 4.0))) * smoothstep(-0.02, 0.10, s) * (1.0 - 0.75 * pow(clamp(s, 0.0, 1.0), 1.6)) * (0.84 + 0.30 * tn(vec2(a * 1.1 + rnd * 31.0, 2.0)));
+    cap = step(0.88, y);
+    r = max(y < 0.89 ? body : 0.0, capR);
+    if (y > 0.999) r = 0.02;
   } else if (kind < 0.85) {
     r = pow(max(1.0 - y, 0.0), 0.9) * (1.0 + 0.4 * (1.0 - y) * y);
   } else {
@@ -398,7 +427,7 @@ void main() {
     float a = atan(position.z, position.x);
     float y = position.y;
     float kind = th(base.xz + 8.0);
-    float R = H * (0.2 + 0.08 * th(base.xz + 3.0)) * (kind > 0.55 ? 1.25 : 1.0);
+    float R = H * (0.2 + 0.08 * th(base.xz + 3.0)) * (kind > 0.45 ? 1.35 : 1.0);
     vec2 lean = (vec2(th(base.xz + 5.0), th(base.xz + 6.0)) - 0.5) * 0.12;
     float cap;
     float r = chimneyR(a, y, kind, rnd, H, cap);
@@ -428,7 +457,7 @@ void main() {
     bool poplar = H > 9.0;
     vec3 s = poplar ? vec3(0.17, 0.5, 0.17) * H : vec3(0.46, 0.36, 0.46) * H;
     float lumpy = 1.0 + 0.18 * (th(floor(position.xz * 3.0 + position.y * 5.0) + base.xz) - 0.5);
-    wp = position * s * lumpy + vec3(0.0, poplar ? H * 0.52 : H * 0.55, 0.0);
+    wp = position * s * lumpy * vec3(poplar ? 1.0 - 0.34 * position.y : 1.0, 1.0, poplar ? 1.0 - 0.34 * position.y : 1.0) + vec3(0.0, poplar ? H * 0.52 : H * 0.55, 0.0);
     n = normalize(normal / s);
     vY = position.y;
   }
@@ -460,8 +489,7 @@ void main() {
   float ao = 1.0;
   if (uKind < 0.5) {
     // The same ash beds as the valley walls around it.
-    float bh = vW.y * 0.05 + tn(vW.xz * 0.004) * 2.0 + tn(vec2(vW.y * 0.3, 1.0)) * 0.6;
-    alb = mix(bandCol(floor(bh)), vec3(0.64, 0.44, 0.34), 0.3);
+    alb = beds(vW, fwidth(vW.y));
     // Dark streaks washed down from the cap, and grit.
     float a = atan(N.z, N.x);
     alb *= 0.82 + 0.3 * tn(vec2(a * 7.0 + vRnd * 30.0, vW.y * 0.04));
@@ -469,8 +497,8 @@ void main() {
     ao = mix(0.55, 1.0, smoothstep(-0.05, 0.25, vY));
     alb = mix(alb, mix(vec3(0.27, 0.23, 0.21), vec3(0.42, 0.38, 0.34), smoothstep(0.6, 0.9, N.y)), vCap);
   } else {
-    alb = vRnd > 0.5 ? vec3(0.07, 0.12, 0.04) : vec3(0.11, 0.15, 0.05);
-    alb *= 0.75 + 0.5 * th(floor(vW.xz * 1.5 + vW.y * 2.0));
+    alb = mix(vec3(0.050, 0.085, 0.030), vec3(0.13, 0.14, 0.045), vRnd);
+    alb *= 0.45 + 1.0 * tn(vec2(vW.x * 1.1 + vW.z * 0.9, vW.y * 1.3)) * mix(1.0, tn(vec2(vW.x * 3.1 - vW.z * 2.7, vW.y * 3.3)) * 1.6, 0.5);
     wrap = 0.4;
     ao = mix(0.6, 1.0, smoothstep(-0.8, 0.6, vY));
   }
@@ -478,8 +506,9 @@ void main() {
   float sm = sunMap(vW, N, inside);
   float lit = mix(vLit, sm, inside);
   float ndl = clamp((dot(N, uSunW) + wrap) / (1.0 + wrap), 0.0, 1.0);
-  vec3 sun = sunCol() * 2.7 * ndl * lit;
-  vec3 amb = (vec3(0.2, 0.25, 0.5) * 0.4 * (0.6 + 0.4 * N.y) + vec3(0.3, 0.18, 0.1) * 0.14 * (1.0 - N.y)) * ao;
+  vec3 sun = sunCol() * 3.9 * ndl * lit;
+  vec3 amb = (vec3(0.21, 0.24, 0.50) * 0.46 * (0.6 + 0.4 * N.y) + vec3(0.42, 0.20, 0.09) * 0.20 * (1.0 - N.y)) * ao;
+  gMist = 0.35 + 1.5 * smoothstep(0.32, 0.72, tn(vW.xz * 0.0032 + 2.0) * 0.7 + tn(vW.xz * 0.011) * 0.3);
   vec3 c = alb * (sun + amb);
   if (uKind > 0.5) c += alb * sunCol() * 1.2 * pow(max(dot(normalize(vW - uCam), uSunW), 0.0), 4.0) * lit;
   c = applyHaze(c, uCam, vW);
@@ -614,7 +643,7 @@ const DESIGNS: string[][] = [
 ]
 function envelopeTexture() {
   const c = document.createElement("canvas")
-  const W = 1024, ROW = 128
+  const W = 2048, ROW = 256
   c.width = W
   c.height = ROW * DESIGNS.length
   const g = c.getContext("2d")!
@@ -630,13 +659,21 @@ function envelopeTexture() {
       g.fillStyle = cols[1]
       g.fillRect(0, y0 + ROW * 0.08, W, ROW * 0.08)
     }
-    g.fillStyle = "rgba(255,255,255,0.12)"
-    g.fillRect(0, y0 + ROW * 0.6, W, ROW * 0.04)
-    g.fillStyle = "rgba(0,0,0,0.25)"
-    for (let i = 0; i < gores; i++) g.fillRect((i / gores) * W - 1, y0, 2, ROW)
-    for (let k = 1; k < 10; k++) {
+    for (let i = 0; i < gores; i++) {
+      const x = (i / gores) * W
+      // The load tape on each seam, and the shade the cloth gathers beside it.
+      const sh = g.createLinearGradient(x - 16, 0, x + 16, 0)
+      sh.addColorStop(0, "rgba(0,0,0,0)")
+      sh.addColorStop(0.5, "rgba(20,8,0,0.30)")
+      sh.addColorStop(1, "rgba(0,0,0,0)")
+      g.fillStyle = sh
+      g.fillRect(x - 16, y0, 32, ROW)
+      g.fillStyle = "rgba(30,14,4,0.45)"
+      g.fillRect(x - 1.5, y0, 3, ROW)
+    }
+    for (let k = 1; k < 16; k++) {
       g.fillStyle = "rgba(0,0,0,0.08)"
-      g.fillRect(0, y0 + (k / 10) * ROW, W, 1)
+      g.fillRect(0, y0 + (k / 16) * ROW, W, 1)
     }
   })
   const t = new THREE.CanvasTexture(c)
@@ -662,8 +699,8 @@ function envelopeGeometry() {
     [0.0, 1.0],
   ]
   const curve = new THREE.SplineCurve(prof.map(([r, y]) => new THREE.Vector2(r, y)))
-  const pts = curve.getPoints(40)
-  const SEG = 96
+  const pts = curve.getPoints(64)
+  const SEG = 240
   const pos: number[] = []
   const uv: number[] = []
   const idx: number[] = []
@@ -698,21 +735,66 @@ function envelopeGeometry() {
 
 function wickerTexture() {
   const c = document.createElement("canvas")
-  c.width = c.height = 128
+  c.width = c.height = 256
   const g = c.getContext("2d")!
-  g.fillStyle = "#6b4a2b"
-  g.fillRect(0, 0, 128, 128)
-  for (let y = 0; y < 128; y += 8)
-    for (let x = 0; x < 128; x += 8) {
-      g.fillStyle = (x / 8 + y / 8) % 2 ? "#9a7146" : "#7c5734"
-      g.fillRect(x + 1, y + 1, 6, 6)
+  g.fillStyle = "#2c1a0c"
+  g.fillRect(0, 0, 256, 256)
+  // Willow, over and under upright stakes, each rod its own colour.
+  let s = 5
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+  for (let y = 0, row = 0; y < 256; y += 8, row++)
+    for (let x = -16; x < 256; x += 32) {
+      const k = 0.7 + rnd() * 0.5
+      const grd = g.createLinearGradient(0, y, 0, y + 8)
+      grd.addColorStop(0, `rgb(${120 * k},${78 * k},${40 * k})`)
+      grd.addColorStop(0.4, `rgb(${190 * k},${134 * k},${76 * k})`)
+      grd.addColorStop(1, `rgb(${70 * k},${42 * k},${20 * k})`)
+      g.fillStyle = grd
+      g.beginPath()
+      g.ellipse(x + (row % 2) * 16 + 16, y + 4, 15.5, 3.8, 0, 0, 7)
+      g.fill()
     }
-  g.fillStyle = "#3a2817"
-  g.fillRect(0, 0, 128, 10)
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.anisotropy = 8
   return t
+}
+
+/** What the basket carries: a padded leather rim, corner rails, gas, sandbags and three people. */
+function crewGeometry() {
+  const parts: THREE.BufferGeometry[] = []
+  const add = (g: THREE.BufferGeometry, x: number, y: number, z: number, col: number) => {
+    const n = g.index ? g.toNonIndexed() : g
+    n.deleteAttribute("uv")
+    n.translate(x, y, z)
+    const c = new THREE.Color(col)
+    const a = new Float32Array(n.attributes.position.count * 3)
+    for (let i = 0; i < a.length; i += 3) a.set([c.r, c.g, c.b], i)
+    n.setAttribute("color", new THREE.BufferAttribute(a, 3))
+    parts.push(n)
+  }
+  const B = 0.045, top = -0.105
+  for (const k of [-1, 1]) {
+    add(new THREE.CapsuleGeometry(0.0042, B * 2, 4, 8).rotateZ(Math.PI / 2), 0, top, k * B, 0x5a2d16)
+    add(new THREE.CapsuleGeometry(0.0042, B * 2, 4, 8).rotateX(Math.PI / 2), k * B, top, 0, 0x5a2d16)
+    // Straps down the sides and a skirt of hide round the foot.
+    add(new THREE.BoxGeometry(0.094, 0.009, 0.0935), 0, -0.153, 0, 0x4a2512)
+    for (const j of [-1, 1]) {
+      add(new THREE.BoxGeometry(0.005, 0.046, 0.0935), k * 0.026, -0.129, 0, 0x6b3a1c)
+      add(new THREE.BoxGeometry(0.0935, 0.046, 0.005), 0, -0.129, k * 0.026 * j, 0x6b3a1c)
+    }
+    add(new THREE.CapsuleGeometry(0.0062, 0.009, 4, 8), k * 0.012, -0.121, 0.0505, 0xb9a583)
+  }
+  // Shoulders above the rim, heads, hats.
+  for (const [x, z, h, coat, hat] of [[-0.022, 0.012, 0, 0xb23a2a, 0x2b3a55], [0.004, -0.014, 0.004, 0x3a5a78, 0xe0b24a], [0.026, 0.010, -0.003, 0xd8c9a8, 0x8a2f2f]] as const) {
+    add(new THREE.CapsuleGeometry(0.0088, 0.022, 5, 10).scale(1.15, 1, 0.8), x, -0.103 + h, z, coat)
+    add(new THREE.SphereGeometry(0.0060, 12, 10), x, -0.0785 + h, z, 0xc98f6b)
+    add(new THREE.SphereGeometry(0.0064, 12, 6, 0, 7, 0, 1.5), x, -0.0775 + h, z, hat)
+  }
+  const g = mergeGeometries(parts)!
+  for (const p of parts) p.dispose()
+  return g
 }
 
 /** Wind at a height above sea level: each layer blows its own way at dawn. */
@@ -800,7 +882,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 1, 4000)
-  const sunW = new THREE.Vector3(-0.92, 0.27, 0.2).normalize()
+  const sunW = new THREE.Vector3(-0.92, 0.235, 0.12).normalize()
   const shared = {
     uSunW: { value: sunW },
     uCam: { value: new THREE.Vector3() },
@@ -818,7 +900,14 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       depthWrite: false,
       uniforms: shared,
       vertexShader: /* glsl */ `varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`,
-      fragmentShader: `${SKY_GLSL}\nvarying vec3 vD;\nvoid main() { vec3 d = normalize(vD); vec3 c = skyCol(d); if (d.y < 0.03) c = mix(hazeCol(d), c, smoothstep(-0.02, 0.03, d.y)); gl_FragColor = vec4(c, 1.0); }`,
+      fragmentShader: `${SKY_GLSL}\n${CLOUD_GLSL}\nvarying vec3 vD;\nvoid main() { vec3 d = normalize(vD); vec3 c = skyCol(d);
+  // Long thin cloud, combed out by the wind and lit from underneath.
+  if (d.y > 0.01) { vec2 q = d.xz / (d.y + 0.10); q = vec2(q.x * 0.86 + q.y * 0.5, q.y * 0.86 - q.x * 0.5);
+    float w = cf(q * vec2(0.35, 0.8) + 3.0); float k = cf(q * vec2(0.55, 2.6) + w * 2.2) ; float k2 = cf(q * vec2(1.6, 9.0) + w * 3.0);
+    float cl = smoothstep(0.57, 0.86, k * 0.75 + k2 * 0.25 + (w - 0.5) * 0.5) * smoothstep(0.02, 0.14, d.y) * smoothstep(0.75, 0.3, d.y);
+    float s = pow(dot(d, uSunW) * 0.5 + 0.5, 2.0);
+    c = mix(c, mix(vec3(0.95, 0.55, 0.56), vec3(1.7, 1.0, 0.58), s), cl * 0.62); }
+  if (d.y < 0.03) c = mix(hazeCol(d), c, smoothstep(-0.02, 0.03, d.y)); gl_FragColor = vec4(c, 1.0); }`,
     })
   )
   sky.frustumCulled = false
@@ -849,10 +938,10 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   const terrainNear = makeTerrain(NEAR, NEAR_N, false)
 
   // ---- Light for the balloons.
-  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.72, 0.48), 3.2)
+  const sun = new THREE.DirectionalLight(new THREE.Color(1.0, 0.66, 0.38), 4.0)
   sun.position.copy(sunW).multiplyScalar(100)
   scene.add(sun)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.5, 0.55, 0.8), new THREE.Color(0.55, 0.42, 0.36), 0.8))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.50, 0.80), new THREE.Color(0.75, 0.46, 0.32), 0.95))
 
   // ---- Balloons: one instanced envelope for all, ours at index 0.
   const N = 26
@@ -877,6 +966,8 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     float back = max(-dot(normal, uSunV), 0.0);
     totalEmissiveRadiance += diffuseColor.rgb * sunCol() * through * (0.3 + back) * 0.9;
     // Strongest round the mouth and fading up the envelope, as the flame lights it from below.
+    // Sun through the lit side fills the air inside and comes out faintly on the dark one.
+    totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.60, 0.34) * 0.34 * (0.35 + back);
     float glow = vBurn * (0.12 + 1.5 * pow(1.0 - vEY, 2.5));
     totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.55, 0.2) * glow * 1.4;
   }`
@@ -897,7 +988,9 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   basketGeo.translate(0, -0.13, 0)
   const wicker = wickerTexture()
   const basketMat = new THREE.MeshStandardMaterial({ map: wicker, roughness: 0.9 })
-  basketMat.onBeforeCompile = (sh) => {
+  // Leather, wool and faces, in the same haze as everything else.
+  const crewMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 })
+  basketMat.onBeforeCompile = crewMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared)
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vBW;")
@@ -911,6 +1004,9 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
   const baskets = new THREE.InstancedMesh(basketGeo, [basketMat, basketMat, basketTop, basketMat, basketMat, basketMat], N)
   baskets.frustumCulled = false
   scene.add(baskets)
+  const crew = new THREE.InstancedMesh(crewGeometry(), crewMat, N)
+  crew.frustumCulled = false
+  scene.add(crew)
   const cableGeo = new THREE.BufferGeometry()
   const rigR: number[] = []
   {
@@ -1145,7 +1241,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
     uRes: { value: new THREE.Vector2() },
     uTime: { value: 0 },
     uFade: { value: 0 },
-    uFadeCol: { value: new THREE.Vector3(0.8, 0.66, 0.62) },
+    uFadeCol: { value: new THREE.Vector3(0.8, 0.62, 0.6) },
   })
 
   // ---- State.
@@ -1263,6 +1359,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
         m4.compose(c.p, q, s3)
         envelopes.setMatrixAt(i, m4)
         baskets.setMatrixAt(i, m4)
+        crew.setMatrixAt(i, m4)
         // A steady glow with a slow, small waver: a fast pulse here read as flicker.
         aBurn.array[i] = c.burn * (0.95 + 0.05 * noise(t * 2.5, i * 7.1))
         burners.setMatrixAt(i, m4)
@@ -1278,6 +1375,7 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       })
       envelopes.instanceMatrix.needsUpdate = true
       baskets.instanceMatrix.needsUpdate = true
+      crew.instanceMatrix.needsUpdate = true
       cables.instanceMatrix.needsUpdate = true
       burners.instanceMatrix.needsUpdate = true
       aBurn.needsUpdate = true
@@ -1299,9 +1397,9 @@ export default function createBalloon(canvas: HTMLCanvasElement): ThreeScene {
       const tall = 1 - THREE.MathUtils.smoothstep(aspect, 0.6, 1.2)
       const mx = (inputs.mouse[0] - 0.5) * 2
       const my = (inputs.mouse[1] - 0.5) * 2
-      tmp.set(-24 + tall * 24 + mx * 3, 4 + my * 2, 72 + tall * 16)
+      tmp.set(-24 + tall * 24 + mx * 3, 6 + my * 2, 74 + tall * 14)
       const wantPos = tmp.clone().add(me.p)
-      const wantLook = new THREE.Vector3(me.p.x - 24 + tall * 24, me.p.y + 2 + tall * 14, me.p.z - 200)
+      const wantLook = new THREE.Vector3(me.p.x - 24 + tall * 24, me.p.y + 15 + tall * 8, me.p.z - 200)
       if (!camInit) {
         camPos.copy(wantPos)
         camLook.copy(wantLook)

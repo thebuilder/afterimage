@@ -40,7 +40,7 @@ vec2 upperP(vec2 p) { return rot(p - vec2(0.2, -0.2), 0.15); }
 vec2 lowerP(vec2 p) { return rot(p - vec2(-0.1, 0.15), 0.07) * 0.955; }
 float box(vec2 p, float b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 // Pressed in a little beside every pocket, as the iron leaves it.
-float notch(vec2 p) { float t = abs(p.x) > abs(p.y) ? p.y : p.x; return 0.17 * smoothstep(-0.55, 0.75, cos(t * 2.95)); }
+float notch(vec2 p) { float t = abs(p.x) > abs(p.y) ? p.y : p.x; return 0.27 * smoothstep(-0.65, 0.85, cos(t * 2.95)); }
 float outline(vec2 p, float seed) { return box(p, 5.98, 0.9) + notch(p) * (seed < 5.0 ? 0.35 : 1.0) + (vn(p * 0.9 + seed) - 0.5) * 0.34 + (vn(p * 3.1 + seed) - 0.5) * 0.08; }
 // Distance to the nearest pocket's edge, negative inside it.
 float pocket(vec2 p) {

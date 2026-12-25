@@ -478,6 +478,18 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const iz = 0.7 + 3.0 * Math.sin(idle * 0.53 + 2.1) + 0.6 * Math.cos(idle * 0.97)
       mixIn += ((live ? 1 : 0) - mixIn) * (1 - Math.exp(-dt * (live ? 14 : 1.2)))
       aim.set(ix + (hx - ix) * mixIn, 0, iz + (hz - iz) * mixIn)
+      // Over the rim the thread would only clip the side of the stack: a hand
+      // there keeps to the top, and past the side it pours clear of it onto the plate.
+      {
+        const c = Math.cos(0.15), s = Math.sin(0.15)
+        const px = aim.x - 0.2, pz = aim.z + 0.2
+        let ux = c * px + s * pz, uz = c * pz - s * px
+        const m = Math.max(Math.abs(ux), Math.abs(uz))
+        const want = m < 4.9 ? m : m < 6.7 ? 4.9 : Math.max(m, 7.5)
+        ux *= want / Math.max(m, 1e-3)
+        uz *= want / Math.max(m, 1e-3)
+        aim.set(c * ux - s * uz + 0.2, 0, c * uz + s * ux - 0.2)
+      }
       const far = Math.hypot(aim.x, aim.z)
       if (far > 11.4) aim.multiplyScalar(11.4 / far)
       const steps = Math.max(1, Math.round(dt * 240))

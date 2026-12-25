@@ -32,7 +32,8 @@ ${MOUTH_GLSL}
 ${LIGHT_GLSL}
 float bumpH(vec3 p) {
   float r = abs(vn3(p * vec3(2.3, 4.6, 2.3) + 4.0) * 2.0 - 1.0); // cracks
-  return vn3(p * vec3(3.0, 5.0, 3.0)) * 0.05 + smoothstep(0.0, 0.3, r) * 0.028 + vn3(p * vec3(9.0, 15.0, 9.0)) * 0.022 + vn3(p * 31.0) * 0.008 + vn3(p * 78.0) * 0.003;
+  float r2 = abs(vn3(p.yzx * vec3(9.7, 5.1, 5.1) + 9.0) * 2.0 - 1.0), r3 = abs(vn3(p.zxy * vec3(13.0, 13.0, 23.0) + 2.0) * 2.0 - 1.0); // finer breaks, sharp at the bottom
+  return vn3(p * vec3(3.0, 5.0, 3.0)) * 0.034 + smoothstep(0.0, 0.3, r) * 0.026 + smoothstep(0.0, 0.5, r2) * 0.022 + r3 * 0.012 + vn3(p * 31.0) * 0.008 + vn3(p * 78.0) * 0.003;
 }
 void main() {
   vec3 p = vW; vec3 v = normalize(cameraPosition - p);

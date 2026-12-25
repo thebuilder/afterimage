@@ -125,29 +125,36 @@ vec2 sheet(float x, float tau, float seed, float px, float gap, float foam, floa
   float s = supply(x + seed, ft + seed) + pile * 0.34;
   // Strands swing and gather a little more the farther they have fallen.
   x += ((vn(vec2(x * 1.6 + seed, ft * 2.6)) - 0.5) * 0.34 + (vn(vec2(x * 5.0, ft * 6.0 + seed)) - 0.5) * 0.1) * tau;
-  float rope = vn(vec2(x * 3.1 + seed, ft * 1.6 + seed));
-  float mid = vn(vec2(x * 9.0 + rope * 1.6 + seed, ft * 4.6));
-  float fine = vn(vec2(x * 31.0 + mid * 2.0, ft * 11.0 + seed));
-  float hair = mix(vn(vec2(x * 88.0 + fine * 2.0, ft * 19.0)), 0.5, smoothstep(0.35, 0.9, px * 88.0));
+  float rope = vn(vec2(x * 3.1 + seed, ft * 1.2 + seed));
+  float mid = vn(vec2(x * 9.0 + rope * 1.6 + seed, ft * 2.3));
+  float fine = vn(vec2(x * 31.0 + mid * 2.0, ft * 4.0 + seed));
+  float hair = mix(vn(vec2(x * 88.0 + fine * 2.0, ft * 6.5)), 0.5, smoothstep(0.35, 0.9, px * 88.0));
   float th = s * 1.05 + (rope - 0.5) * 0.55 + (mid - 0.5) * 0.5 + (fine - 0.5) * 0.42 + (hair - 0.5) * 0.3;
   // The sheet leaves the lip whole and tears into strands and drops as it falls.
-  float tear = mix(0.34, 0.68, smoothstep(0.1, 1.15, tau));
+  float tear = mix(0.30, 0.62, smoothstep(0.1, 1.15, tau));
   float cut = smoothstep(0.3, 0.62, gap * 1.25 + ((mid - 0.5) * 0.5 + (fine - 0.5) * 0.9 + (hair - 0.5) * 0.6) * smoothstep(0.0, 0.1, gap));
-  float cov = smoothstep(tear - 0.04, tear + 0.34, th) * (1.0 - cut);
+  float cov = smoothstep(tear - 0.16, tear + 0.44, th) * (1.0 - cut);
   // Thin water breaks into beads, so strands end in drops and not in points.
   float bead = vn(vec2(x * 42.0, ft * 26.0 + seed)) * 0.6 + vn(vec2(x * 95.0, ft * 44.0)) * 0.4;
-  cov *= mix(1.0, smoothstep(0.36, 0.62, bead), (1.0 - smoothstep(0.2, 0.75, cov)) * smoothstep(0.25, 0.8, tau));
-  float white = smoothstep(0.5, 1.08, fine * 0.5 + hair * 0.45 + mid * 0.35 + (s - 0.5) * 0.7 + (tau - 0.55) * 0.35);
+  cov *= mix(1.0, smoothstep(0.30, 0.66, bead), 0.7 * (1.0 - smoothstep(0.2, 0.75, cov)) * smoothstep(0.25, 0.8, tau));
+  float white = smoothstep(0.42, 1.16, fine * 0.5 + hair * 0.45 + mid * 0.35 + (s - 0.5) * 0.7 + (tau - 0.55) * 0.35);
   white = max(white, foam * (0.5 + 0.7 * hair));
   cov = max(cov, foam * smoothstep(0.35, 0.8, fine * 0.6 + hair * 0.6) * (1.0 - cut));
   return vec2(cov, white);
+}
+// The push read smoothly between its cells, or strands bent aside show them as stairs.
+vec4 simSmooth(vec2 uv) {
+  vec2 R = vec2(384.0, 320.0), q = uv * R - 0.5, i = floor(q), f = q - i;
+  vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = 2.0 / 3.0 - f * f * (1.0 - 0.5 * f), w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3;
+  vec2 a = w0 + w1, b = w2 + w3, A = (i - 0.5 + w1 / a) / R, B = (i + 1.5 + w3 / b) / R;
+  return (texture2D(tSim, vec2(A.x, A.y)) * a.x + texture2D(tSim, vec2(B.x, A.y)) * b.x) * a.y + (texture2D(tSim, vec2(A.x, B.y)) * a.x + texture2D(tSim, B) * b.x) * b.y;
 }
 void main() {
   vec3 d = normalize(vW - cameraPosition);
   vec2 P = vW.xy;
   float px = fwidth(P.x);
   float tau = tauOf(P.y);
-  vec4 S = texture2D(tSim, simUV(P));
+  vec4 S = simSmooth(simUV(P));
   // Water pushed aside piles up beside the opening; where it is sheared hard it goes to spray instead of bending.
   float pile = smoothstep(0.12, 0.5, abs(S.b)) * (1.0 - smoothstep(0.35, 0.7, S.r));
   vec2 dv = vec2(0.0, 0.012);
@@ -157,7 +164,7 @@ void main() {
   a *= mix(0.25, 1.0, whole);
   // A second, thinner sheet a little farther out.
   vec2 P2 = P + d.xy * (0.55 / -d.z);
-  vec4 S2 = texture2D(tSim, simUV(P2));
+  vec4 S2 = simSmooth(simUV(P2));
   vec2 b = sheet(P2.x - S2.g, tauOf(P2.y), 13.7, px, S2.r, S2.a * 0.5, 0.0);
   b.x *= 0.7 * mix(0.25, 1.0, whole);
   // Water bends the valley sideways, more where the strand is steep.
@@ -178,12 +185,12 @@ void main() {
   float fwd = pow(max(dot(d, toSun), 0.0), 3.0);
   // Air whipped into the strands breaks them up along their length.
   float ax = P.x - S.g;
-  float air = vn(vec2(ax * 26.0, gt * 9.0)) * 0.5 + vn(vec2(ax * 60.0, gt * 24.0)) * 0.5;
+  float air = vn(vec2(ax * 26.0, gt * 5.0)) * 0.5 + vn(vec2(ax * 60.0, gt * 11.0)) * 0.5;
   air = mix(0.5, air, 1.0 - smoothstep(0.006, 0.02, px));
   float tone = (0.5 + 0.72 * air) * (0.62 + 0.62 * vn(vec2(P.x * 1.9 - S.g, (uTime - tau) * 1.4 + 60.0)));
   vec3 lit = (WLIGHT * (0.26 + 0.6 * fwd) + wide * 0.2) * tone;
   // Each strand is a bundle of threads, clear between them.
-  float thread = vn(vec2(ax * 48.0 + 3.0, gt * 5.0)) * 0.55 + vn(vec2(ax * 115.0, gt * 9.0)) * 0.45;
+  float thread = vn(vec2(ax * 48.0 + 3.0, gt * 3.0)) * 0.55 + vn(vec2(ax * 115.0, gt * 5.0)) * 0.45;
   thread = mix(0.5, smoothstep(0.28, 0.68, thread), 1.0 - smoothstep(0.006, 0.02, px));
   vec3 body = mix(wide, vec3(0.27, 0.40, 0.47), 0.75) * (0.55 + 0.4 * fwd);
   vec3 c = bg;
@@ -207,7 +214,7 @@ void main() {
     c = mix(c, lit * 1.5, dr * 0.5);
   }
   // Spray hanging where the fall lands.
-  float mist = exp(-max(P.y - 0.02, 0.0) / (0.22 + 0.5 * supply(P.x, uTime * 0.7))) * (0.45 + 0.75 * vn(vec2(P.x * 1.7 + uTime * 0.35, P.y * 2.2 - uTime * 0.9)));
+  float mist = exp(-max(P.y - 0.02, 0.0) / (0.34 + 0.85 * supply(P.x, uTime * 0.7))) * (0.5 + 0.75 * vn(vec2(P.x * 1.7 + uTime * 0.35, P.y * 2.2 - uTime * 0.9)));
   c = mix(c, lit * 0.85, clamp(mist * (1.0 - 0.5 * S.r), 0.0, 0.85));
   gl_FragColor = vec4(pack(c), 1.0);
 }
@@ -225,8 +232,10 @@ float wave(vec2 p) {
   float near = exp(-p.y * 0.28);
   float h = sin(w * 7.0 - uTime * 5.0) * 0.011 * near;
   h += (vn(p * vec2(2.2, 3.4) + vec2(0.0, -uTime * 1.1)) - 0.5) * 0.06 * (0.25 + near);
+  p = mat2(0.80, 0.60, -0.60, 0.80) * p; // each finer chop turned, so no grid shows
   h += (vn(p * vec2(6.0, 8.0) + vec2(uTime * 0.7, -uTime * 1.9)) - 0.5) * 0.02 * (0.15 + near);
-  h += (vn(p * vec2(13.0, 19.0) + vec2(-uTime * 0.9, -uTime * 2.6)) - 0.5) * 0.007 * (0.3 + near);
+  h += (vn(mat2(0.28, 0.96, -0.96, 0.28) * p * vec2(13.0, 17.0) + vec2(-uTime * 0.9, -uTime * 2.6)) - 0.5) * 0.007 * (0.3 + near);
+  p = mat2(0.80, -0.60, 0.60, 0.80) * p;
   // A drip from the roof now and then.
   for (int i = 0; i < 3; i++) {
     float fi = float(i); float T = uTime * 0.31 + fi * 0.37; float n = floor(T); float a = fract(T) * 3.2;
@@ -251,7 +260,9 @@ void main() {
   vec3 r = reflect(d, n); r.y = abs(r.y);
   float F = 0.03 + 0.97 * pow(1.0 - max(dot(-d, n), 0.0), 5.0);
   vec3 c = vec3(0.004, 0.009, 0.008);
-  if (r.z < -0.02) {
+  vec3 roof = vec3(0.13, 0.17, 0.12);
+  c += roof * F * smoothstep(-0.30, -0.10, r.z);
+  if (r.z < -0.10) {
     vec2 P = vW.xy - r.xy * (vW.z / r.z);
     vec3 m = mouthCol(P, r, 1.5 + vW.z * 0.25);
     // Stones standing in the way are mirrored too.
@@ -261,7 +272,7 @@ void main() {
       block = max(block, smoothstep(-0.05, 0.28 + 0.06 * float(i), floorAt(q.xz) - q.y + (vn(q.xz * 5.0) - 0.5) * 0.12));
     }
     m = mix(m, vec3(0.075, 0.095, 0.035) * (0.4 + 2.0 * vn(p * vec2(5.0, 1.6) + g * 3.0)) * (0.7 + 2.2 * sunSoft(vW + vec3(0.0, 0.5, -0.4))), block * 0.9);
-    c += m * F * 1.15;
+    c += (m + roof * (1.0 - inside(P))) * F * 1.15 * smoothstep(-0.10, -0.30, r.z);
   }
   // Sun patches: a glow in the clear green water and a hard glint on top.
   float s = sunSoft(vW + vec3(g.x, 0.0, g.y) * 0.5);
@@ -274,7 +285,7 @@ void main() {
   c += vec3(6.0, 5.2, 3.8) * s * pow(max(dot(r, uSun), 0.0), 90.0);
   float fn = vn(p * vec2(2.4, 4.0) + vec2(0.0, -uTime * 1.3)) * 0.6 + vn(p * 9.0 + vec2(uTime * 0.6, -uTime * 1.6)) * 0.3 + vn(p * 27.0 - uTime * 1.5) * 0.2;
   float reachF = 0.5 + 1.9 * vn(vec2(p.x * 0.9, uTime * 0.25));
-  float foam = smoothstep(0.0, 0.3, fn - 0.24 - 0.42 * p.y / reachF);
+  float foam = smoothstep(0.0, 0.42, fn - 0.20 - 0.42 * p.y / reachF) + 0.8 * exp(-p.y * 2.2) * (0.5 + fn);
   float landed = 1.0 - 0.75 * texture2D(tSim, simUV(vec2(p.x, 0.02))).r;
   c = mix(c, WLIGHT * 0.62, clamp(foam, 0.0, 1.0) * 0.85 * landed * landed * smoothstep(5.0, 1.0, p.y));
   // A broken bright line where the water laps the stone.
@@ -293,9 +304,9 @@ ${MOUTH_GLSL}
 void main() {
   float z = vW.z; vec2 p = vec2(vW.x + z * 7.0, vW.y);
   float hit = smoothstep(0.2, 0.75, supply(vW.x, uTime - 1.1)) * (1.0 - texture2D(tSim, simUV(vec2(vW.x, 0.05))).r);
-  float top = (0.14 + 0.95 * vn(vec2(p.x * 2.4, uTime * 2.2)) * vn(vec2(p.x * 0.8 + 9.0, uTime * 0.7)) * 1.8) * (0.25 + 0.9 * hit);
+  float top = (0.20 + 1.35 * vn(vec2(p.x * 2.4, uTime * 2.2)) * vn(vec2(p.x * 0.8 + 9.0, uTime * 0.7)) * 1.8) * (0.25 + 0.9 * hit);
   float puff = vn(p * vec2(5.0, 6.0) + vec2(0.0, -uTime * 3.2)) * 0.6 + vn(p * vec2(14.0, 15.0) + vec2(uTime, -uTime * 5.0)) * 0.3 + vn(p * 41.0 + vec2(0.0, -uTime * 9.0)) * 0.2;
-  float a = smoothstep(0.0, 0.5, puff - 0.15 - 0.85 * p.y / max(top, 0.02)) * (0.35 + 0.65 * hit);
+  float a = smoothstep(0.0, 0.62, puff - 0.12 - 0.85 * p.y / max(top, 0.02)) * (0.35 + 0.65 * hit);
   float mu = max(dot(normalize(vW - cameraPosition), normalize(vec3(uSun.x, uSun.y * 0.6, uSun.z))), 0.0);
   gl_FragColor = vec4(pack(mix(vec3(0.42, 0.52, 0.56), WLIGHT * (0.55 + 0.6 * mu * mu), puff)), a * 0.8 * inside(vec2(vW.x, 0.5)));
 }
