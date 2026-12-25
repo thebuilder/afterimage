@@ -65,7 +65,7 @@ fn starLayer(q: vec2f, seed: f32, rare: f32, t: f32) -> vec3f {
   let mag = pow(k, 7.0);
   let twinkle = 0.75 + 0.25 * sin(t * (1.0 + 3.0 * k) + h * 90.0);
   let d = length(fract(q) - at);
-  let core = smoothstep(0.070 + 0.035 * mag, 0.0, d);
+  let core = smoothstep(0.052 + 0.036 * mag, 0.0, d);
   return mix(vec3f(0.62, 0.76, 1.0), vec3f(1.0, 0.84, 0.66), fract(h * 37.0)) * core * core * (0.12 + 2.6 * mag) * twinkle;
 }
 
@@ -150,14 +150,14 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
   if (fall > -0.10) {
     z = select(1.2, max(min(0.9 / max(fall, 1e-3), 1.6), 0.6), fall > 0.0);
     last = z;
-    for (var i = 0; i < 64; i++) {
+    for (var i = 0; i < 72; i++) {
       var h = 0.0;
       for (var k = 0; k < WAVES; k++) { h = max(h, profile(z - crests[k].z, crests[k].h, crests[k].brk)); }
       let over = 1.0 - fall * z - h;
       if (over < 0.0) { hit = true; break; }
       if (h > 0.03 && over / z < gap) { gap = over / z; graze = z; }
       last = z;
-      z += clamp(over * 0.55 / (0.9 + max(fall, 0.0)), z * 0.012, 1.2 + z * 0.10);
+      z += clamp(over * 0.55 / (0.9 + max(fall, 0.0)), z * 0.016, 1.2 + z * 0.10);
       if (z > 60.0) { break; }
     }
     if (hit) {
@@ -171,7 +171,8 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
       }
       z = hi;
     } else if (fall > 0.0005) {
-      z = 1.0 / fall;
+      // Out of steps while skimming a wave's back: stay where the ray got to.
+      z = select(min(z, 1.0 / fall), 1.0 / fall, z > 60.0);
       hit = true;
     }
   }
@@ -179,7 +180,7 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
   var col = vec3f(0.0);
   var glow = 0.0;
   var mist = 0.0;
-  if (graze > 0.0 && (!hit || z - graze > 0.45)) {
+  if (graze > 0.0 && (!hit || z - graze > 0.16)) {
     // Look for the true closest point between the steps of the march.
     var st0 = graze * 0.05;
     var at = 0;
@@ -273,7 +274,13 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
     let torn = fbm(vec2f(c.u * 9.0, down * 5.0 - t * 2.4));
     let pour = face * smoothstep(reach + 0.34, reach - 0.16, down + (torn - 0.5) * 0.75) * smoothstep(0.05, 0.4, c.brk) * mix(1.0, 0.42, smoothstep(0.0, 0.8, down));
     let net = lace(vec2f(c.u * 3.4, down * 2.4 - t * 0.9), px * z * 3.4);
-    glow += pour * (0.10 + 1.15 * torn * torn * 1.6 + 0.95 * net) * (0.55 + 0.75 * lines);
+    // Under the lip the face is hollow and lies in its own shade; at its foot
+    // the falling water boils up again.
+    let hollow = 1.0 - 0.80 * smoothstep(0.10, 0.30, down) * smoothstep(0.90, 0.55, down) * smoothstep(0.62, 0.40, tongue + (torn - 0.5) * 0.5);
+    let boil = face * smoothstep(0.62, 0.92, down) * smoothstep(1.0, 0.94, down) * c.brk * smoothstep(0.08, 0.35, c.h);
+    glow *= mix(1.0, hollow, face);
+    glow += boil * (0.15 + 1.5 * torn * net + 0.6 * net);
+    glow += hollow * pour * (0.10 + 1.15 * torn * torn * 1.6 + 0.95 * net) * (0.55 + 0.75 * lines);
     let lip = onWave * exp(-pow(d / (0.035 + 0.010 * z), 2.0)) * smoothstep(0.02, 0.5, c.brk) * (0.25 + 1.3 * torn);
     glow += lip * 0.85;
 
@@ -281,7 +288,7 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
     let web = lace(vec2f(x * 1.5, z * 2.3) + vec2f(t * 0.03, 0.0), foot * 1.5);
     let far = 1.0 - smoothstep(6.0, 30.0, z);
     let surfGlow = st.r * mix(0.55, 1.0, far);
-    glow += surfGlow * (0.10 + 1.25 * web) * (1.0 - 0.7 * face) * mix(0.35, 1.0, water);
+    glow += surfGlow * (0.09 + 0.98 * web) * (1.0 - 0.7 * face) * mix(0.35, 1.0, water);
     let swirl = lace(vec2f(x * 2.6, z * 3.4) - vec2f(0.0, t * 0.05), foot * 2.6);
     glow += st.b * (0.34 + 0.95 * swirl) * mix(0.75, 1.0, water);
     // The swash runs up in a bright, thin edge and leaves scallops of foam.

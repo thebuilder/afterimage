@@ -97,10 +97,10 @@ fn stars(rd: vec3f, t: f32) -> vec3f {
   let mag = pow(fract(h * 91.7), 9.0);
   let twinkle = 0.8 + 0.2 * sin(t * (1.5 + h * 3.0) + h * 90.0);
   // Never smaller than a pixel and a half, or a star is a square.
-  let size = max(0.16 + 0.20 * mag, 105.0 * 1.35 / (params.res.y * 1.2));
+  let size = max(0.13 + 0.07 * mag, 105.0 * 1.35 / (params.res.y * 1.2));
   let off = length(fract(q) - at) / size;
-  let core = exp(-off * off * 3.2) + 0.22 * mag * exp(-off * 1.7);
-  return core * smoothstep(1.0, 0.75, length(fract(q) - 0.5) * 2.0 - 0.1) * (0.07 + 1.5 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
+  let core = exp(-off * off * 3.2) + 0.20 * mag * exp(-off * 1.3);
+  return core * smoothstep(1.0, 0.75, length(fract(q) - 0.5) * 2.0 - 0.1) * (0.07 + 1.1 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
 }
 
 /// Height of the far range over the lake: ridges that branch and sharpen

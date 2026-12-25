@@ -64,7 +64,7 @@ fn waves(xz: vec2f, t: f32, swell: f32, octaves: i32, lod: f32) -> vec4f {
     lost += amp * amp * freq * freq * (1.0 - keep * keep) * 0.16;
     // Drag the domain along the wave, so the octaves never line up into a grid.
     p -= dir * dw * amp * 0.30;
-    amp *= 0.80 - 0.04 * params.wind;
+    amp *= 0.77 - 0.03 * params.wind;
     freq *= 1.24;
     speed *= 1.075;
   }
@@ -140,7 +140,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
   // Afloat: the camera rides the water below it.
   let track = vec2f(t * 0.22, t * 0.75);
   let ride = waves(track, t, swell, 7, 1.0).x;
-  let ro = vec3f(track.x, ride * 0.80 + 1.45 + 0.55 * params.hand.y, track.y);
+  let ro = vec3f(track.x, ride * 0.80 + 1.45 + 0.95 * params.hand.y, track.y);
   let yaw = m.x * 0.55;
   let roll = 0.018 * sin(t * 0.43) + m.x * 0.03;
   let q = vec2f(p.x * cos(roll) - p.y * sin(roll), p.x * sin(roll) + p.y * cos(roll));
@@ -208,7 +208,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     var r = reflect(rd, n);
     r.y = sqrt(r.y * r.y + 0.045 * near) + spread * 0.9;
     r = normalize(r);
-    let fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 4.2) / (1.0 + spread * 5.0);
+    let fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 3.1) / (1.0 + spread * 5.0);
 
     // The cloud bank darkens the sky the water sees, softly.
     let rq = r.xz / (r.y + 0.12) * 0.62 + vec2f(t * 0.010, t * 0.004) + 3.7;
@@ -223,7 +223,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let thin = crest * smoothstep(0.05, 0.55, length(w.yz));
     // Daylight sinks in through the faces that lean to the sun and comes back
     // out, so the water has a light side and a dark side under the reflections.
-    let lean = dot(vec2f(w.y, w.z) * -1.0 + paw * 0.8, normalize(-s.dir.xz));
+    let lean = dot(vec2f(w.y, w.z) * -1.0 + paw * 0.22, normalize(-s.dir.xz));
     let inside = clamp(0.95 + 1.5 * lean, 0.25, 2.4);
     let body = (vec3f(0.010, 0.050, 0.086) + vec3f(0.008, 0.100, 0.105) * crest * (0.35 + 0.9 * through) +
       vec3f(0.030, 0.200, 0.150) * thin * (0.25 + through) + vec3f(0.10, 0.10, 0.02) * crest * crest * through) * inside;
@@ -245,13 +245,14 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let lace = fbm(lp) + (0.24 - holes) * 0.9 * near;
     let steep = length(w.yz);
     let whip = smoothstep(0.40, 0.95, steep * 0.62 + crest * 0.42 + 0.04 * params.hand.y);
-    let foam = whip * smoothstep(0.44, 0.62, lace) * exp(-d * 0.03) * smoothstep(0.4, 2.2, d);
+    let foam = whip * smoothstep(0.47, 0.60, lace) * exp(-d * 0.03) * smoothstep(2.0, 6.0, d);
     let bubbles = 0.75 + 0.5 * vnoise(pos.xz * 60.0) * near;
     col = mix(col, vec3f(0.66, 0.50, 0.46) * (0.40 + 0.85 * through) * bubbles, foam * 0.75);
 
-    // Distance pulls the far water up into the haze, all the way at the edge.
+    // Distance lays haze over the far water, which mirrors the sky well above the
+    // glow and so stays cooler than it.
     let haze = 1.0 - exp(-max(d - 10.0, 0.0) * 0.0075);
-    col = mix(col, air(normalize(vec3f(rd.x, 0.010, rd.z)), s) * 0.97, haze);
+    col = mix(col, air(normalize(vec3f(rd.x, 0.17, rd.z)), s) * vec3f(0.62, 0.74, 0.92), haze * 0.86);
     col = mix(col, above, smoothstep(-line, 0.0, rd.y));
   }
   // Mist lies along the horizon and glows under the sun.
