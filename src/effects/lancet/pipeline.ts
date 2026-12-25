@@ -1,14 +1,23 @@
-import { effect } from "vgpu"
+import { effect, sampler, target as makeTarget } from "vgpu"
 import type { Frame, Target } from "vgpu"
 import { smoothEdges } from "../edges.ts"
+import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface LancetSources {
   readonly scene: Wgsl
+  readonly bake: Wgsl
+  readonly soften: Wgsl
 }
 
+/** The window wall held in the light textures is this many metres across. */
+const PANE = 5.2
+/** How soft each blurred copy of the light is, in metres on the glass. */
+const SOFT = [0.0126, 0.027, 0.058]
+
 /**
- * One pass, smoothed at the edges. Here live the sun and the camera. The
+ * One pass, smoothed at the edges, with the light the glass lets through drawn
+ * once at four softnesses before the first frame. Here live the sun and the camera. The
  * pointer is the sun: across the screen swings it from one side of the
  * windows to the other, and up the screen raises it, so the coloured picture
  * on the floor slides, stretches and shortens, and the beams through the dust
@@ -25,7 +34,22 @@ function smooth(e0: number, e1: number, x: number) {
 
 export function createLancet(setup: EffectSetup, src: LancetSources): EffectInstance {
   const { gpu } = setup
-  const fx = effect(gpu, src.scene)
+  const samp = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" })
+  const pane = (edge: number) => makeTarget(gpu, { size: [edge, edge], format: "rgba16float" })
+  const sharp = pane(1024)
+  const bake = effect(gpu, src.bake)
+  const blurs = SOFT.map((metres) => {
+    const half = pane(512)
+    const out = pane(512)
+    const sigma = (metres / PANE) * 512
+    const across = effect(gpu, src.soften, { set: { samp, src: sharp.color, soft: { step: [1 / 512, 0], sigma } } })
+    const down = effect(gpu, src.soften, { set: { samp, src: half.color, soft: { step: [0, 1 / 512], sigma } } })
+    return { half, out, across, down }
+  })
+  let baked = false
+  const fx = effect(gpu, src.scene, {
+    set: { samp, pane0: sharp.color, pane1: blurs[0].out.color, pane2: blurs[1].out.color, pane3: blurs[2].out.color },
+  })
   const edges = smoothEdges(setup)
   let az = -0.3
   let el = 0.62
@@ -71,9 +95,22 @@ export function createLancet(setup: EffectSetup, src: LancetSources): EffectInst
         pillar: [3.4 * wide + 2.35 * (1 - wide), 2.3 * wide + 1.6 * (1 - wide), 0.42 * wide + 0.3 * (1 - wide), 0],
       },
     })
+    if (!baked) {
+      baked = true
+      frame.pass(sharp, bake)
+      for (const b of blurs) {
+        frame.pass(b.half, b.across)
+        frame.pass(b.out, b.down)
+      }
+    }
     frame.pass(edges.flat, fx)
     edges.draw(frame, tgt)
   }
 
-  return { render, resize: edges.resize, dispose: edges.dispose }
+  function dispose() {
+    release(sharp, ...blurs.flatMap((b) => [b.half, b.out]))
+    edges.dispose()
+  }
+
+  return { render, resize: edges.resize, dispose }
 }
