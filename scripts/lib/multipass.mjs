@@ -111,7 +111,7 @@ export function multipassSpecs(gpu, tgt) {
     },
     isobar: async () => {
       const { createIsobar } = await import(path.join(root, "src/effects/isobar/pipeline.ts"))
-      return createIsobar({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/isobar/scene.wgsl") })
+      return createIsobar({ gpu, target: tgt, quality: 1 }, { ground: await load("src/effects/isobar/ground.wgsl"), clouds: await load("src/effects/isobar/clouds.wgsl"), scene: await load("src/effects/isobar/scene.wgsl") })
     },
     glyph: async () => {
       const { createGlyph } = await import(path.join(root, "src/effects/glyph/pipeline.ts"))

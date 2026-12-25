@@ -127,6 +127,8 @@ import swellScene from "./swell/scene.wgsl"
 import { createPenrose } from "./penrose/pipeline"
 import penroseScene from "./penrose/scene.wgsl"
 import { createIsobar } from "./isobar/pipeline"
+import isobarClouds from "./isobar/clouds.wgsl"
+import isobarGround from "./isobar/ground.wgsl"
 import isobarScene from "./isobar/scene.wgsl"
 import { createGlyph } from "./glyph/pipeline"
 import glyphBoard from "./glyph/board.wgsl"
@@ -2290,9 +2292,9 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     controls: [
       ctl("storm", "Storm", 0.3, 2, 0.01, 1),
       ctl("density", "Density", 0.4, 1.8, 0.01, 1),
-      ctl("colour", "Colour", 0, 1, 0.01, 1),
+      ctl("chart", "Chart", 0, 1, 0.01, 1),
     ],
-    create: (setup) => createIsobar(setup, { scene: isobarScene }),
+    create: (setup) => createIsobar(setup, { ground: isobarGround, clouds: isobarClouds, scene: isobarScene }),
   },
   {
     id: "glyph",
