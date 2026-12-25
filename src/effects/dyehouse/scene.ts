@@ -61,14 +61,16 @@ vec3 sunAt(vec3 p, bool tinted) {
   if (!tinted || o <= 0.0 || p.z < -0.3) return vec3(o);
   vec4 t = uTintM * vec4(p, 1.0);
   vec2 uv = t.xy * 0.5 + 0.5;
-  float w = 0.0018 + 0.0022 * max(p.z, 0.0);
-  vec3 c = texture2D(uTint, uv).rgb * 0.28;
-  c += texture2D(uTint, uv + vec2(w, w * 0.6)).rgb * 0.18;
-  c += texture2D(uTint, uv + vec2(-w, -w * 0.6)).rgb * 0.18;
-  c += texture2D(uTint, uv + vec2(-w * 0.6, w)).rgb * 0.18;
-  c += texture2D(uTint, uv + vec2(w * 0.6, -w)).rgb * 0.18;
-  vec3 c2 = texture2D(uTint, uv + vec2(w * 2.1, 0.0)).rgb + texture2D(uTint, uv - vec2(w * 2.1, 0.0)).rgb + texture2D(uTint, uv + vec2(0.0, w * 2.1)).rgb + texture2D(uTint, uv - vec2(0.0, w * 2.1)).rgb;
-  return o * mix(c, c2 * 0.25, 0.45);
+  // The sun is a disc, so the further the shadow falls the softer its edge;
+  // turned at every pixel, the copies melt together.
+  float w = 0.0014 + 0.0040 * max(p.z, 0.0);
+  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2832;
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < 9; i++) {
+    float a = float(i) * 2.39996 + turn;
+    c += texture2D(uTint, uv + vec2(cos(a), sin(a)) * w * sqrt((float(i) + 0.5) / 9.0)).rgb;
+  }
+  return o * c / 9.0;
 }
 // Soft daylight from the row of windows on a surface facing n.
 vec3 daylight(vec3 p, vec3 n) {
@@ -543,12 +545,12 @@ void main() {
   float rough = mix(0.050, 0.0040, pool) * mix(1.6, 1.0, wet);
   vec2 off = slope * vec2(0.16, 0.34);
   vec3 mir = vec3(0.0);
-  float j = th(gl_FragCoord.xy) - 0.5;
-  for (int i = 0; i < 6; i++) {
-    float k = (float(i) + 0.5 + j) / 6.0 - 0.5;
+  float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+  for (int i = 0; i < 10; i++) {
+    float k = (float(i) + 0.5 + j) / 10.0 - 0.5;
     mir += texture2D(uMirror, clamp(m + off + rough * vec2(k * 0.5 * (mod(float(i), 2.0) * 2.0 - 1.0), k * 2.6), 0.001, 0.999)).rgb;
   }
-  mir /= 6.0;
+  mir /= 10.0;
   float f = pow(1.0 - max(dot(n, V), 0.0), 5.0);
   float shine = mix(mix(0.012, 0.05, wet) + 0.25 * f * mix(0.35, 1.0, wet), 0.10 + 0.90 * f, pool);
   c = c * (1.0 - shine) + mir * shine * 1.15;

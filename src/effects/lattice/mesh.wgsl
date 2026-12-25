@@ -19,24 +19,29 @@ struct Sun { viewProjection: mat4x4f }
 struct Out {
   @builtin(position) position: vec4f,
   @location(0) world: vec3f,
-  @location(1) @interpolate(flat, either) normal: vec3f,
+  @location(1) @interpolate(flat) normal: vec3f,
   /// Distance to the three edges of the top face, in units of its size.
   @location(2) bary: vec3f,
   /// Plate's own number, how far it stands out, 1 on a side wall, depth down it.
   @location(3) info: vec4f,
-  @location(4) @interpolate(flat, either) centre: vec3f,
+  @location(4) @interpolate(flat) centre: vec3f,
 }
 
-@vertex
-fn vs_main(
+/// In a struct, not loose: the build renames loose parameters, and vgpu matches
+/// the mesh's attributes by name.
+struct In {
   /// One corner of the plate, on the unit sphere.
   @location(0) position: vec3f,
   /// Middle of the plate, on the unit sphere.
   @location(1) normal: vec3f,
   /// x: 0 top face, 1 side wall. y: 0 at the top rim, 1 at the foot. z: corner number.
   @location(2) kind: vec3f,
-) -> Out {
-  let at = stand(position, normal, kind.y, model.model, shape);
+}
+
+@vertex
+fn vs_main(in: In) -> Out {
+  let kind = in.kind;
+  let at = stand(in.position, in.normal, kind.y, model.model, shape);
   var out: Out;
   out.position = camera.viewProjection * vec4f(at.world, 1.0);
   out.world = at.world;

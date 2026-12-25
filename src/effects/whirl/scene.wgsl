@@ -140,11 +140,11 @@ fn plinthTone(p: vec3f, n: vec3f) -> vec3f {
 /// A surface as a mirror sees it: lit, but without tracing any further.
 fn plain(p: vec3f, h: Hit, d: vec3f) -> vec3f {
   let ambient = view.ground.rgb * 0.34 * (0.7 - 0.3 * h.n.y) + vec3f(0.10);
-  if (h.id == PLINTH) { return plinthTone(p, h.n) * (keyOn(p, h.n) * 0.75 + ambient * 0.8); }
+  if (h.id == PLINTH) { return plinthTone(p, h.n) * (keyOn(p, h.n) * 0.75 + ambient * 0.8) * mix(0.18, 0.95, smoothstep(0.03, 0.33, length(p.xz))); }
   let c = view.tint[h.id];
   if (c.w > 0.5) { return c.rgb * studio(p, reflect(d, h.n)) * 0.9; }
   let f = 0.05 + 0.95 * pow(1.0 - max(-dot(d, h.n), 0.0), 5.0);
-  return c.rgb * (keyOn(p, h.n) * 0.85 + ambient) + studio(p, reflect(d, h.n)) * f;
+  return c.rgb * (keyOn(p, h.n) * 0.85 + ambient) + min(studio(p, reflect(d, h.n)) * f, vec3f(0.6));
 }
 
 /// Everything along a mirror ray from a surface.
@@ -262,12 +262,12 @@ fn steel(ro: vec3f, rd: vec3f, tMax: f32, col: vec3f, px: f32) -> vec3f {
     let sh = shade(p + n * 0.002, skip);
     let ao = open(p, n, skip);
     // The lit paper throws its colour back up under everything near it.
-    let bounce = g * (1.15 * smoothstep(0.45, -1.0, n.y) * exp(-(p.y - FLOOR) * 0.7) + 0.16);
+    let bounce = g * (0.70 * smoothstep(0.35, -1.0, n.y) * exp(-(p.y - FLOOR) * 0.7) + 0.16);
     let light = vec3f(1.0, 0.97, 0.93) * keyOn(p, n) * mix(0.24, 1.0, sh)
       // The strip on the right and the low lamp on the left keep the balls round where the key is hidden.
       + (vec3f(0.92, 0.97, 1.05) * pow(max(dot(n, vec3f(0.93, 0.26, 0.26)), 0.0), 1.5) * 0.34
       + vec3f(1.0, 0.90, 0.82) * pow(max(dot(n, vec3f(-0.76, 0.05, 0.65)), 0.0), 1.5) * 0.24) * mix(0.5, 1.0, ao)
-      + (bounce + vec3f(0.075, 0.068, 0.072)) * mix(0.35, 1.0, ao);
+      + (bounce + vec3f(0.075, 0.068, 0.072)) * mix(0.35, 1.0, ao) * mix(0.45, 1.0, smoothstep(-1.0, 0.25, n.y));
     let c = max(-dot(rd, n), 0.0);
     if (h.id == PLINTH) {
       var tone = plinthTone(p, n);

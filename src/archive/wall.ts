@@ -1,5 +1,6 @@
 import { GLOW_FRAG, GLOW_VERT, TILE_FRAG, TILE_VERT, WALL_FRAG, WALL_VERT } from "./glsl"
 import { gridFor, HORIZON, inQuad, laidOver, project, REST, spaceFor, unbent, type Grid, type Point, type Space, type View } from "./space"
+import { thumbUrl } from "@/lib/thumb"
 
 /** What the wall needs to know about one picture. */
 export interface WallItem {
@@ -523,7 +524,7 @@ export class Wall {
     t.asked = true
     this.asking++
     try {
-      const response = await fetch(`/thumb/${t.item.id}.webp`)
+      const response = await fetch(thumbUrl(t.item.id))
       if (!response.ok) return
       // Decoded off the main thread; only the upload happens here.
       const image = await createImageBitmap(await response.blob())

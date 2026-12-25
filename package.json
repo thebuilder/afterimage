@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "check:wgsl": "./scripts/check-wgsl.sh",
     "check:registry": "node scripts/check-registry.mjs",
+    "check:browser": "node scripts/check-browser.mjs",
     "doctor": "vgpu doctor --pretty",
     "render": "node scripts/render.mjs",
     "render:multipass": "node scripts/render-multipass.mjs",

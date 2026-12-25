@@ -11,13 +11,13 @@ const SPAN = 6.0;
 
 struct Out { @builtin(position) position: vec4f, @location(0) along: f32 }
 
-@vertex fn vs_main(
-  @location(0) position: vec3f,
-  @location(1) normal: vec3f,
-  @location(2) kind: vec3f,
-) -> Out {
+/// In a struct, not loose: the build renames loose parameters, and vgpu matches
+/// the mesh's attributes by name.
+struct In { @location(0) position: vec3f, @location(1) normal: vec3f, @location(2) kind: vec3f }
+
+@vertex fn vs_main(in: In) -> Out {
   var out: Out;
-  let at = stand(position, normal, kind.y, model.model, shape);
+  let at = stand(in.position, in.normal, in.kind.y, model.model, shape);
   out.position = sun.viewProjection * vec4f(at.world, 1.0);
   out.along = out.position.z * SPAN;
   return out;

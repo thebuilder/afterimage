@@ -12,6 +12,7 @@ import { preloadThree } from "@/effects/three/bridge"
 import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
 import { photograph } from "@/lib/stage"
+import { thumbUrl } from "@/lib/thumb"
 import { cn } from "@/lib/utils"
 
 const REPO = "https://github.com/thebuilder/afterimage"
@@ -597,7 +598,7 @@ function Screen({
             ready ? "opacity-0" : "opacity-100"
           )}
         >
-          <img alt="" className="size-full scale-110 object-cover blur-2xl" src={`/thumb/${effect.id}.webp`} />
+          <img alt="" className="size-full scale-110 object-cover blur-2xl" src={thumbUrl(effect.id)} />
         </div>
       ) : null}
 

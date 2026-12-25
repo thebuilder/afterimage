@@ -45,7 +45,8 @@ export fn stand(position: vec3f, centre: vec3f, foot: f32, model: mat4x4f, shape
   let lift = smoothstep(0.50, 0.98, facing) * shape.open * (0.45 + 0.55 * own);
   // A press sends a ring of lifting plates round the ball.
   let far = acos(clamp(dot(cw, shape.tapAim), -1.0, 1.0));
-  let ring = exp(-pow((far - shape.tap * 1.7) * 4.0, 2.0)) * exp(-shape.tap * 0.55);
+  let past = (far - shape.tap * 1.7) * 4.0;
+  let ring = exp(-past * past) * exp(-shape.tap * 0.55);
 
   let out0 = 1.0 + max(n, -0.25) * shape.morph * 0.62 + (own - 0.5) * 0.030 + lift * 0.34 + ring * 0.30;
   // Lifted plates turn a little on their own axis and shrink from the seam.

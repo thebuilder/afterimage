@@ -259,7 +259,7 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
     vec3 paintC = vColor.rgb * (0.94 + 0.12 * tn(fp * vec2(60.0, 9.0)));
     vec3 c = mix(ivory, paintC, back * margin * vReveal);
     float groove = back * smoothstep(0.008, 0.0, abs(fp.y)) * step(abs(fp.x), ${(W / 2 - 0.05).toFixed(3)});
-    c *= 1.0 - groove * 0.45;
+    c *= 1.0 - groove * 0.45 * (1.0 - smoothstep(0.004, 0.010, fwidth(fp.y)));
     // Boards this close shade one another: darker down between them, darkest
     // where they meet the floor, open to the sky along the top.
     float up = fp.y / ${H.toFixed(3)} + 0.5;
