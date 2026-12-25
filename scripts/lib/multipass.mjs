@@ -7,22 +7,25 @@ import { root } from "./registry.mjs"
 const load = async (p) => (await resolveShader({ entry: path.join(root, p) })).wgsl
 
 /** `{ id: () => Promise<EffectInstance> }` for every multi-pass effect. */
-export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
+export function multipassSpecs(gpu, tgt) {
   return {
     flux: async () => {
       const { createFlux } = await import(path.join(root, "src/effects/flux/pipeline.ts"))
       const src = {
-        advect: await load("src/effects/flux/advect.wgsl"),
-        splat: await load("src/effects/flux/splat.wgsl"),
-        fade: await load("src/effects/flux/fade.wgsl"),
+        trace: await load("src/effects/flux/trace.wgsl"),
+        thread: await load("src/effects/flux/thread.wgsl"),
         present: await load("src/effects/flux/present.wgsl"),
       }
-      return createFlux({ gpu, target: tgt, quality: 1 }, src, { count: fluxCount })
+      return createFlux({ gpu, target: tgt, quality: 1 }, src)
     },
     ink: async () => {
       const { createInk } = await import(path.join(root, "src/effects/ink/pipeline.ts"))
       return createInk({ gpu, target: tgt, quality: 1 }, {
-        step: await load("src/effects/ink/step.wgsl"),
+        flow: await load("src/effects/ink/flow.wgsl"),
+        divergence: await load("src/effects/ink/divergence.wgsl"),
+        pressure: await load("src/effects/ink/pressure.wgsl"),
+        project: await load("src/effects/ink/project.wgsl"),
+        dye: await load("src/effects/ink/dye.wgsl"),
         present: await load("src/effects/ink/present.wgsl"),
       })
     },
@@ -38,6 +41,9 @@ export function multipassSpecs(gpu, tgt, { fluxCount = 60_000 } = {}) {
       const { createLattice } = await import(path.join(root, "src/effects/lattice/pipeline.ts"))
       return createLattice({ gpu, target: tgt, quality: 1 }, {
         mesh: await load("src/effects/lattice/mesh.wgsl"),
+        core: await load("src/effects/lattice/core.wgsl"),
+        shadow: await load("src/effects/lattice/shadow.wgsl"),
+        glow: await load("src/effects/lattice/glow.wgsl"),
         present: await load("src/effects/lattice/present.wgsl"),
       })
     },

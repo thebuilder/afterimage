@@ -6,7 +6,7 @@
 export const WAVES: i32 = 3;
 export const PERIOD: f32 = 7.5;
 /// The waterline's resting distance from the camera.
-export const SHORE: f32 = 4.2;
+export const SHORE: f32 = 3.3;
 /// How far out a crest starts, in s.
 export const REACH: f32 = 16.0;
 /// The part of a wave's cycle spent travelling in; the rest is swash.
@@ -78,7 +78,7 @@ export fn wave(i: i32, u: f32, t: f32, surf: f32) -> vec4f {
     let b = clamp(vA * ARRIVE / REACH, 0.15, 0.95);
     let x = REACH * (1.0 - w) * (b + (1.0 - b) * (1.0 - w));
     let brk = smoothstep(6.5, 1.8, x);
-    let h = size * (0.08 + 0.34 * smoothstep(14.0, 3.5, x)) * mix(0.3, 1.0, smoothstep(0.4, 3.0, x)) * smoothstep(0.3, 2.6, x);
+    let h = size * (0.10 + 0.70 * smoothstep(14.0, 3.0, x)) * mix(0.3, 1.0, smoothstep(0.4, 3.0, x)) * smoothstep(0.3, 2.6, x);
     return vec4f(x, brk, h, 0.0);
   }
   let tau = c.x - ARRIVE;
@@ -92,6 +92,20 @@ export fn wave(i: i32, u: f32, t: f32, surf: f32) -> vec4f {
 }
 
 /// The water's edge in s: as far up the sand as any swash reaches right now.
+/// Height of a wave at distance d from its crest, d growing out to sea: a long
+/// back, and a hollow front that is steepest right under the lip.
+export fn profile(d: f32, h: f32, brk: f32) -> f32 {
+  if (h < 0.002) { return 0.0; }
+  if (d >= 0.0) {
+    let k = d / (0.9 + 1.4 * h);
+    return h * exp(-k * k * 0.6 - k * 0.5);
+  }
+  let t = min(-d / front(h, brk), 1.0);
+  return h * pow(1.0 - t, 2.0 + 0.9 * brk);
+}
+/// How far the front of a wave reaches ahead of its crest.
+export fn front(h: f32, brk: f32) -> f32 { return 0.10 + h * mix(1.25, 0.72, brk); }
+
 export fn edge(u: f32, t: f32, surf: f32) -> f32 {
   var e = 0.0;
   for (var i = 0; i < WAVES; i++) {

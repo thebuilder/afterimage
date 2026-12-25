@@ -1,95 +1,166 @@
-// Iridescent Silk: a domain-warped height field shaded as thin film over fabric.
-import { fbmSimplex2d } from "@vgpu/wgsl-std/noise/simplex";
-import { centered, filmic, dither } from "./common.wgsl";
+// Iridescent Silk: a sheet of shot silk lying in long folds, lit the way satin
+// is: bright bands across each fold, colour that turns with the angle.
+import { centered, filmic, dither, hash21, rot2 } from "./common.wgsl";
 
 struct Params {
   res: vec2f,
   mouse: vec2f,
   time: f32,
+  hand: vec4f,
   folds: f32,
   film: f32,
   sheen: f32,
 }
 @group(0) @binding(0) var<uniform> params: Params;
 
-/// The sheet. Two rounds of domain warping: the first bends the field into
-/// folds, the second breaks those folds into the smaller creases that keep the
-/// surface from looking like a lava lamp.
-fn sheet(p: vec2f, t: f32) -> f32 {
-  // One strong warp at low frequency bends the field into broad folds; a second,
-  // much weaker one adds the creases. Warp hard at high frequency instead and the
-  // sheet turns into static.
-  let w1 = vec2f(
-    fbmSimplex2d(p * 0.50 + vec2f(0.0, t * 0.085), 3, 2.0, 0.5),
-    fbmSimplex2d(p * 0.50 + vec2f(5.2, 1.3 - t * 0.070), 3, 2.0, 0.5)
-  );
-  let q = p + w1 * 0.85;
-  let w2 = vec2f(
-    fbmSimplex2d(q * 0.95 + vec2f(1.7, t * 0.13), 2, 2.0, 0.5),
-    fbmSimplex2d(q * 0.95 + vec2f(8.3, -t * 0.11), 2, 2.0, 0.5)
-  );
-  return fbmSimplex2d(q * 0.62 + w2 * 0.18 + vec2f(t * 0.035, 0.0), 4, 2.0, 0.5);
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = p - i;
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  return mix(mix(hash21(i), hash21(i + vec2f(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2f(0.0, 1.0)), hash21(i + vec2f(1.0, 1.0)), u.x), u.y);
 }
 
-/// Thin-film interference: path difference scales with film thickness and the
-/// inverse cosine of the refracted angle, and each wavelength peaks at a
-/// different order. Three cosines at RGB wavelengths is the cheap version.
-fn thinFilm(thickness: f32, cosTheta: f32) -> vec3f {
-  let d = thickness / max(cosTheta, 0.22);
-  let wl = vec3f(1.0, 1.22, 1.52);   // relative R / G / B path lengths
-  return 0.5 + 0.5 * cos(6.2831853 * d / wl);
+/// A fold: a full rounded crest between two sharp valleys, the way cloth
+/// stands up when it is pushed together.
+fn pleat(x: f32) -> f32 {
+  let s = sin(x * 0.5);
+  return sqrt(s * s + 0.0035);
+}
+
+/// Height of the cloth. Long folds all run one way; slow bends lead them
+/// astray, so they gather, split and die out like a sheet pulled from a corner.
+fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
+  var p = p0;
+  // The hand gathers the cloth toward it, and pulls it along as it moves.
+  let v = p - hand;
+  let r2 = dot(v, v);
+  let near = exp(-r2 * 0.75) * params.hand.x;
+  let grip = params.hand.y * params.hand.x;
+  let drag = vec2f(params.hand.z, -params.hand.w);
+  p -= drag * near * 0.16;
+  p += v * near * (0.16 + 0.10 * params.hand.y);
+  // Pressed, it is caught under the finger and twisted, and every fold that
+  // runs past winds round the spot.
+  let wind = 1.55 * grip * exp(-r2 * 0.95);
+  p = hand + rot2(wind) * (p - hand);
+
+  let q = rot2(-0.62) * p;
+  let bend = vnoise(q * vec2f(0.62, 0.36) + vec2f(t * 0.045, -t * 0.03)) - 0.5;
+  let sway = vnoise(q * vec2f(1.3, 0.72) + vec2f(4.0 - t * 0.06, t * 0.05)) - 0.5;
+  let x = q.x + bend * 1.35 + sway * 0.42;
+  let calm = vnoise(q * vec2f(0.55, 0.30) + vec2f(9.0, t * 0.03));
+  // Broad folds, then narrower ones riding on their shoulders where it gathers.
+  var h = pleat(x * 4.2 + t * 0.10) * 0.50;
+  h += pleat(x * 9.0 + sway * 7.0 - t * 0.07) * 0.21 * smoothstep(0.10, 0.65, calm);
+  h += pleat(x * 19.0 + bend * 11.0 + sway * 9.0) * 0.070 * smoothstep(0.28, 0.72, 1.0 - calm);
+  h += (vnoise(q * vec2f(1.5, 0.5) + 3.0) - 0.5) * 0.30;
+  // Under the fingertip the cloth is pressed flat, with a soft roll round it.
+  h = mix(h, 0.30, 0.72 * grip * exp(-r2 * 7.0)) + grip * 0.16 * exp(-pow((sqrt(r2) - 0.52) * 3.4, 2.0));
+  return h;
+}
+
+/// Shot silk seen at an angle, 0 square on and 1 edge on: peacock blue, violet,
+/// magenta, copper, and gold right where the cloth turns away.
+fn shot(k: f32) -> vec3f {
+  let x = clamp(k, 0.0, 1.0) * 4.0;
+  var c = mix(vec3f(0.010, 0.190, 0.300), vec3f(0.110, 0.060, 0.400), smoothstep(0.0, 1.0, x));
+  c = mix(c, vec3f(0.480, 0.030, 0.330), smoothstep(1.0, 2.0, x));
+  c = mix(c, vec3f(0.800, 0.130, 0.130), smoothstep(2.0, 3.0, x));
+  return mix(c, vec3f(1.000, 0.500, 0.140), smoothstep(3.0, 4.0, x));
+}
+
+/// Light off threads that all run one way: a band across the fold instead of a
+/// spot, narrow along one axis and wide along the other.
+fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
+  let h = normalize(l + v);
+  let th = dot(tdir, h);
+  let nh = max(dot(n, h), 0.0);
+  return exp(-th * th * 5.0) * pow(nh, tight) * smoothstep(-0.1, 0.35, dot(n, l));
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let p = centered(uv, params.res) * params.folds;
+  let s = centered(uv, params.res);
+  let zoom = params.folds / 2.1;
+  let p = s * zoom * 2.55;
   let t = params.time;
-  let m = (params.mouse - 0.5) * vec2f(1.0, -1.0);
+  let mp = centered(params.mouse, params.res);
+  let hand = mp * zoom * 2.55;
 
-  let h = sheet(p, t);
-  // Finite-difference normal. The offset is tied to nothing but taste: large
-  // enough to stay stable, small enough to keep the creases sharp.
-  let e = 0.012;
-  let hx = sheet(p + vec2f(e, 0.0), t) - sheet(p - vec2f(e, 0.0), t);
-  let hy = sheet(p + vec2f(0.0, e), t) - sheet(p - vec2f(0.0, e), t);
-  // Slope, not raw difference: dividing by the sample spacing keeps the normal
-  // stable, and the z term has to dominate or the surface turns into RGB noise.
-  let gx = hx / (2.0 * e);
-  let gy = hy / (2.0 * e);
-  let n = normalize(vec3f(-gx * 0.26, -gy * 0.26, 1.0));
+  let e = 0.006 * zoom;
+  let h = cloth(p, t, hand);
+  let hx = cloth(p + vec2f(e, 0.0), t, hand);
+  let hy = cloth(p + vec2f(0.0, e), t, hand);
+  let g = vec2f(hx - h, hy - h) / e * 0.62;
+  var n = normalize(vec3f(-g, 1.0));
 
-  let view = normalize(vec3f(-m.x * 0.55, -m.y * 0.55, 1.0));
-  let lightA = normalize(vec3f(0.45, 0.62, 0.65));
-  let lightB = normalize(vec3f(-0.60, -0.35, 0.72));
+  // The key comes low across the folds, so half of each lies in shade.
+  let key = normalize(vec3f(-0.62, 0.55, 0.52));
+  let rim = normalize(vec3f(0.85, -0.10, 0.36));
+  let view = normalize(vec3f((mp - s) * 0.32 * params.hand.x, 1.0));
 
-  let cosTheta = clamp(dot(n, view), 0.0, 1.0);
-  let fres = pow(1.0 - cosTheta, 3.0);
+  // Shade thrown by the next fold toward the light, softer the further it is.
+  var sun = 1.0;
+  var open = 1.0;
+  let grain = fract(52.9829189 * fract(dot(uv * params.res, vec2f(0.06711056, 0.00583715))));
+  for (var i = 1; i <= 11; i++) {
+    let far = (f32(i) - 0.35 + 0.7 * (grain - 0.5)) / 11.0;
+    let step = 0.60 * far * far + 0.012;
+    let up = cloth(p + key.xy / length(key.xy) * step, t, hand);
+    sun = min(sun, 1.0 - clamp((up - h - step * 0.80) * mix(9.0, 3.6, far), 0.0, 1.0));
+    open -= max(up - h, 0.0) * 0.125 / (0.25 + far);
+  }
+  open = clamp(open, 0.12, 1.0);
 
-  // Film thickness varies with the fold height: crests are thin, valleys thick.
-  let thickness = 1.10 * params.film + h * 1.05 + fbmSimplex2d(p * 0.30 + vec2f(t * 0.04, 0.0), 3, 2.0, 0.5) * 0.45;
-  // Anti-alias the interference. Where the sheet turns fast, the film bands pack
-  // tighter than a pixel; fading them toward their own average kills the rainbow
-  // speckle that a per-pixel cosine produces at those edges.
-  let slope = length(vec2f(gx, gy));
-  let resolvable = 1.0 / (1.0 + slope * slope * 3.5);
-  let film = mix(vec3f(0.5), thinFilm(thickness, cosTheta), resolvable);
+  // The weave: a fine twill that lies in the sheet, so it bunches up where the
+  // cloth climbs, and is gone before it can shimmer.
+  let q = rot2(-0.62) * p + vec2f(h * 0.95, h * 0.62);
+  let cycles = 135.0;
+  let steepness = 1.0 + length(g) * 0.55;
+  let tooSmall = smoothstep(0.09, 0.21, cycles * steepness * zoom * 2.55 / params.res.y);
+  // Four-over-one satin: long floats of weft, each a tiny barrel of light, with
+  // the tie-downs stepped along from thread to thread.
+  let row = q.y * cycles;
+  let col0 = q.x * cycles * 0.34 + floor(row) * 0.4;
+  let barrel = sin(fract(row) * 3.14159265);
+  let tie = smoothstep(0.0, 0.16, fract(col0)) * smoothstep(1.0, 0.84, fract(col0));
+  let own = hash21(vec2f(floor(row), floor(col0))) - 0.5;
+  let twill = ((barrel * (0.35 + 0.65 * tie)) * 1.9 - 1.0 + own * 0.9) * (1.0 - tooSmall);
+  let slub = (vnoise(q * vec2f(4.0, 210.0)) - 0.5) * (1.0 - 0.6 * tooSmall) + (vnoise(q * vec2f(1.6, 46.0)) - 0.5) * 0.45;
+  n = normalize(n + vec3f(0.0, (fract(row) - 0.5) * 0.07 * (1.0 - tooSmall) + slub * 0.030, 0.0));
 
-  // Base cloth: a dusty violet ground for the iridescence to sit on.
-  var col = mix(vec3f(0.045, 0.035, 0.075), vec3f(0.17, 0.13, 0.26), h * 0.5 + 0.5);
+  // Thread direction follows the sheet over the folds.
+  let dir = rot2(0.62) * vec2f(0.0, 1.0);
+  let along = normalize(vec3f(dir, dot(g, dir)));
 
-  let difA = max(dot(n, lightA), 0.0);
-  let difB = max(dot(n, lightB), 0.0);
-  col += vec3f(0.55, 0.42, 0.70) * pow(difA, 1.6) * 0.30;
-  col += vec3f(0.20, 0.42, 0.62) * pow(difB, 1.8) * 0.22;
+  let cosV = clamp(dot(n, view), 0.0, 1.0);
+  // Which dye shows depends on which way the cloth leans, not only how far.
+  let lean = dot(n.xy, normalize(vec2f(0.75, -0.66)));
+  let turn = 0.27 + 0.66 * lean + (h - 0.45) * 0.30 + (params.film - 1.0) * 0.22;
+  let dye = shot(turn);
+  let sheenDye = shot(turn + 0.30);
 
-  // The iridescent sheen rides on fresnel: strongest where the sheet turns away.
-  col += film * (0.22 + fres * 1.55) * (0.35 + 0.65 * pow(difA, 0.8)) * 0.85;
+  let kd = max(dot(n, key), 0.0) * sun;
+  let rd = max(dot(n, rim), 0.0);
+  var col = dye * (0.06 * open + kd * kd * 1.15);
+  col += shot(turn - 0.25) * rd * 0.30 * open * open;
 
-  // Silk specular: a long, narrow anisotropic-looking highlight along the folds.
-  let hv = normalize(lightA + view);
-  col += vec3f(1.0, 0.96, 1.0) * pow(max(dot(n, hv), 0.0), 90.0) * 0.9;
+  // Satin light: a broad coloured bloom over each crest, a hot line within it.
+  let band = satin(n, along, key, view, 26.0) * sun;
+  let tight = satin(n, along, key, view, 220.0) * sun;
+  let back = satin(n, along, rim, view, 44.0) * open;
+  col += (sheenDye * 1.5 + vec3f(0.10, 0.07, 0.11)) * band * 0.85;
+  col += mix(sheenDye * 2.0, vec3f(1.0, 0.86, 0.80), 0.45) * tight * 0.80;
+  col += (shot(turn - 0.30) * 1.6 + vec3f(0.02, 0.06, 0.09)) * back * 0.75;
+  // Light that has come through the cloth fills the valleys with its own colour.
+  col += dye * dye * 1.6 * (1.0 - open) * 0.18;
+  col += shot(0.85) * pow(1.0 - cosV, 3.0) * 0.30 * open;
+  col *= (1.0 + twill * 0.065 + slub * 0.115) * params.sheen;
 
-  col *= params.sheen;
-  col = filmic(col * 1.15);
-  col *= 0.70 + 0.30 * smoothstep(1.45, 0.15, length((uv - 0.5) * vec2f(1.1, 1.0)));
+  // Quieter in the corner where the title sits.
+  col *= 1.0 - 0.42 * smoothstep(0.95, 0.25, length((uv - vec2f(0.0, 1.0)) / vec2f(0.75, 0.75)));
+  col = filmic(col * 1.45);
+  col = pow(col, vec3f(1.0 / 1.25));
+  col *= 1.0 - 0.38 * smoothstep(0.42, 1.05, length((uv - 0.5) * vec2f(1.1, 1.0)));
   return vec4f(col + dither(uv, params.res), 1.0);
 }

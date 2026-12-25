@@ -190,7 +190,7 @@ if (fx.wgslIdent) {
   for (const m of members) if (!(m.name in params)) params[m.name] = defaults[m.name] ?? 1
   fullscreen(gpu, wgsl, { set: { params } }).draw(tgt)
 } else {
-  const spec = multipassSpecs(gpu, tgt, { fluxCount: 220_000 })[fx.id]
+  const spec = multipassSpecs(gpu, tgt)[fx.id]
   if (!spec) {
     console.error(`og: ${fx.id} is multi-pass but has no entry in scripts/lib/multipass.mjs`)
     process.exit(1)

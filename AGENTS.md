@@ -38,7 +38,10 @@ How it works, Archive or About, not next to them.
 - An imported WGSL module may not declare `@group` or `@binding`. vgpu's
   resolver rejects one that does. `src/shaders/common.wgsl` is helpers only.
 - Single-pass shaders declare `struct Params` opening with `res: vec2f`,
-  `mouse: vec2f`, `time: f32`, then one `f32` per control key.
+  `mouse: vec2f`, `time: f32`, then one `f32` per control key. Two optional
+  members in between are filled by the adapter if declared: `hand: vec4f` (hover
+  0..1, press 0..1, velocity) and `tap: vec4f` (place, seconds since the last
+  press, count). `smooth: true` on the registry entry adds an edge filter.
 
 ## Adding an effect
 

@@ -43,19 +43,19 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 
 | # | Effect | What it exercises | Controls |
 |---|--------|-------------------|----------|
-| 01 | **Flux Field** | compute shader, storage ping-pong, instanced draw from a storage buffer, HDR feedback | exposure, flow, trail |
-| 02 | **Event Horizon** | 180-step geodesic integration per pixel, relativistic beaming | disk, orbit, tilt |
-| 03 | **Deep Water** | heightfield solved by Newton iteration against the ray, procedural sky | swell, chop, sun |
-| 04 | **Membrane** | 12 Gray-Scott passes per frame on an `rgba16float` ping-pong pair | feed, kill, relief |
-| 05 | **Ink** | semi-Lagrangian advection, vorticity confinement, pointer forces | vorticity, dissipation, dye |
-| 06 | **Lattice** | scene geometry, real vertex stage, offscreen depth target | displace, facets, spin |
-| 07 | **Murmuration** | O(n²) flocking in compute, instanced oriented darts | cohesion, separation, speed |
-| 08 | **Liquid Chrome** | sphere-traced SDF, smooth minimum, procedural studio HDRI | melt, spin, exposure |
-| 09 | **Prism** | Voronoi cells, per-shard refraction, chromatic split | shards, refraction, dispersion |
-| 10 | **Aurora Veil** | layered fbm drapes, domain shear, parallax | brightness, drift, fringe |
-| 11 | **Iridescent Silk** | double domain warp, analytic normals, thin-film interference | fold scale, film, sheen |
-| 12 | **Tesla Arc** | polar filaments, separated steering and jag noise scales | energy, chaos, fire rate |
-| 13 | **Truchet** | Truchet tiling, arc-length parametrisation, travelling pulses | tile scale, flow, charge |
+| 01 | **Flux Field** | 7,000 silk threads traced through curl noise in compute every frame, instanced strips from storage, anisotropic sheen, shadows from a height buffer; the hand combs the current | current, length, sheen |
+| 02 | **Event Horizon** | 180-step geodesic integration per pixel, shearing gas with body on staggered clocks, relativistic beaming, lensed galaxy; press drops a cloud of gas in | disk, orbit, tilt |
+| 03 | **Deep Water** | wave heightfield solved per pixel by a safe walk and slope-aware Newton steps, clouded sunset sky mirrored in it; hold raises the swell | swell, chop, sun |
+| 04 | **Membrane** | a brain coral grown by 12 Gray-Scott passes per frame on an `rgba16float` ping-pong pair, cubic height, self-shadow, caustics; flinches from the hand, press grazes it | feed, kill, relief |
+| 05 | **Ink** | incompressible fluid: advection, vorticity confinement, 16 Jacobi pressure steps on a small grid, three absorbing inks on a finer one | vorticity, dissipation, dye |
+| 06 | **Lattice** | 1,280 ceramic prisms moved whole in the vertex stage over an ember core, shadow map, offscreen depth target | displace, facets, spin |
+| 07 | **Murmuration** | 3D O(n²) flocking in compute with contagious alarm, 19,200 instanced beating birds, dusk marsh that mirrors them; the pointer is a falcon | cohesion, separation, speed |
+| 08 | **Liquid Chrome** | sphere-traced droplets rising from a chrome pool, softboxes with real positions, magnet pull and strike rings | melt, spin, exposure |
+| 09 | **Prism** | cut dichroic stones on a white table: Voronoi cells closed into convex solids, six colours traced through their facets, coloured shadows | shards, refraction, dispersion |
+| 10 | **Aurora Veil** | curtains marched through 44 layers of high air over a ray-marched snow range and a lake that mirrors them | brightness, drift, fringe |
+| 11 | **Iridescent Silk** | shot silk in pleated folds: anisotropic satin light, a ramp of dyes picked by the lean of the cloth, a grip that twists it into a rosette | fold scale, film, sheen |
+| 12 | **Tesla Arc** | sphere-traced coil in a wet brick power hall lit only by its own forked bolts, which strike the hand | energy, chaos, fire rate |
+| 13 | **Truchet** | Truchet maze of round glass tubes marched in a thin slab over brushed steel, light summed along the arcs, arc-length pulses, charge from the hand | tile scale, flow, charge |
 | 14 | **Lowlight Harbor** | art-pixel quantisation, Bayer dither onto an indexed 16-colour palette, mirrored water | palette, resolution, lamp |
 | 15 | **Overprint** | three rotated cosine halftone screens, subtractive ink overprint, plate misregistration, magnifier remap | screen, register, ink |
 | 16 | **Letterlight** | per-cell sphere trace lit by a moving lamp, coverage-sorted glyph ramp from a bit-packed 5×7 font, typed soft shadow | type size, lamp, spin |
@@ -71,7 +71,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 26 | **Survey** | drifting five-octave terrain plus a hand-raised ping-pong layer read through a cubic B-spline, derivative-antialiased contours, index contours and depth-spaced water-lines, hill shading | detail, lift, wear |
 | 27 | **Vigil** | bent teardrop flame on an underdamped spring driven by pointer air, flame-lit wall, wax and table, gutter and smoke ribbon, filmic tonemap | breath, warmth |
 | 28 | **Meadow** | six hashed rows of backlit grass blades bent by travelling wind and a 384 by 6 spring strip the hand drags and parts, gold rims, haze, pollen | wind, glow, brush |
-| 29 | **Noctiluca** | night shore from the beach: ground-plane projection, continuous crest-to-swash waves with standing faces, a glow field advected by the swash and excited by breakers and the pointer, haze plus thresholded sparks on two rotated grids | surf, glow, linger |
+| 29 | **Noctiluca** | night shore from the beach: ground-plane projection, rays run into breaking wave ridges with lit faces, a glow field advected by the swash and excited by breakers and the pointer, haze plus thresholded sparks on two rotated grids | surf, glow, linger |
 | 30 | **Kintsugi** | warped Voronoi fractures with unbroken edges, gold flowing one texel per step along a precomputed fracture mask with loss and heat, raised bead from the distance field lit by a strip light and pointer lamp | reach, pour, shine |
 | 31 | **Calibre** | watch movement from layered distance fields, gear teeth by folding the angle into one sector, anisotropic highlights for perlage, Geneva stripes and soleil, per-layer lamp shadows, escapement-timed ticks, rotational motion blur on the balance | lamp, rate |
 | 32 | **Ensō** | ink on paper as a ping-pong of wet pigment, settled pigment and water, soaking along fibre permeability with a drying-edge rim, brush stamped per frame with 38 bristles that each run dry at their own threshold, pressure from hand speed | ink, brush |
@@ -165,7 +165,7 @@ struct Params { res: vec2f, mouse: vec2f, time: f32, swell: f32, wind: f32, sun:
 
 Multi-pass effects read theirs off `inputs.controls` and decide what to do with
 them: Membrane feeds `feed` and `kill` straight into the reaction term, Flux
-Field turns `trail` into the decay constant of its feedback buffer.
+Field turns `persistence` into the length of its threads.
 
 ## Layout
 
@@ -179,11 +179,11 @@ src/
     types.ts        the EffectInstance / HeroEffect contract
     fullscreen.ts   adapter for the single-pass shaders
     index.ts        the registry the page renders from
-    flux/           compute + instanced draw + trail feedback (4 shaders + pipeline.ts)
+    flux/           compute-traced threads + instanced strips (3 shaders + pipeline.ts)
     reaction/       Gray-Scott ping-pong (3 shaders + pipeline.ts)
-    ink/            semi-Lagrangian fluid (2 shaders + pipeline.ts)
+    ink/            incompressible fluid on two grids (6 shaders + pipeline.ts)
     boids/          compute flocking + instanced draw (3 shaders + pipeline.ts)
-    lattice/        scene geometry into a depth target (2 shaders + pipeline.ts)
+    lattice/        loose plates, a shadow map and a depth target (5 modules + pipeline.ts)
   lib/
     gpu.ts          the one Gpu for the page
     stage.ts        surface lifecycle and the single rAF loop
