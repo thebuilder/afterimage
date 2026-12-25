@@ -101,6 +101,10 @@ export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, 
     ensureTexture(Math.max(1, target.size[0]), Math.max(1, target.size[1]))
 
     return {
+      // A failed scene never gets better, so nobody should wait for it.
+      get settled() {
+        return ready || failed
+      },
       render(frame: Frame, tgt: Target, inputs: FrameInputs) {
         const w = Math.max(1, tgt.size[0])
         const h = Math.max(1, tgt.size[1])

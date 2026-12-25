@@ -3,12 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { flushSync } from "react-dom"
 import { Slider, SliderControl, SliderIndicator, SliderThumb, SliderTrack } from "@ui-sdk/react/slider"
 
-import { ArchiveTrack, type TrackHandle, type TrackItem } from "@/components/archive-track"
+import { wallFor, warmArchive } from "@/archive/shared"
+import type { Rect } from "@/archive/wall"
+import { ArchiveGrid, type GridHandle, type GridItem } from "@/components/archive-grid"
 import { ShaderView } from "@/components/shader-view"
 import { EFFECTS } from "@/effects"
 import { preloadThree } from "@/effects/three/bridge"
 import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
+import { photograph } from "@/lib/stage"
 import { cn } from "@/lib/utils"
 
 const REPO = "https://github.com/thebuilder/afterimage"
@@ -58,27 +61,11 @@ const pathFor = (r: Route) => {
   return r.how ? `${base}/how-it-works` : base || "/"
 }
 
-/**
- * Warm the Archive's card pictures when the pointer heads for its button, so
- * they are there when it opens. Once per visit, and only on intent: the feed
- * itself never pays for them.
- */
-let thumbsFetched = false
-const prefetchThumbs = () => {
-  if (thumbsFetched) return
-  thumbsFetched = true
-  for (const e of FEED) {
-    const img = new Image()
-    img.decoding = "async"
-    img.src = `/thumb/${e.id}.webp`
-  }
-}
-
 /** A click the browser should keep: new tab, new window, anything but a plain primary press. */
 const isModifiedClick = (ev: React.MouseEvent) =>
   ev.button !== 0 || [ev.metaKey, ev.ctrlKey, ev.shiftKey, ev.altKey].some(Boolean)
 
-/** The name the Archive's front card and its screen share across a view transition. */
+/** The name an Archive tile and its screen share across a view transition. */
 const CARD_TRANSITION = "archive-card"
 
 /** Resolve once `done()` holds, checked every 16ms, or after `ms` regardless. */
@@ -91,6 +78,28 @@ const until = (done: () => boolean, ms: number) =>
     }
     check()
   })
+
+/** Where a screen of the feed sits in the window. */
+const frameOf = (el: HTMLElement): Rect => {
+  const { left, top, width, height } = el.getBoundingClientRect()
+  return { left, top, width, height }
+}
+
+/**
+ * The interface over a screen, copied into the Archive so that it can fade
+ * there: the real one is underneath and goes, or comes, all at once.
+ */
+const fadeCopies = (host: HTMLElement | null, parts: ReadonlyArray<Element | null>, coming: boolean) => {
+  if (!host) return
+  host.replaceChildren(...parts.flatMap((el) => (el ? [el.cloneNode(true)] : [])))
+  const [from, to] = coming ? [0, 1] : [1, 0]
+  host.animate([{ opacity: from }, { opacity: to }], {
+    duration: coming ? 350 : 220,
+    delay: coming ? 400 : 0,
+    fill: "both",
+    easing: "ease-out",
+  })
+}
 
 const canTransition = () =>
   typeof document.startViewTransition === "function" && !prefersReducedMotion()
@@ -112,23 +121,22 @@ export default function App() {
   const [archiveOpen, setArchiveOpen] = useState(false)
   // Each visit to the Archive is a fresh sheet: empty search, at the current effect.
   const [archiveVisit, setArchiveVisit] = useState(0)
-  // The screen just opened from the Archive shows its card's picture on top
-  // until its own canvas is drawing, then lets it fade.
-  // The effect whose card is at the front of the Archive. Its screen mounts
-  // behind the sheet and draws a frame, so opening it morphs the card straight
-  // into the live picture rather than into a still of it.
+  // The effect being opened from the Archive. Its screen mounts behind the sheet
+  // and draws a frame, so the tile morphs straight into the live picture rather
+  // than into a still of it. Only once it is chosen: building effects while
+  // someone is still browsing is what made the Archive stutter.
   const [preview, setPreview] = useState<number | null>(null)
-  const previewTimer = useRef(0)
+  // The one that was opened before it had drawn: a blur of its picture stands in.
+  const [cover, setCover] = useState<number | null>(null)
   const drawn = useRef(new Set<number>())
   const onDrawn = useCallback((i: number, yes: boolean) => {
     if (yes) drawn.current.add(i)
     else drawn.current.delete(i)
   }, [])
-  const warm = useCallback((i: number) => {
-    window.clearTimeout(previewTimer.current)
-    // Only once the ride has rested on a card, not for every card it passes.
-    previewTimer.current = window.setTimeout(() => setPreview(i), 250)
-  }, [])
+  // What the Archive was opened over: its last live frame, and where it was.
+  const [left, setLeft] = useState<{ photo: HTMLCanvasElement; screen: Rect } | null>(null)
+  const copies = useRef<HTMLDivElement>(null)
+  const chromeRef = useRef<HTMLDivElement>(null)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [scrolled, setScrolled] = useState(initial.index !== 0)
 
@@ -198,14 +206,33 @@ export default function App() {
     })
   }, [])
 
+  /** What lies over the picture on the current screen: its title and the controls. */
+  const overlay = useCallback(
+    () => [sections.current[active]?.querySelector("[data-title]") ?? null, chromeRef.current],
+    [active]
+  )
+
   /**
-   * Into the Archive and back out with a view transition: the screen shrinks
-   * into its card on the track, and a card grows into its screen. Browsers
-   * without view transitions, and reduced motion, just cut.
+   * Into the Archive. The wall takes over the live screen's last frame and
+   * shrinks that into its tile, so there is never another picture to swap to.
+   * If the frame cannot be had, a view transition blends into the tile's own
+   * picture instead, and with reduced motion it just cuts.
    */
   const openArchive = useCallback(() => {
     setArchiveVisit((v) => v + 1)
     const section = sections.current[active]
+    const canvas = section?.querySelector("canvas")
+    const photo = canvas && !prefersReducedMotion() && wallFor(WALL_ITEMS) ? photograph(canvas) : null
+    if (section && photo) {
+      // At once: the feed has to stop on the very frame that was copied.
+      flushSync(() => {
+        setLeft({ photo, screen: frameOf(section) })
+        setArchiveOpen(true)
+      })
+      fadeCopies(copies.current, overlay(), false)
+      return
+    }
+    setLeft(null)
     if (!canTransition() || !section) {
       setArchiveOpen(true)
       return
@@ -218,11 +245,10 @@ export default function App() {
     t.finished.finally(() => {
       section.style.viewTransitionName = ""
     })
-  }, [active])
+  }, [active, overlay])
 
   const openFromArchive = useCallback(
     (index: number) => {
-      window.clearTimeout(previewTimer.current)
       const land = () => {
         flushSync(() => {
           setArchiveOpen(false)
@@ -235,13 +261,14 @@ export default function App() {
         setPreview(null)
         return
       }
-      // The new picture is the live canvas, so it needs a frame first. It is
-      // usually drawn already, warmed while its card was at the front; if not,
-      // warm it now and wait a moment. Rendering pauses inside a view
-      // transition's update, so the wait has to come before it starts.
+      // The new picture is the live canvas, so it needs a frame first. The tile
+      // is already coming forward while that happens. Rendering pauses inside a
+      // view transition's update, so the wait has to come before it starts.
       setPreview(index)
-      void until(() => drawn.current.has(index), 600).then(() => {
+      void until(() => drawn.current.has(index), 900).then(() => {
         const section = sections.current[index]
+        // A heavy scene on a slow phone. Go anyway, and let it fade in there.
+        if (!drawn.current.has(index)) flushSync(() => setCover(index))
         document
           .startViewTransition(() => {
             land()
@@ -254,6 +281,40 @@ export default function App() {
       })
     },
     [goTo]
+  )
+
+  /** The way back out: the same tile grows until it is the screen again. */
+  const leaveArchive = useCallback(
+    (grid: GridHandle | null) => {
+      const section = sections.current[active]
+      const flown = section && grid?.leave(active, frameOf(section), () => flushSync(() => setArchiveOpen(false)))
+      if (!flown) return false
+      setPreview(null)
+      fadeCopies(copies.current, overlay(), true)
+      return true
+    },
+    [active, overlay]
+  )
+
+  /** Closing goes back to the screen you came from, out of its tile if that is in view. */
+  const closeArchive = useCallback(
+    (fromTile: boolean) => {
+      const section = sections.current[active]
+      setPreview(null)
+      if (!canTransition() || !section) {
+        setArchiveOpen(false)
+        return
+      }
+      document
+        .startViewTransition(() => {
+          flushSync(() => setArchiveOpen(false))
+          if (fromTile) section.style.viewTransitionName = CARD_TRANSITION
+        })
+        .finished.finally(() => {
+          section.style.viewTransitionName = ""
+        })
+    },
+    [active]
   )
 
   const controls = useMemo(() => {
@@ -320,6 +381,7 @@ export default function App() {
           <Screen
             active={i === active}
             controls={i === active ? controls : undefined}
+            covered={cover === i}
             effect={e}
             index={i}
             key={e.id}
@@ -340,6 +402,7 @@ export default function App() {
 
       {/* ── Chrome: thin edges over the picture ─────────────────────────── */}
       <div
+        ref={chromeRef}
         className={cn(
           "pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-300",
           chrome ? "opacity-100" : "opacity-0"
@@ -362,8 +425,8 @@ export default function App() {
           <nav className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
             <TextButton
               onClick={openArchive}
-              onFocus={prefetchThumbs}
-              onPointerEnter={prefetchThumbs}
+              onFocus={() => warmArchive(WALL_ITEMS, active)}
+              onPointerEnter={() => warmArchive(WALL_ITEMS, active)}
             >
               Archive <span className="text-fg/45">{FEED.length}</span>
             </TextButton>
@@ -429,13 +492,11 @@ export default function App() {
       <HowItWorks effect={effect} onClose={() => setHow(false)} open={how} />
       <ArchiveSheet
         active={active}
+        copies={copies}
         key={archiveVisit}
-        onClose={() => {
-          window.clearTimeout(previewTimer.current)
-          setPreview(null)
-          setArchiveOpen(false)
-        }}
-        onFocusEffect={warm}
+        left={left}
+        onLeave={leaveArchive}
+        onClose={closeArchive}
         onGo={openFromArchive}
         open={archiveOpen}
       />
@@ -463,11 +524,14 @@ function Screen({
   live,
   running,
   controls,
+  covered,
   showCopy,
   ref,
 }: {
   effect: HeroEffect
   index: number
+  /** Opened before it could draw: show a blur of its picture until it has. */
+  covered: boolean
   active: boolean
   live: boolean
   running: boolean
@@ -478,9 +542,11 @@ function Screen({
   ref: React.Ref<HTMLElement>
 }) {
   // A canvas that goes away takes its frame with it.
+  const [ready, setReady] = useState(false)
   useEffect(() => {
     if (!live) onDrawn(index, false)
   }, [live, index, onDrawn])
+  if (!live && ready) setReady(false)
 
   return (
     <section
@@ -502,7 +568,10 @@ function Screen({
           // tilt is what makes some laptops hiss (coil whine).
           fps={60}
           maxDpr={effect.maxDpr ?? 1.5}
-          onReady={() => onDrawn(index, true)}
+          onReady={() => {
+            onDrawn(index, true)
+            setReady(true)
+          }}
           // Neighbours mount while the current screen is settled, so they
           // render a few frames up front and arrive with a picture.
           prime={!active}
@@ -520,6 +589,18 @@ function Screen({
         />
       )}
 
+      {covered ? (
+        // Contained, or a view transition measures the blur spilling past the screen.
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-0 overflow-clip transition-opacity duration-700 contain-strict",
+            ready ? "opacity-0" : "opacity-100"
+          )}
+        >
+          <img alt="" className="size-full scale-110 object-cover blur-2xl" src={`/thumb/${effect.id}.webp`} />
+        </div>
+      ) : null}
+
       {/* Only the name sits on the picture. The number, date, category and
           tagline live in the Archive and in How it works, so no gradient has to
           darken the frame to carry small type over it. */}
@@ -528,6 +609,7 @@ function Screen({
           "pointer-events-none absolute inset-x-0 bottom-0 p-4 pb-20 transition-[opacity,translate] duration-700 ease-out-quint sm:p-6 sm:pb-24 lg:pb-6",
           showCopy && active ? "translate-y-0 opacity-100" : "translate-y-3 opacity-0"
         )}
+        data-title
       >
         <h1 className="legible max-w-[14ch] font-medium text-display leading-display tracking-display [text-wrap:balance]">
           {effect.name}
@@ -716,17 +798,27 @@ function Sheet({
   return (
     <dialog
       aria-label={label}
-      className={cn("sheet", wide && "bg-bg backdrop-blur-none")}
+      className={cn("sheet", wide && "animate-none! bg-bg backdrop-blur-none")}
       onClick={(ev) => {
         if (ev.target === ev.currentTarget) onClose()
       }}
-      onClose={onClose}
+      // Escape goes the way the Close button goes, with its transition.
+      onCancel={(ev) => {
+        ev.preventDefault()
+        onClose()
+      }}
+      onClose={() => {
+        if (open) onClose()
+      }}
       ref={ref}
     >
       {open ? (
         <div className={cn("relative mx-auto flex h-full flex-col", !wide && "max-w-5xl")}>
           <button
-            className="absolute top-4 right-4 z-10 rounded-full border border-line bg-bg px-3.5 py-1.5 text-dim text-sm transition-colors hover:border-fg/40 hover:text-fg sm:top-6 sm:right-6"
+            className={cn(
+              "absolute top-4 right-4 z-10 h-11 rounded-full border border-line bg-bg px-4 text-dim text-sm transition-colors hover:border-fg/40 hover:text-fg sm:top-6 sm:right-6",
+              wide && "over-wall"
+            )}
             onClick={onClose}
             type="button"
           >
@@ -754,91 +846,117 @@ const haystack = (e: HeroEffect) =>
 
 const HAYSTACKS = new Map(FEED.map((e) => [e, haystack(e)]))
 
+const WALL_ITEMS = FEED.map((e) => ({ id: e.id, name: e.name, number: numberOf(e), accent: e.accent }))
+
+const everything: readonly GridItem[] = FEED.map((e, i) => ({
+  effect: e,
+  index: i,
+  href: pathFor({ index: i, how: false }),
+}))
+
+/** Fingers have no hover, and a focused search box would bring up the keyboard over the wall. */
+const hasMouse = () => window.matchMedia("(hover: hover) and (pointer: fine)").matches
+
+/** The arrows walk the wall. Left and right belong to the caret once there is text to edit. */
+const STEPS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+  PageUp: [0, -3],
+  PageDown: [0, 3],
+}
+
 /**
- * Every experiment, newest first, as cards on a winding track that scrolling
- * rides along (see ArchiveTrack). A search box over names, categories,
- * taglines and techniques narrows the track: every word typed has to match
- * somewhere, so "fluid pointer" narrows rather than widens. Up and Down ride
- * the track from the search box, and Enter opens the card at the front.
+ * Every experiment, newest first, on one curved wall (see ArchiveGrid). A
+ * search over names, categories, taglines and techniques rehangs it: every word
+ * typed has to match somewhere, so "fluid pointer" narrows rather than widens.
+ * The arrow keys walk the wall from the search box, and Enter opens the tile
+ * they are on.
  */
 function ArchiveSheet({
   open,
+  left,
+  copies,
+  onLeave,
   onClose,
   onGo,
-  onFocusEffect,
   active,
 }: {
   open: boolean
-  onClose: () => void
+  /** The live frame the Archive was opened over, and where it was on the page. */
+  left: { photo: HTMLCanvasElement; screen: Rect } | null
+  /** Holds copies of the page's interface while it fades. */
+  copies: React.Ref<HTMLDivElement>
+  /** Fly back to that screen, if the wall still holds it. */
+  onLeave: (grid: GridHandle | null) => boolean
+  /** Whether the current effect's own tile is standing by to be grown out of. */
+  onClose: (fromTile: boolean) => void
   onGo: (i: number) => void
-  /** The card at the front changed; its feed position. */
-  onFocusEffect: (i: number) => void
   active: number
 }) {
   const [query, setQuery] = useState("")
-  const [focus, setFocus] = useState(0)
-  const track = useRef<TrackHandle>(null)
+  const [selected, setSelected] = useState(active)
+  const grid = useRef<GridHandle>(null)
 
-  const results = useMemo<TrackItem[]>(() => {
+  const results = useMemo<readonly GridItem[]>(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-    return FEED.map((e, i) => ({ effect: e, index: i, href: pathFor({ index: i, how: false }) })).filter(
-      ({ effect }) => {
-        const hay = HAYSTACKS.get(effect) ?? ""
-        return words.every((w) => hay.includes(w))
-      }
-    )
+    if (words.length === 0) return everything
+    return everything.filter(({ effect }) => {
+      const hay = HAYSTACKS.get(effect) ?? ""
+      return words.every((w) => hay.includes(w))
+    })
   }, [query])
 
-  const current = results[Math.min(focus, results.length - 1)]
-  const currentIndex = current?.index
-  useEffect(() => {
-    if (open && currentIndex !== undefined) onFocusEffect(currentIndex)
-  }, [open, currentIndex, onFocusEffect])
-  // No reset on the way out: App remounts the sheet for each visit, and
-  // resetting here would flash the newest card into the view transition.
-  const close = onClose
-  const openEffect = onGo
+  const current = results[Math.min(selected, results.length - 1)]?.effect
+
+  const leaving = useRef(false)
+  const over = useRef<HTMLDivElement>(null)
+  const close = () => {
+    if (leaving.current) return
+    if (onLeave(grid.current)) {
+      leaving.current = true
+      const sheet = over.current?.closest("dialog")
+      for (const el of sheet?.querySelectorAll(".over-wall") ?? [])
+        el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" })
+    } else onClose(grid.current?.present(active) ?? false)
+  }
 
   return (
     <Sheet label="Archive" onClose={close} open={open} wide>
-      {/* The keys work wherever focus is, in the search box or on a card. */}
+      {/* The keys work wherever focus is, in the search box or on a tile. */}
       <div
         className="absolute inset-0"
+        ref={over}
         onKeyDown={(ev) => {
           if (ev.metaKey || ev.ctrlKey || ev.altKey) return
-          if (ev.key === "Enter" && current) {
+          const step = STEPS[ev.key]
+          if (ev.key === "Enter") {
             ev.preventDefault()
-            openEffect(current.index)
-          } else if (ev.key === "ArrowDown" || ev.key === "PageDown") {
+            grid.current?.open()
+          } else if (step && !(query && step[0] !== 0)) {
             ev.preventDefault()
-            track.current?.go(focus + 1)
-          } else if (ev.key === "ArrowUp" || ev.key === "PageUp") {
-            ev.preventDefault()
-            track.current?.go(focus - 1)
+            grid.current?.move(...step)
           }
         }}
       >
-        {/* A low glow in the colour of the card at the front. */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 transition-[background] duration-700"
-          style={{
-            background: current
-              ? `radial-gradient(70% 55% at 50% 42%, color-mix(in srgb, ${current.effect.accent} 16%, transparent), transparent 70%)`
-              : undefined,
-          }}
-        />
-
-        <ArchiveTrack
-          initial={query ? 0 : active}
+        <ArchiveGrid
+          all={WALL_ITEMS}
+          arriving={canTransition()}
+          initial={active}
           items={results}
-          onFocusChange={setFocus}
-          onOpen={openEffect}
-          ref={track}
+          onHome={close}
+          onIntent={(i) => preloadThree(FEED[i].create)}
+          onOpen={onGo}
+          onSelect={setSelected}
+          photo={left?.photo ?? null}
+          ref={grid}
+          screen={left?.screen ?? null}
         />
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 px-4 pt-4 pr-24 sm:px-6 sm:pt-6 sm:pr-28">
-          <label className="pointer-events-auto flex max-w-xl items-center gap-3 rounded-full border border-line bg-glass py-2 pr-4 pl-4 backdrop-blur-md focus-within:border-fg/50">
+        <div aria-hidden className="over-wall pointer-events-none absolute inset-x-0 top-0 h-32 bg-linear-to-b from-bg/90 to-transparent" />
+        <div className="over-wall pointer-events-none absolute inset-x-0 top-0 px-4 pt-4 pr-24 sm:px-6 sm:pt-6 sm:pr-28">
+          <label className="pointer-events-auto flex max-w-md items-center gap-3 h-11 rounded-full border border-line bg-bg/85 pr-4 pl-4 backdrop-blur-xl focus-within:border-fg/50">
             <span className="sr-only">Search the archive</span>
             <svg aria-hidden className="size-4 shrink-0 text-faint" fill="none" stroke="currentColor" viewBox="0 0 16 16">
               <circle cx="7" cy="7" r="5" />
@@ -847,48 +965,37 @@ function ArchiveSheet({
             <input
               autoComplete="off"
               // Focused when the sheet opens, so typing searches at once.
-              data-autofocus
+              data-autofocus={hasMouse() ? "" : undefined}
               className="w-full bg-transparent text-base outline-none placeholder:text-faint [&::-webkit-search-cancel-button]:appearance-none"
               onChange={(ev) => setQuery(ev.target.value)}
-              placeholder="Search by name, mood or technique"
+              placeholder={hasMouse() ? "Search by name, mood or technique" : "Name or mood"}
               spellCheck={false}
               type="search"
               value={query}
             />
-            <span className="meta shrink-0 text-faint tabular-nums">
+            {query ? (
+              <button className="meta shrink-0 translate-y-px text-dim leading-none hover:text-fg" onClick={() => setQuery("")} type="button">
+                Clear
+              </button>
+            ) : null}
+            <span className="meta shrink-0 translate-y-px text-faint leading-none tabular-nums">
               {results.length}/{FEED.length}
             </span>
           </label>
         </div>
 
         {current ? (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-6 px-4 pb-5 sm:px-6 sm:pb-7">
-            <a
-              className="pointer-events-auto group min-w-0 max-w-2xl"
-              href={current.href}
-              key={current.effect.id}
-              onClick={(ev) => {
-                if (isModifiedClick(ev)) return
-                ev.preventDefault()
-                openEffect(current.index)
-              }}
-            >
-              <span className="meta block text-faint">
-                <span style={{ color: current.effect.accent }}>No. {numberOf(current.effect)}</span>
-                {"  ·  "}
-                {current.effect.published ? formatDate(current.effect.published) : current.effect.category}
-              </span>
-              <span className="mt-2 block font-medium text-4xl leading-[0.95] tracking-tight sm:text-6xl">
-                {current.effect.name}
-              </span>
-              <span className="mt-2 line-clamp-2 block text-dim text-sm sm:text-base">{current.effect.tagline}</span>
-            </a>
-            <div className="meta hidden shrink-0 text-right text-faint sm:block">
-              <span className="text-fg tabular-nums">{String(focus + 1).padStart(2, "0")}</span>
-              {" / "}
-              <span className="tabular-nums">{String(results.length).padStart(2, "0")}</span>
-              <span className="mt-1 block">Scroll to ride · Enter to open</span>
-            </div>
+          // Fingers get the names under the tiles; there is no hover to describe.
+          <div className="over-wall pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-between gap-6 bg-linear-to-t from-bg from-20% via-bg/90 via-55% to-transparent px-6 pt-20 pb-6 [@media(hover:hover)]:flex">
+            <p className="min-w-0 max-w-3xl" key={current.id}>
+              <span className="block font-medium text-3xl leading-none tracking-tight">{current.name}</span>
+              <span className="mt-2 line-clamp-1 block text-dim text-sm">{current.tagline}</span>
+            </p>
+            <p className="meta shrink-0 text-right text-faint">
+              <span style={{ color: current.accent }}>No. {numberOf(current)}</span>
+              {"  ·  "}
+              {current.published ? formatDate(current.published) : current.category}
+            </p>
           </div>
         ) : (
           <p className="absolute inset-x-0 top-1/2 px-6 text-center text-dim">
@@ -898,6 +1005,7 @@ function ArchiveSheet({
             </button>
           </p>
         )}
+        <div aria-hidden className="pointer-events-none absolute inset-0" inert ref={copies} />
       </div>
     </Sheet>
   )

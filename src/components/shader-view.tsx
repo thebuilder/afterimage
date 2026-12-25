@@ -31,6 +31,8 @@ export interface ShaderViewProps extends React.ComponentProps<"div"> {
 
 /** How long a primed view renders off screen. Long enough to compile and settle. */
 const PRIME_MS = 700
+/** A scene still loading by then gets up to this long to arrive. */
+const PRIME_LIMIT_MS = 8000
 
 /**
  * A canvas bound to one effect.
@@ -89,9 +91,13 @@ export function ShaderView({
         handle.setActive(latest.current.active)
         // The clock for priming starts once the device is ours, not at mount,
         // so a slow adapter cannot use the whole window up before a frame.
-        window.setTimeout(() => {
-          if (!disposed) setPriming(false)
-        }, PRIME_MS)
+        const until = performance.now() + PRIME_LIMIT_MS
+        const settle = () => {
+          if (disposed) return
+          if (handle.drawn || performance.now() > until) setPriming(false)
+          else window.setTimeout(settle, 100)
+        }
+        window.setTimeout(settle, PRIME_MS)
       })
       .catch((err) => {
         console.error(`[shader-view:${effect.id}]`, err)

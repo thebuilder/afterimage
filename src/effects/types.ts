@@ -38,6 +38,8 @@ export interface EffectInstance {
   /** Called after the target changes size. */
   resize?(width: number, height: number): void
   dispose?(): void
+  /** False while frames are only a stand-in, such as a scene still loading. Absent means always real. */
+  readonly settled?: boolean
 }
 
 /** WGSL as Vite's loader hands it over, or as a plain string. */
