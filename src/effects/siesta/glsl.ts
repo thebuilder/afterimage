@@ -59,7 +59,7 @@ float blindVis(vec3 p) {
   float tb = (${f(BLIND_Z)} - p.z) / D.z;
   if (tb > 0.0 && vis > 0.0) {
     vec3 qb = p + D * tb;
-    float pen = (0.0015 + 0.0036 * tb) * uSoft + 0.7 * sb_foot;
+    float pen = (0.0015 + 0.0036 * tb) * uSoft + 1.35 * sb_foot;
     vec2 P2 = vec2(p.z, p.y);
     vec2 D2 = normalize(vec2(D.z, D.y));
     float k = floor((${f(SLAT_TOP)} - qb.y) / ${f(SLAT_PITCH)} + 0.5);
