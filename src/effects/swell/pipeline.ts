@@ -119,7 +119,7 @@ export function createSwell(setup: EffectSetup, src: SwellSources): EffectInstan
         aspect,
         time: t,
         // Rows count down a wide screen; a tall one keeps about 13 across.
-        rows: (inputs.controls.rows ?? 24) * Math.max(1, 0.55 / aspect),
+        rows: (inputs.controls.rows ?? 24) * Math.max(1, 0.46 / aspect),
         colour: inputs.controls.colour ?? 1,
         _p0: 0,
         _p1: 0,

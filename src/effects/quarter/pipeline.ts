@@ -131,7 +131,7 @@ export function createQuarter(setup: EffectSetup, src: QuarterSources): EffectIn
       for (let k = 0; k < MAX; k++) {
         const left = Math.abs(target[k] - angle[k])
         const turning = left > 0.05 || Math.abs(vel[k]) > 0.6
-        const want = turning ? RAISED : k === under ? 0.07 : 0
+        const want = turning ? RAISED : k === under ? 0.16 : 0
         rise[k] += (240 * (want - lift[k]) - (turning ? 24 : 19) * rise[k]) * h
         lift[k] += rise[k] * h
         if (lift[k] < 0) {

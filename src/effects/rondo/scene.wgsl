@@ -109,6 +109,19 @@ fn lead(d: vec2f, R: f32) -> f32 {
     let cable = vec3f(0.70, 0.30, 0.13) * weave * (0.10 + 0.95 * max(dot(n, KEY), 0.0));
     col = mix(col, cable, smoothstep(lw + 0.5 * px, lw - 0.5 * px, abs(ld)) * up);
   }
+  // It leaves the instrument through a ribbed rubber sleeve in a steel collar.
+  let sl = (r - edge) / dr;
+  if (up > 0.0 && sl > -0.1 && sl < 1.25 && abs(ld) < lw * 3.0) {
+    let collar = step(sl, 0.20);
+    let ribs = 0.5 + 0.5 * cos((sl - 0.20) * 48.0);
+    let sw = lw * mix(mix(1.95, 1.18, clamp((sl - 0.20) / 0.95, 0.0, 1.0)) - 0.16 * ribs, 2.35, collar);
+    let k = clamp(ld / sw, -1.0, 1.0);
+    let n = vec3f(vec2f(0.78, -0.62) * k, sqrt(max(1.0 - k * k, 0.0)));
+    let l = max(dot(n, KEY), 0.0);
+    let rubber = vec3f(0.055, 0.045, 0.060) * (0.25 + 1.1 * l) * mix(0.55, 1.15, 1.0 - ribs) + vec3f(0.10) * pow(l, 18.0);
+    let steel = vec3f(0.42, 0.37, 0.38) * (0.12 + 0.75 * l + 0.9 * pow(l, 24.0));
+    col = mix(col, mix(rubber, steel, collar), smoothstep(sw + 0.5 * px, sw - 0.5 * px, abs(ld)) * smoothstep(1.15, 1.15 - px / dr * 1.5, sl));
+  }
 
   // The disc's shade: tight where it stands, long and soft down to the right.
   let s1 = length(d - vec2f(0.030, -0.036)) - edge;
@@ -144,7 +157,7 @@ fn lead(d: vec2f, R: f32) -> f32 {
 
     // Their light on the metal round them, smooth from one to the next.
     let since = fract(ph - u + 1.0);
-    let lead_ = smoothstep(0.985, 1.0, since);
+    let lead_ = smoothstep(0.94, 1.0, since);
     face += face * vec3f(1.0, 0.62, 0.30) * 3.2 * (exp(-since * 22.0) * (1.0 - lead_) + lead_ * lead_) * exp(-pow(lp.y / (dr * 0.42), 2.0));
 
     // The pads.
@@ -178,7 +191,7 @@ fn lead(d: vec2f, R: f32) -> f32 {
         }
       }
     }
-    let band = smoothstep(-0.6, 0.0, ringF) * smoothstep(RINGS + 0.9, RINGS, ringF);
+    let band = smoothstep(-0.22, 0.05, ringF) * smoothstep(RINGS + 0.9, RINGS, ringF);
     face += face * spill * 2.6 * band + spill * 0.05 * band;
 
     if (ringF > -0.05 && ringF < RINGS + 0.05) {
@@ -202,9 +215,9 @@ fn lead(d: vec2f, R: f32) -> f32 {
       let sheen = pow(max(dot(nn, hvec), 0.0), 60.0) * 0.55 + pow(max(dot(nn, normalize(vec3f(0.55, -0.35, 1.0))), 0.0), 90.0) * 0.16;
       let grain = simplex2d(x * 420.0) * 0.02 * fine;
       let ncol = noteColour(floor(f32(hid) / 16.0));
-      var body = vec3f(0.47, 0.375, 0.36) * (0.10 + 0.30 * diff + grain) * light;
+      var body = vec3f(0.60, 0.515, 0.525) * (0.11 + 0.33 * diff + grain) * light;
       // Neighbours shine into the milk.
-      body += spill * 0.10 * (1.0 - lit);
+      body += spill * 0.15 * (1.0 - lit);
       // The hand passes under each column.
       let near = fract(ph - (f32(hid % 16) + 0.5) / STEPS + 0.5) - 0.5;
       body += vec3f(0.60, 0.44, 0.36) * exp(-pow(near * STEPS / 0.75, 2.0)) * 0.34;

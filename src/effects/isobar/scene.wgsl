@@ -11,6 +11,7 @@
 // never line up, and each dot draws the short tail it left behind it.
 import { EYE, LENS, RADIUS, SUN, fbm, globe, noise, pressure, rayAt, toChart, toScreen } from "./chart.wgsl";
 import { dither, filmic, hash21 } from "../../shaders/common.wgsl";
+import { advance, glyph } from "../../shaders/type.wgsl";
 
 struct View {
   res: vec2f,
@@ -47,34 +48,6 @@ fn ramp(s: f32) -> vec3f {
   return mix(col, vec3f(1.0, 0.20, 0.52), smoothstep(0.88, 1.1, s));
 }
 
-fn segDist(p: vec2f, a: vec2f, b: vec2f) -> f32 {
-  let ab = b - a;
-  let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
-  return length(p - a - ab * t);
-}
-
-/// Seven segment glyphs, as on a weather station: digits 0-9, 10 is H, 11 is
-/// L. p is in a 1 x 2 box, origin lower left. Returns distance to the strokes.
-fn glyph(p: vec2f, c: i32) -> f32 {
-  // Segment masks a..g (top, upper right, lower right, bottom, lower left,
-  // upper left, middle).
-  var m = array<u32, 12>(0x3Fu, 0x06u, 0x5Bu, 0x4Fu, 0x66u, 0x6Du, 0x7Du, 0x07u, 0x7Fu, 0x6Fu, 0x76u, 0x38u);
-  let k = m[c];
-  // A slight italic, as on a printed chart.
-  let q = vec2f(p.x - 0.12 * p.y, p.y);
-  var d = 1e5;
-  let x0 = 0.0;
-  let x1 = 1.0;
-  if ((k & 0x01u) != 0u) { d = min(d, segDist(q, vec2f(x0, 2.0), vec2f(x1, 2.0))); }
-  if ((k & 0x02u) != 0u) { d = min(d, segDist(q, vec2f(x1, 2.0), vec2f(x1, 1.0))); }
-  if ((k & 0x04u) != 0u) { d = min(d, segDist(q, vec2f(x1, 1.0), vec2f(x1, 0.0))); }
-  if ((k & 0x08u) != 0u) { d = min(d, segDist(q, vec2f(x0, 0.0), vec2f(x1, 0.0))); }
-  if ((k & 0x10u) != 0u) { d = min(d, segDist(q, vec2f(x0, 1.0), vec2f(x0, 0.0))); }
-  if ((k & 0x20u) != 0u) { d = min(d, segDist(q, vec2f(x0, 2.0), vec2f(x0, 1.0))); }
-  if ((k & 0x40u) != 0u) { d = min(d, segDist(q, vec2f(x0, 1.0), vec2f(x1, 1.0))); }
-  return d;
-}
-
 /// The label at one pressure centre: a big H or L and its pressure below,
 /// facing the reader. Coverage in x, a soft dark halo in y.
 fn label(at: vec2f, i: i32, px: f32) -> vec2f {
@@ -84,27 +57,29 @@ fn label(at: vec2f, i: i32, px: f32) -> vec2f {
   let size = 0.0215 * min(1.0, 0.55 + 0.45 * view.aspect);
   let o = (at - vec2f(c.x * view.aspect, 1.0 - c.y)) / size;
   if (abs(o.x) > 5.0 || o.y > 3.0 || o.y < -5.0) { return vec2f(0.0); }
-  let stroke = 0.15;
   let aa = px / size;
-  var d = glyph(o - vec2f(-0.5, -1.0), select(10, 11, s.z < 0.0)) - stroke;
-  // The pressure at the centre, three or four small digits under the letter.
-  let P = i32(round(pressure(s.xy, view.sys).x));
-  let n = select(3, 4, P >= 1000);
-  let small = 0.45;
-  let adv = 1.5;
-  let left = -0.5 * (f32(n) * adv - (adv - 1.0));
-  let so = (o - vec2f(0.0, -2.45)) / small;
-  var v = P;
-  for (var k = 0; k < 4; k++) {
-    if (k < n) {
-      let digit = v % 10;
-      v = v / 10;
-      // A one sits on the right of its box; centre it like the rest.
-      let gp = so - vec2f(left + f32(n - 1 - k) * adv - select(0.0, 0.4, digit == 1), 0.0);
-      d = min(d, (glyph(gp, digit) - stroke * 1.1) * small);
-    }
+  // The letter, cap height two units, centred on the system.
+  let letter = select(17, 21, s.z < 0.0);
+  let wide = select(0.72, 0.56, s.z < 0.0);
+  var d = (glyph((o + vec2f(0.0, 1.0)) / 2.0 + vec2f(wide * 0.5, 0.0), letter) - 0.068) * 2.0;
+  // The pressure at the centre, three or four small figures under it.
+  var v = i32(round(pressure(s.xy, view.sys).x));
+  var code = array<i32, 4>(-1, -1, -1, -1);
+  var run = 0.0;
+  for (var k = 3; k >= 0; k--) {
+    code[k] = select(-1, v % 10, v > 0);
+    if (v > 0) { run += advance(code[k]); }
+    v = v / 10;
   }
-  return vec2f(1.0 - smoothstep(-aa, aa, d), exp(-max(d, 0.0) * 2.6));
+  let small = 1.02;
+  let so = (o - vec2f(0.0, -2.55)) / small;
+  var x = -0.5 * (run - 0.24);
+  for (var k = 0; k < 4; k++) {
+    if (code[k] < 0) { continue; }
+    d = min(d, (glyph(so - vec2f(x, 0.0), code[k]) - 0.062) * small);
+    x += advance(code[k]);
+  }
+  return vec2f(1.0 - smoothstep(-aa, aa, d), exp(-max(d, 0.0) * 1.5));
 }
 
 /// Streaks from one layer of dots.
@@ -240,7 +215,7 @@ fn deck(p: vec2f, lift: f32) -> vec3f {
     }
     if (!hide) { lab = max(lab, label(at, i, px)); }
   }
-  col *= 1.0 - 0.42 * lab.y * view.flow.w;
+  col *= 1.0 - 0.62 * lab.y * view.flow.w;
 
   col = pow(filmic(col * 0.92), vec3f(1.0 / 2.2));
   col = mix(col, vec3f(0.99, 0.985, 0.97), lab.x * view.flow.w);

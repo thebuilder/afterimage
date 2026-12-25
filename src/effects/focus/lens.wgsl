@@ -418,12 +418,12 @@ fn beads(l: Lens, p: vec2f) -> vec3f {
     for (var i = -R; i <= R; i++) {
       let c = c0 + vec2f(f32(i), f32(j));
       let h = hash21(c + 131.0);
-      if (h > 0.42) { continue; }
+      if (h > 0.30) { continue; }
       let at = (c + vec2f(hash21(c + 17.0), hash21(c + 29.0))) * cell;
       if (at.y > PARAPET_Y - 0.012 || at.y < 0.0) { continue; }
       let e = 0.10 + 0.5 * pow(hash21(c + 61.0), 4.0);
       let twinkle = 0.85 + 0.15 * sin(l.time * 0.9 + h * 90.0);
-      sum += pointLight(l, p, at, D_PARAPET, e * twinkle, mix(vec3f(1.0, 0.62, 0.34), vec3f(0.75, 0.80, 1.0), step(0.32, h)), 0.0010, 1.0, 0.03);
+      sum += pointLight(l, p, at, D_PARAPET, e * twinkle, mix(vec3f(1.0, 0.62, 0.34), vec3f(0.75, 0.80, 1.0), step(0.22, h)), 0.0010, 1.0, 0.03);
     }
   }
   return sum;
@@ -452,7 +452,10 @@ fn beads(l: Lens, p: vec2f) -> vec3f {
   // The bodies cover what is behind them, then the lights shine on top.
   let body = tf.body * above;
   col = col * (1.0 - body.a) + body.rgb;
-  col += (carLights(l, p, false) + signals(l, p, false)) * above;
+  // A mile of headlights piles up at the end of the road; let it glow in
+  // its own colour rather than burn out.
+  let far = carLights(l, p, false);
+  col += (far / (1.0 + 0.55 * max(far.r, max(far.g, far.b))) * 1.25 + signals(l, p, false)) * above;
   // What every lens does with bright points at night: a veil of their light.
   col += textureSampleLevel(glow, samp, uv, 0.0).rgb * mix(0.35, 1.0, above);
   col += beads(l, p);

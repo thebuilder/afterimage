@@ -59,7 +59,11 @@ fn peaks(p: vec2f) -> f32 {
   let k0 = peaks(p);
   let gx = peaks(p + vec2f(e, 0.0)) - k0;
   let gy = peaks(p + vec2f(0.0, e)) - k0;
-  let land = smoothstep(-0.0015, 0.0015, h);
+  // Toward the limb a pixel takes in more ground than the noise is fine, so
+  // the finest detail has to go before it breaks up.
+  let near = smoothstep(0.0060, 0.0018, foot / max(dot(n, -rd), 0.05));
+  let ragged = 0.0015 + 0.010 * (1.0 - near);
+  let land = smoothstep(-ragged, ragged, h);
 
   // Sea: deep blue, lighter and greener over the shelves.
   let shelf = smoothstep(-0.075, 0.0, h);
@@ -73,10 +77,10 @@ fn peaks(p: vec2f) -> f32 {
   let high = smoothstep(0.022, 0.046, k0);
   var ground = mix(vec3f(0.185, 0.128, 0.076), vec3f(0.030, 0.060, 0.022), smoothstep(0.42, 0.60, wet));
   ground = mix(ground, vec3f(0.12, 0.085, 0.06), high * 0.8);
-  ground *= 0.7 + 0.6 * fbm(p * 22.0, 4);
-  let snow = smoothstep(0.98, 1.5, p.y + 1.2 * h + 0.25 * (fbm(p * 9.0, 5) - 0.5));
+  ground *= (0.7 + 0.6 * fbm(p * 22.0, 4)) * (1.0 + 0.55 * (fbm(p * 95.0 + 3.0, 4) - 0.5) * near);
+  let snow = smoothstep(0.98, 1.5, p.y + 1.2 * h + 0.25 * (fbm(p * 9.0, 3) - 0.5) + 0.10 * (fbm(p * 60.0, 3) - 0.5) * near);
   ground = mix(ground, vec3f(0.62, 0.68, 0.74), max(snow, smoothstep(0.045, 0.054, k0) * 0.7));
-  sea = mix(sea, vec3f(0.50, 0.58, 0.66), smoothstep(1.35, 1.75, p.y + 0.35 * (fbm(p * 12.0, 5) - 0.5)) * 0.8);
+  sea = mix(sea, vec3f(0.50, 0.58, 0.66), smoothstep(1.35, 1.75, p.y + 0.35 * (fbm(p * 12.0, 3) - 0.5)) * 0.8);
 
   // Mountains stand up into the low sun.
   let up = normalize(n + vec3f(-gx, -gy, 0.0) / e * 0.62 * land);
@@ -88,7 +92,11 @@ fn peaks(p: vec2f) -> f32 {
   // The sun on the water, spread by the waves.
   let hv = normalize(SUN - rd);
   let rough = 0.75 + 0.5 * fbm(p * 7.0 + 5.0, 4);
-  let glint = pow(max(dot(n, hv), 0.0), 90.0 * rough) * 0.55 + pow(max(dot(n, hv), 0.0), 14.0) * 0.055;
+  let ndh = max(dot(n, hv), 0.0);
+  // Wind lanes: smooth water flashes, ruffled water spreads the light thin.
+  let lanes = smoothstep(0.30, 0.70, fbm(p * vec2f(14.0, 34.0) + 2.0 * fbm(p * 6.0, 3), 5));
+  let flecks = pow(noise(p * 260.0) * noise(p * 171.0 + 40.0), 3.0) * near;
+  let glint = pow(ndh, 420.0) * 1.5 * (0.45 + 0.75 * lanes) + pow(ndh, 90.0 * rough) * 0.30 * (0.35 + 0.95 * lanes) + pow(ndh, 40.0) * flecks * 5.0 + pow(ndh, 14.0) * 0.045;
   col += warm * glint * (1.0 - land) * day;
 
   // Towns: clusters of light that thicken along the coast.

@@ -139,7 +139,7 @@ fn studio(r: vec3f) -> vec3f {
       i0 += pr[0] * w[i];
       i1 += pr[1] * w[i];
     }
-    let k = smoothstep(0.08, 0.4, zc) * view.colour;
+    let k = smoothstep(0.03, 0.20, zc) * view.colour;
     c0 = mix(INK, i0 / z, k);
     c1 = mix(PAPER, i1 / z, k);
   }
@@ -174,7 +174,10 @@ fn studio(r: vec3f) -> vec3f {
   col *= (vec3f(1.0, 0.965, 0.91) * dif * open * 1.55 + vec3f(0.22, 0.26, 0.34) * ao * (0.6 + 0.4 * n.z) + glowIn) * fall;
   let r = reflect(vec3f(0.0, 0.0, -1.0), n);
   let fres = 0.11 + 0.60 * pow(1.0 - n.z, 4.0);
-  col += studio(r) * fres * (0.45 + 0.55 * open) * mix(0.8, 1.0, ao);
+  // Only the taut skin is polished enough to mirror the lamps; round the
+  // foot, where it slackens, the sheen is broad and dull.
+  let taut = smoothstep(0.10, 0.42, zc);
+  col += mix(vec3f(0.10, 0.10, 0.105) * (0.3 + 0.7 * n.z), studio(r), taut) * fres * (0.45 + 0.55 * open) * mix(0.8, 1.0, ao);
   col *= 0.60;
   // Fine grain in the rubber breaks the gloss up.
   col *= 0.97 + 0.06 * vnoise(p * 520.0);

@@ -411,9 +411,10 @@ fn facadeLights(l: Lens, p: vec2f, side: i32) -> vec3f {
   let reach = min(coc(l, t), maxR) + 0.006;
   let dt = reach / (F * W) * 1.15;
   let z0 = 1.0 / (t + dt);
-  let z1 = 1.0 / max(t - dt, 1.0 / Z_END);
+  // A facade set back from the line is met a little further down the street.
+  let z1 = 1.28 / max(t - dt, 1.28 / Z_END);
   let g0 = colIndex(z0);
-  let g1 = min(colIndex(z1), g0 + 11.0);
+  let g1 = min(colIndex(z1), g0 + 14.0);
   let yc = CAM_H + q.y / (F * t);
   let dy = reach / (F * t) + 2.5;
   let j0 = max(-1.0, floor((yc - dy - SHOP_H) / STOREY));

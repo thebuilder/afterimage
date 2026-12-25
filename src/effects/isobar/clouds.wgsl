@@ -44,7 +44,9 @@ fn deck(p: vec2f, cover: f32, run: f32, shift: f32) -> vec2f {
   let lump = big + 0.16 * (small - 0.5);
   let puff = smoothstep(0.60, 0.80, small + 0.35 * (big - 0.5)) * smoothstep(0.38, 0.62, fbm(q * 2.1 + 90.0, 3)) * 0.42;
   let thick = max(smoothstep(0.80 - cover, 1.24 - cover, lump), puff * smoothstep(0.05, 0.22, cover));
-  let ice = smoothstep(0.50, 0.92, fbm(vec2f(q.x * 2.0 + q.y * 1.3, q.y * 7.0 - q.x * 3.0) + bend * 2.6 + 50.0, 5) + 0.30 * (cover - 0.35));
+  let ice = smoothstep(0.50, 0.92, fbm(vec2f(q.x * 2.0 + q.y * 1.3, q.y * 7.0 - q.x * 3.0) + bend * 2.6 + 50.0, 5) + 0.30 * (cover - 0.35))
+    // Combed out by the jet: streaky, with soft ragged ends and no straight edge.
+    * smoothstep(0.28, 0.66, fbm(q * vec2f(5.0, 8.0) + bend * 4.0 + 17.0, 5));
   return vec2f(thick, ice);
 }
 

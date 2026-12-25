@@ -27,7 +27,9 @@ const GAP = 0.021;
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
   let f = fract(p);
-  let u = f * f * (3.0 - 2.0 * f);
+  // Quintic: the slope runs on smoothly from cell to cell, or the contours
+  // would show a kink wherever they cross the lattice.
+  let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
   let o = vec2f(31.0, 57.0);
   return mix(mix(hash21(i + o), hash21(i + o + vec2f(1.0, 0.0)), u.x), mix(hash21(i + o + vec2f(0.0, 1.0)), hash21(i + o + vec2f(1.0, 1.0)), u.x), u.y);
 }
@@ -133,8 +135,11 @@ fn paper(u: f32) -> vec3f {
   }
   // Close under an edge hardly any of the room reaches the paper.
   let gapTo = max(level(k + 1.0) - h0 - dot(g, tilt * (k + 1.0)), 0.0) / gl;
-  let tuck = select(0.0, exp(-gapTo * 95.0), k < n);
-  let sunlit = mix(vec3f(0.40, 0.42, 0.50), vec3f(1.0), open) * (1.0 - 0.24 * tuck);
+  // Near the top of a hill the slope promises an edge that is not there; a
+  // look a little uphill tells whether the next sheet really begins.
+  let uphill = land(x + g / gl * min(gapTo * 1.5 + 0.004, 0.03) + tilt * (k + 1.0)) - level(k + 1.0);
+  let tuck = select(0.0, exp(-gapTo * 80.0) * smoothstep(-0.0025, 0.0025, uphill), k < n);
+  let sunlit = mix(vec3f(0.40, 0.42, 0.50), vec3f(1.0), open) * (1.0 - 0.36 * tuck);
 
   // Each sheet has sagged a little between its supports, and curls up toward
   // its cut edge: the side that leans to the light is paler.
@@ -147,7 +152,9 @@ fn paper(u: f32) -> vec3f {
     lit += 0.16 * facing * exp(-dist * 38.0);
   }
   // Cold pressed card: a tooth that the raking light finds, and long fibres.
-  let q = mat2x2f(0.829, 0.559, -0.559, 0.829) * x + k * vec2f(3.1, 1.7);
+  // Each sheet was cut out of the roll at its own angle.
+  let lie = k * 1.9 + 0.6;
+  let q = mat2x2f(cos(lie), sin(lie), -sin(lie), cos(lie)) * x + k * vec2f(3.1, 1.7);
   let fine = clamp(1.6 - px * 620.0, 0.25, 1.0) * view.cfg.z;
   let r = mat2x2f(0.921, -0.390, 0.390, 0.921) * q;
   let tooth = vnoise(q * 390.0) - vnoise(q * 390.0 + vec2f(-0.45, 0.55)) + vnoise(r * 250.0) - vnoise(r * 250.0 + vec2f(-0.3, 0.6));
@@ -158,7 +165,8 @@ fn paper(u: f32) -> vec3f {
   // The cut itself: white card through and through, bright on the lit side
   // and a dark line on the other.
   if (k > 0.0) {
-    let rim = 1.0 - smoothstep(0.6 * px, 0.6 * px + 0.0016, dist);
+    let thick = max(0.0024, 1.6 * px) * (0.75 + 0.5 * vnoise(x * 14.0 + k * 5.0));
+    let rim = 1.0 - smoothstep(thick - 0.5 * px, thick + 0.5 * px, dist);
     let core = mix(col * 0.72, mix(col, vec3f(1.0, 0.97, 0.91), 0.72) * mix(0.72, 1.0, open), smoothstep(-0.35, 0.55, facing));
     col = mix(col, core, rim * 0.85);
   }

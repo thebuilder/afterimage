@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface PapercutSources {
@@ -27,6 +28,7 @@ function spring(s: Spring, target: number, k: number, c: number, h: number) {
 
 export function createPapercut(setup: EffectSetup, src: PapercutSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
+  const edges = smoothEdges(setup)
   const tx: Spring = { x: 0, v: 0 }
   const ty: Spring = { x: 0, v: 0 }
   const rise: Spring = { x: 0, v: 0 }
@@ -83,8 +85,9 @@ export function createPapercut(setup: EffectSetup, src: PapercutSources): Effect
         cfg: [10, inputs.controls.colour ?? 1, 1, 0],
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
   }
 
-  return { render }
+  return { render, resize: edges.resize, dispose: edges.dispose }
 }

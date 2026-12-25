@@ -241,8 +241,10 @@ fn room(r: vec3f) -> vec3f {
       // Paint rubbed into the wood: the grain still reads through it.
       let thin = 0.80 + 0.34 * g;
       let walnut = MAPLE * vec3f(0.74, 0.66, 0.56) * (0.7 + 0.5 * g);
-      bc = mix(bc * thin, maple, bw);
-      fc = mix(fc * thin, select(maple * vec3f(0.93, 0.88, 0.8), walnut, bare), fw);
+      let thinB = select(thin, 0.90 + 0.17 * g, base == 3);
+      let thinF = select(thin, 0.90 + 0.17 * g, fig == 3);
+      bc = mix(bc * thinB, maple, bw);
+      fc = mix(fc * thinF, select(maple * vec3f(0.93, 0.88, 0.8), walnut, bare), fw);
       alb = mix(bc, fc, inside);
       gloss = mix(mix(0.9, 0.35, bw), mix(0.9, 0.35, fw), inside);
 
@@ -259,8 +261,10 @@ fn room(r: vec3f) -> vec3f {
       let wide = max(0.030, px);
       let ease = 1.0 - smoothstep(0.0, wide, rim);
       n = normalize(n + vec3f(side * ease * 0.95 * min(1.0, 0.03 / px), 0.0));
-      let rub = smoothstep(0.42, 0.72, vnoise(q * 11.0 + c * 5.0) * 0.6 + vnoise(q * 47.0 + c) * 0.4);
-      alb = mix(alb, maple * 1.05, ease * rub * 0.75);
+      // Corners take the knocks; along an edge there is only a chip now and then.
+      let corner = 1.0 - smoothstep(0.02, 0.20, 0.5 - min(abs(q.x), abs(q.y)));
+      let rub = smoothstep(0.70 - 0.24 * corner, 0.80 - 0.12 * corner, vnoise(q * 7.0 + c * 5.3) * 0.65 + vnoise(q * 31.0 + c * 3.1) * 0.35);
+      alb = mix(alb, maple * 1.05, smoothstep(0.1, 0.5, ease + 0.35 * corner * rub) * rub * 0.8 * step(rim, 0.045));
       let slit = 1.0 - smoothstep(0.004, 0.010 + px, rim);
       groove *= 1.0 - 0.72 * slit * (1.0 - min(b.y * 6.0, 1.0)) * min(1.0, 0.016 / px);
       // The tooth of the grain, faded before it goes below a pixel.
