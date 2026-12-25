@@ -490,6 +490,19 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         uz *= want / Math.max(m, 1e-3)
         aim.set(c * ux - s * uz + 0.2, 0, c * uz + s * ux - 0.2)
       }
+      // The berries on top are garnish: the thread is led round them, not through.
+      for (let pass = 0; pass < 4; pass++)
+        for (const [bx, bz, br, by] of BERRIES) {
+          if (by < TOP) continue
+          const dx = aim.x - bx - 1e-4, dz = aim.z - bz + 1e-4
+          const d = Math.hypot(dx, dz), clear = br + 1.0
+          if (d >= clear) continue
+          // Always toward the open side of the stack, so it never settles in among them.
+          const ox = dx / d - 0.75, oz = dz / d + 0.9
+          const o = Math.hypot(ox, oz) || 1
+          aim.x += (ox / o) * (clear - d + 0.05)
+          aim.z += (oz / o) * (clear - d + 0.05)
+        }
       const far = Math.hypot(aim.x, aim.z)
       if (far > 11.4) aim.multiplyScalar(11.4 / far)
       const steps = Math.max(1, Math.round(dt * 240))

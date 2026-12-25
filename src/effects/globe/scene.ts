@@ -65,6 +65,8 @@ varying vec2 vUv;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// Averaged as film would hold it, so one bright flake or flame never scatters grit.
+vec3 soft(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 float viewZ(float d) { float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
 float coc(vec2 uv) {
   float z = viewZ(texture2D(tDepth, uv).x);
@@ -72,10 +74,10 @@ float coc(vec2 uv) {
 }
 void main() {
   float c0 = coc(vUv);
-  vec3 acc = texture2D(tScene, vUv).rgb;
+  vec3 acc = soft(texture2D(tScene, vUv).rgb);
   float wsum = 1.0;
   if (c0 > 0.35) {
-    float ang = h(gl_FragCoord.xy) * 6.2831;
+    float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831;
     for (int i = 0; i < 28; i++) {
       float fi = float(i) + 0.5;
       float r = sqrt(fi / 28.0) * c0;
@@ -83,11 +85,12 @@ void main() {
       vec2 o = vec2(cos(a), sin(a)) * r * uTexel;
       float ci = coc(vUv + o);
       float w = smoothstep(r - 0.5, r + 0.5, ci + 0.5);
-      acc += texture2D(tScene, vUv + o).rgb * w;
+      acc += soft(texture2D(tScene, vUv + o).rgb) * w;
       wsum += w;
     }
   }
   vec3 c = acc / wsum;
+  c /= max(1.0 - max(c.r, max(c.g, c.b)), 0.05);
   c += texture2D(tBloom, vUv).rgb * 0.08;
   c = aces(c * 1.0);
   vec2 e = vUv * (1.0 - vUv);
@@ -993,10 +996,10 @@ vec3 roomIn(vec3 p, vec3 r) {
   vec3 c = vec3(0.030, 0.026, 0.026) + vec3(0.07, 0.035, 0.016) * smoothstep(0.1, -0.5, r.y);
   if (r.z > 0.02) {
     vec3 h = p + r * ((9.0 - p.z) / r.z);
-    float s = 0.03 + fwidth(h.y) * 0.8;
+    float s = 0.14 + fwidth(h.y) * 0.8;
     float pane = gslab(h.x, 2.4, 6.6, s) * gslab(h.y, 3.2, 9.4, s);
     pane *= 1.0 - gslab(h.x, 4.42, 4.58, s); pane *= 1.0 - gslab(h.y, 6.22, 6.38, s);
-    c += vec3(0.75, 0.95, 1.45) * pane * mix(0.55, 1.25, smoothstep(3.0, 9.4, h.y));
+    c += vec3(0.75, 0.95, 1.45) * pane * mix(0.12, 0.95, smoothstep(3.0, 9.4, h.y));
   }
   // The shade is a drum with light spilling out above and below.
   vec3 L = vec3(-4.6, 4.6, 3.4) - p; float b = dot(L, r);
@@ -1230,18 +1233,18 @@ varying vec3 vGW;`
   }
 
   // ---- Snow: instanced flakes, plus some silver glitter.
-  const snow = new Snow(5000, roofs)
+  const snow = new Snow(5600, roofs)
   const NGLIT = Math.floor(snow.n * 0.16)
   const NFLAKE = snow.n - NGLIT
-  const flakeGeo = new THREE.CircleGeometry(1, 6)
+  const flakeGeo = new THREE.CircleGeometry(1, 9)
   const flakes = new THREE.InstancedMesh(
     flakeGeo,
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.96, 1), emissive: new THREE.Color(0.1, 0.11, 0.13), roughness: 0.6, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.96, 1), emissive: new THREE.Color(0.26, 0.28, 0.32), roughness: 0.6, side: THREE.DoubleSide }),
     NFLAKE
   )
   const glitter = new THREE.InstancedMesh(
     flakeGeo,
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.92, 0.85), metalness: 1, roughness: 0.18, side: THREE.DoubleSide, envMapIntensity: 2.2 }),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.92, 0.85), emissive: new THREE.Color(0.14, 0.13, 0.11), metalness: 0.75, roughness: 0.2, side: THREE.DoubleSide, envMapIntensity: 2.2 }),
     NGLIT
   )
   flakes.frustumCulled = glitter.frustumCulled = false
@@ -1408,7 +1411,7 @@ varying vec3 vGW;`
         target.copy(hand).add(grab)
         target.y += 0.35 * Math.min(1, held / 0.18)
         target.x = THREE.MathUtils.clamp(target.x, -1.7, 1.7)
-        target.y = THREE.MathUtils.clamp(target.y, 0, 0.8)
+        target.y = THREE.MathUtils.clamp(target.y, 0, 0.52)
         target.z = 0
         // Held still, the wrist keeps it turning so the snow never drops at once.
         const still = Math.exp(-gVel.lengthSq() * 0.35) * Math.min(1, held / 0.4)
@@ -1445,6 +1448,8 @@ varying vec3 vGW;`
       globe.rotation.set(tilt.y, 0, tilt.x)
       globe.updateMatrixWorld()
       deskU.uGlobe.value.copy(gPos)
+      // Lifted off the wood its shadow opens up to the light of the room.
+      lamp.shadow.intensity = 1 - 0.5 * Math.min(1, gPos.y / 0.5)
 
       // What the water feels: the change in the globe's velocity, in its frame.
       tmp.subVectors(gVel, gPrevVel).multiplyScalar(vigour)
@@ -1461,7 +1466,7 @@ varying vec3 vGW;`
         if (snow.rest[i]) q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2 + (snow.axis[o] - 0.5) * 0.4)
         else q.setFromAxisAngle(axis.set(snow.axis[o], snow.axis[o + 1], snow.axis[o + 2]), snow.ang[i])
         const glit = i >= NFLAKE
-        const s = glit ? 0.0042 + (i % 5) * 0.0005 : 0.003 + ((i * 7) % 11) * 0.00025
+        const s = glit ? 0.0036 + (i % 5) * 0.0004 : 0.0042 + 0.0062 * (((i * 7) % 23) / 23) ** 2.2
         sc.set(s, s, s)
         m4.compose(pos3, q, sc)
         if (glit) glitter.setMatrixAt(i - NFLAKE, m4)

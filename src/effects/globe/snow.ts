@@ -72,7 +72,7 @@ export class Snow {
       // Most flakes drift down slowly; the glitter, last in the list, a little quicker.
       const glitter = i > n * 0.84
       this.sink[i] = (glitter ? 0.15 : 0.095) * (0.6 + 0.8 * this.rnd())
-      this.lift[i] = 0.12 + 0.2 * this.rnd()
+      this.lift[i] = 0.07 + 0.15 * this.rnd()
       let ax = this.rnd() - 0.5, ay = this.rnd() - 0.5, az = this.rnd() - 0.5
       const l = Math.hypot(ax, ay, az) || 1
       ax /= l; ay /= l; az /= l
@@ -163,7 +163,7 @@ export class Snow {
     if (wl > 2.4) for (let a = 0; a < 3; a++) this.swirl[a] *= 2.4 / wl
     const sl = Math.hypot(this.slosh[0], this.slosh[1], this.slosh[2])
     if (sl > 1.6) for (let a = 0; a < 3; a++) this.slosh[a] *= 1.6 / sl
-    this.energy = Math.min(1.4, this.energy * ke + dvl * 0.8)
+    this.energy = Math.min(1.4, this.energy * ke + dvl * 1.25)
 
     const u = [0, 0, 0]
     const { p, v, rest, n } = this
