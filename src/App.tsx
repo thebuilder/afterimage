@@ -1063,33 +1063,46 @@ const KEYS: ReadonlyArray<readonly [string, string]> = [
 ]
 
 function About({ open, onClose }: { open: boolean; onClose: () => void }) {
+  // Keys for a keyboard, the flick for fingers.
+  const mouse = hasMouse()
   return (
     <Sheet label="About Afterimage" onClose={onClose} open={open}>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-7 pb-16 sm:px-6 sm:pt-9">
         <p className="text-dim text-sm">About</p>
-        <h2 className="mt-4 max-w-3xl font-medium text-4xl tracking-tighter sm:text-6xl">
-          One live experiment at a time.
+        <h2 className="mt-4 max-w-3xl text-balance font-medium text-4xl tracking-tighter sm:text-6xl">
+          Live pictures you can touch.
         </h2>
         <p className="mt-6 max-w-2xl text-dim text-lg leading-relaxed">
-          Every screen is rendered live in your browser with WebGPU, not played back as video. The
-          newest is always on top, and a new one lands most days. Scroll for older ones, tune
-          them, or hide the interface and let one fill the screen.
+          Drag them, hold them, or just move across them. Each one is drawn live in your browser,
+          not played back as video, and a few make sound once you press. A new one lands most
+          days, and all {FEED.length} are in the Archive.
         </p>
+        {mouse ? null : (
+          <p className="mt-4 max-w-2xl text-dim leading-relaxed">
+            A quick flick up or down moves to the next picture.
+          </p>
+        )}
         <p className="mt-4 max-w-2xl text-dim leading-relaxed">
           Made by <InlineLink href="https://thebuilder.dk">thebuilder</InlineLink> with{" "}
-          <InlineLink href="https://vgpu.sh">vgpu</InlineLink>. The source and notes on
-          every effect are <InlineLink href={REPO}>on GitHub</InlineLink>.
+          <InlineLink href="https://vgpu.sh">vgpu</InlineLink> and{" "}
+          <InlineLink href="https://threejs.org">three.js</InlineLink>. The code is{" "}
+          <InlineLink href={REPO}>on GitHub</InlineLink>, with{" "}
+          <InlineLink href={`${REPO}/tree/main/docs/effects`}>notes on every picture</InlineLink>.
         </p>
 
-        <h3 className="mt-14 font-medium text-base">Keyboard</h3>
-        <dl className="mt-3 grid max-w-md">
-          {KEYS.map(([label, keys]) => (
-            <div className="flex justify-between border-line border-t py-2.5 text-sm" key={label}>
-              <dt className="text-dim">{label}</dt>
-              <dd className="text-fg">{keys}</dd>
-            </div>
-          ))}
-        </dl>
+        {mouse ? (
+          <>
+            <h3 className="mt-14 font-medium text-base">Keyboard</h3>
+            <dl className="mt-3 grid max-w-md">
+              {KEYS.map(([label, keys]) => (
+                <div className="flex justify-between border-line border-t py-2.5 text-sm" key={label}>
+                  <dt className="text-dim">{label}</dt>
+                  <dd className="text-fg">{keys}</dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        ) : null}
       </div>
     </Sheet>
   )

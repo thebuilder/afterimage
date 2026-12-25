@@ -1,7 +1,7 @@
 # Afterimage
 
-Live visual experiments in WGSL, one at a time, running on
-[vgpu](https://vgpu.sh).
+Live interactive pictures, one at a time, built with
+[vgpu](https://vgpu.sh) and [three.js](https://threejs.org).
 
 The site is a vertical feed of full-screen effects with scroll snapping, newest
 at the top. A new one lands most days: the first thirteen are the original
