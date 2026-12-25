@@ -64,6 +64,10 @@
   &::-webkit-scrollbar {
     display: none;
   }
+  /* Between screens a swipe scrolls, whatever the effect under it does with touches. */
+  &[data-moving] canvas {
+    touch-action: pan-y !important;
+  }
 }
 
 /*

@@ -329,6 +329,14 @@ export async function mountStage(
     touch.mode = "press"
     entry.pressed = true
   }
+  // By the event's own clock: during a transition the page is busy, handlers run
+  // late, and by the wall clock every flick would be too slow to be one.
+  const isFlick = (ev: PointerEvent) => {
+    if (!touch || touch.mode === "swipe") return false
+    const dx = ev.clientX - touch.x0
+    const dy = ev.clientY - touch.y0
+    return ev.timeStamp - touch.t0 < DECIDE_MS && Math.abs(dy) > FLICK_PX && Math.abs(dy) > 1.5 * Math.abs(dx)
+  }
   const scroller = (): HTMLElement | null => {
     for (let p = canvas.parentElement; p; p = p.parentElement) {
       const o = getComputedStyle(p).overflowY
@@ -340,10 +348,17 @@ export async function mountStage(
     if (!touch) return
     window.clearTimeout(touch.timer)
     touch.mode = "swipe"
+    entry.pressed = false
     entry.gesture++
     const s = scroller()
-    // Snap points do the rest: one screen up or down, the way a swipe would.
-    s?.scrollBy({ top: (dy < 0 ? 1 : -1) * s.clientHeight, behavior: "smooth" })
+    if (!s) return
+    // To the next screen's own place, not one screen further than here: if the
+    // feed is off a screen, a relative scroll carries that offset along forever.
+    const r = canvas.getBoundingClientRect()
+    const own = s.scrollTop + r.top - s.getBoundingClientRect().top
+    const at = (s.scrollTop - own) / r.height
+    const to = dy < 0 ? Math.floor(at + 0.02) + 1 : Math.ceil(at - 0.02) - 1
+    s.scrollTo({ top: own + to * r.height, behavior: "smooth" })
   }
   const endTouch = (tap: boolean) => {
     if (!touch) return
@@ -365,10 +380,11 @@ export async function mountStage(
 
   const onPointerDown = (ev: PointerEvent) => {
     if (ev.pointerType === "touch" && entry.effect.touch === "drag") {
-      if (touch) return
+      // Between screens a touch belongs to the feed; see use-landing.ts.
+      if (touch || canvas.closest("[data-moving]")) return
       canvas.setPointerCapture(ev.pointerId)
       entry.gesture++
-      touch = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, t0: performance.now(), mode: "pending", timer: 0 }
+      touch = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, t0: ev.timeStamp, mode: "pending", timer: 0 }
       touch.timer = window.setTimeout(beginPress, DECIDE_MS)
       updateFromEvent(ev)
       return
@@ -381,13 +397,14 @@ export async function mountStage(
     updateFromEvent(ev)
   }
   const onPointerMove = (ev: PointerEvent) => {
-    if (touch && ev.pointerId === touch.id && touch.mode === "pending") {
+    if (touch && ev.pointerId === touch.id && isFlick(ev)) {
+      swipe(ev.clientY - touch.y0)
+    } else if (touch && ev.pointerId === touch.id && touch.mode === "pending") {
       const dx = ev.clientX - touch.x0
       const dy = ev.clientY - touch.y0
       const vertical = Math.abs(dy) > 1.5 * Math.abs(dx)
       if (vertical && Math.abs(dy) > FLICK_PX) {
-        if (performance.now() - touch.t0 < DECIDE_MS) swipe(dy)
-        else beginPress()
+        beginPress()
       } else if (!vertical && Math.hypot(dx, dy) > 10) {
         beginPress()
       }

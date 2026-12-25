@@ -168,6 +168,18 @@ compiled in the middle of a frame, and nothing notices the rest.
 - The blur shown until an effect has drawn is its Archive thumb. The built HTML
   carries the same one, so keep `index.html` and `Screen` in step.
 
+## Scrolling
+
+The feed must come to rest on a screen, and scroll snapping alone does not see to
+it: a touch can stop a scripted scroll halfway, and a `touch: "drag"` effect keeps
+the touches that would have moved it on. `src/lib/use-landing.ts` does the rest.
+
+- `data-moving` on the feed means it is between screens. Until it lands, every
+  canvas gives its touches back to the browser and drag effects ignore them.
+- Scroll to a screen, never by a distance. `scrollBy` one screen from an offset
+  lands on the same offset, every time, in a browser that does not snap it.
+- Time gestures by `event.timeStamp`. Handlers run late during a transition.
+
 ## The Archive
 
 One WebGL2 canvas draws the whole wall (`src/archive/`), under a transparent

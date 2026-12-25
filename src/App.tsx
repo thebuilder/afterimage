@@ -12,8 +12,9 @@ import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
 import { photograph } from "@/lib/stage"
 import { thumbUrl } from "@/lib/thumb"
+import { useLanding } from "@/lib/use-landing"
 import { useMounted } from "@/lib/use-mounted"
-import { cn } from "@/lib/utils"
+import { cn, prefersReducedMotion } from "@/lib/utils"
 
 const REPO = "https://github.com/thebuilder/afterimage"
 const BASE_TITLE = "Afterimage | One live experiment at a time"
@@ -90,7 +91,6 @@ const fadeCopies = (host: HTMLElement | null, parts: ReadonlyArray<Element | nul
 const canTransition = () =>
   typeof document.startViewTransition === "function" && !prefersReducedMotion()
 
-const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches
 
 export default function App() {
   const [status, setStatus] = useState<GpuStatus>({ state: "idle" })
@@ -130,6 +130,8 @@ export default function App() {
   const sections = useRef<Array<HTMLElement | null>>([])
 
   const effect = FEED[active]
+
+  useLanding(feedRef)
 
   // Building effects while someone is browsing is what made the Archive stutter,
   // so while it is open only the one they choose is built, by `mount`.
