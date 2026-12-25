@@ -168,7 +168,7 @@ fn brass(p: vec2f) -> vec3f {
     if (on > 0.0) {
       let m = brass(vec2f((s.x - r.z) / r.y, (s.y - r.x) / r.y));
       let around = spill(row, s, 2.6);
-      var shelf = m * around * 0.82 + m * m * 0.008;
+      var shelf = m * around * 0.82 + m * m * (0.008 + 0.045 * total);
       if (y < lipAt) {
         let l = (lipAt - y) / 0.30;
         // The rolled lip catches a long bright line, broken up by dents.
@@ -256,7 +256,6 @@ fn brass(p: vec2f) -> vec3f {
 
       // The flame, seen through the glass until it clears the rim.
       let fl = flame(vec2f(bend.x, q.y - wick), c, seed, bl);
-      body += fl * pow(tint, vec3f(0.10));
       let ember = smoothstep(wick - 0.09, wick - 0.01, q.y) * min(L, 1.0);
       body = mix(body, mix(vec3f(0.022, 0.009, 0.005), vec3f(2.4, 0.62, 0.10), ember), onWick * 0.88);
 
@@ -277,7 +276,7 @@ fn brass(p: vec2f) -> vec3f {
 
       // The mouth: over the front rim you look down onto the far inside wall.
       let mouth = smoothstep(front - aa, front + aa, q.y);
-      let inside = col * tint * 0.35 * (1.0 - min(L, 1.0)) + tint * L * (0.14 + 0.80 * exp(-abs(q.x) * 1.9)) * mix(1.0, 0.22, smoothstep(front, back, q.y)) + tint * other * 0.05 + fl;
+      let inside = col * tint * 0.35 * (1.0 - min(L, 1.0)) + tint * L * (0.14 + 0.80 * exp(-abs(q.x) * 1.9)) * mix(1.0, 0.22, smoothstep(front, back, q.y)) + tint * other * 0.05;
       body = mix(body, inside, mouth);
       let rimF = exp(-pow((q.y - front) / (0.028 + aa * 0.7), 2.0));
       let rimB = exp(-pow((q.y - back + 0.02) / (0.022 + aa * 0.7), 2.0));
@@ -286,6 +285,8 @@ fn brass(p: vec2f) -> vec3f {
       body *= 1.0 - 0.55 * smoothstep(0.80, 0.98, abs(xr)) * (1.0 - mouth);
       col = mix(col, body, inCup);
     }
+    // The flame itself is laid over glass and air alike, so the rim never cuts it.
+    if (abs(q.x) < 1.2 && c.y > 0.0) { col += flame(vec2f(q.x, q.y - wick), c, seed, bl) * mix(vec3f(1.0), pow(tint, vec3f(0.10)), inCup); }
 
     // What rises over the rim: the tip of the flame, its halo, and smoke.
     for (var k = -1; k <= 1; k++) {
@@ -293,7 +294,7 @@ fn brass(p: vec2f) -> vec3f {
       let at = vec2f(q.x - f32(k) * SPACING * r.y / R, y);
       let sd = hash21(vec2f(f32(c0 + k) + 0.5, f32(row) + 11.0));
       let w2 = 0.72 + 0.42 * sd + 0.22;
-      if (at.y > TALL + e * sqrt(max(1.0 - at.x * at.x, 0.0)) - 0.02 || abs(at.x) > 1.0) {
+      if (k != 0 && (at.y > TALL + e * sqrt(max(1.0 - at.x * at.x, 0.0)) - 0.02 || abs(at.x) > 1.0)) {
         col += flame(vec2f(at.x, at.y - w2), cc, sd, bl);
       }
       let hd = at - vec2f(cc.x * 0.5, w2 + 0.6);

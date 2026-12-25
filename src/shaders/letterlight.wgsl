@@ -273,8 +273,10 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let raw = warm * mix(1.0, hollow, 0.85) + cool;
     let v = 1.32 * pow(1.0 - exp(-raw * 1.20), 1.75);
     let rim = 1.0 - abs(dot(n, rd));
+    // Even the deepest hollow holds a faint letter, or it would read as a gap.
+    let ebb0 = smoothstep(-0.95, -0.60, pos.y);
     // The ramp is laid out so equal steps of light look like equal steps of ink.
-    let lvl = max(floor(pow(v, 0.80) * RAMP * 0.94 + churn), select(-1.0, 1.0, v > 0.035));
+    let lvl = max(floor(pow(v, 0.80) * RAMP * 0.94 + churn), select(-1.0, 1.0, ebb0 > 0.2));
     let share = warm / max(warm + cool, 1e-3);
     ink = mix(COLD, TYPE, smoothstep(0.10, 0.75, share));
     if (rim > 0.80 && v > 0.10) {
@@ -285,7 +287,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
       bright = 0.40 + 0.75 * v;
     } else if (lvl >= 0.0) {
       id = u32(min(lvl, RAMP - 1.0));
-      bright = 0.15 + 1.20 * smoothstep(0.0, 1.15, v);
+      bright = 0.21 + 1.14 * smoothstep(0.0, 1.15, v);
     }
     haze = ink * v * v * 0.125;
     // The bust thins out into loose type instead of ending.

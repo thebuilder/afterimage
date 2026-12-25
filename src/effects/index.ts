@@ -836,7 +836,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Print",
     tagline: "A three-ink risograph sunset, slipping out of register under your hand.",
     summary:
-      "A fluorescent risograph poster where every tone is made of dots. Move the pointer and the three plates slide out of register while a loupe shows the dots up close.",
+      "A fluorescent risograph poster of a sunset over water, every tone made of dots. Move the loupe to read them up close while the three plates slide out of register, and press to knock the drums apart.",
     explanation: [
       { title: "Separate", body: "The picture is drawn as three tones, one for each ink, the way a printer splits artwork into plates." },
       { title: "Screen", body: "Each tone becomes a field of dots on its own tilted grid, bigger where the ink is darker." },
@@ -844,8 +844,8 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     rationale: {
       idea: "A risograph poster of a sunset, printed in three fluorescent inks that slip out of register under your hand.",
-      firstSeconds: "Warm and tactile: a light paper ground and bright dots, the opposite of the dark glowing heroes around it, with ripples moving on the sea.",
-      interaction: "The plates part as the pointer moves, showing how the colours are built, and a loupe magnifies the dots so the print becomes the picture.",
+      firstSeconds: "Warm and tactile: a light paper ground and bright dots, the opposite of the dark glowing heroes around it, with hills across the water, a boat with a tanned sail and ripples moving on the sea.",
+      interaction: "The plates part as the pointer moves, showing how the colours are built, and a loupe magnifies the dots so the print becomes the picture. A press jolts the drums and they shudder back into place.",
       headline: "The bare paper in the sky and margins. Dark type reads on it like ink on a real poster.",
       nearest: "Lowlight Harbor, which also imitates an old medium and also sets a sun over water. That one is a dark screen in sixteen colours; this is ink on paper, and the only light-ground effect so far.",
       risks: "The loupe could feel like a demo trick, and a large Register makes it look broken rather than printed. Dense dots can shimmer when scaled down on a phone.",
@@ -853,7 +853,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     technical: {
       insight: "Real misregistration is the whole plate moving, so each ink samples both the artwork and its dot grid through the same offset.",
       pipeline: [
-        "single pass · procedural art separated into three tones, three rotated cosine halftone screens, subtractive overprint, magnifier",
+        "single pass · procedural art separated into three tones, three rotated cosine halftone screens, subtractive overprint, a turned ring and glass over the magnified print",
       ],
       techniques: [
         "AM halftone screening",
@@ -915,7 +915,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     },
     accent: "#e8c79a",
     controls: [
-      ctl("size", "Type size", 48, 140, 1, 96),
+      ctl("size", "Type size", 48, 150, 1, 112),
       ctl("lamp", "Lamp", 0.4, 1.8, 0.01, 1),
       ctl("spin", "Spin", 0, 3, 0.01, 1),
     ],
@@ -1180,7 +1180,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Heat",
     tagline: "A black liquid crystal film that blooms through the spectrum wherever it is touched.",
     summary:
-      "A creased sheet of glossy thermochromic film that runs through rust, gold, green, blue and violet wherever it is warmed. Trail a finger, or press to leave a whole hand cooling on it.",
+      "A crumpled sheet of black thermochromic foil that runs through rust, gold, green, blue and violet wherever it is warmed. Trail a finger, or press to leave a whole hand cooling on it.",
     explanation: [
       { title: "Remember the heat", body: "The sheet keeps a temperature for every patch. A touch adds heat, it spreads a little sideways through the film, and it slowly bleeds away into the room." },
       { title: "Press a hand", body: "A palm is not evenly warm and does not touch evenly. The pads of the fingers and the mound of the thumb press hard, the creases and the hollow of the palm hardly at all, and the film climbs toward skin temperature and stops." },
@@ -1188,18 +1188,18 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     rationale: {
       idea: "A black thermochromic film that holds the heat of a touch as colour, blooming through the spectrum where it is warmed and fading back to black as it cools.",
-      firstSeconds: "Black gloss with a window in it, then an unseen palm presses flat and lifts, leaving a handprint in vivid nested bands, creases and all, that slowly cools from violet to rust and is gone.",
+      firstSeconds: "Crushed black foil full of broken window light, then an unseen palm presses flat and lifts, leaving a handprint in vivid nested bands, creases and all, that slowly cools from violet to rust and is gone.",
       interaction: "The pointer is a warm fingertip, and how long you linger is the colour. Press and a whole hand goes down where you are. Every mark cools back through the spectrum, so you are drawing with time.",
       headline: "The black film on the left. The unseen hand only presses right of centre, and everything it leaves fades to black, so the left stays clear.",
       nearest: "Misted, the other surface that remembers your touch. Misted wipes fog away to reveal a street behind; here nothing is revealed, the touch itself becomes the image, and its colour tells how warm and how recent it was.",
-      risks: "A plain heat map would read as a thermal camera, so the film is an object: folded, puckered, glossy, with a window lying across it. A cartoon hand would cheapen it, so the print has real proportions, pads, joints and palm lines, and blurs as the heat spreads.",
+      risks: "A plain heat map would read as a thermal camera, so the film is an object: a crumpled metal foil whose every facet mirrors the room, with the colour lying in it. A cartoon hand would cheapen it, so the print has real proportions, pads, joints and palm lines, and blurs as the heat spreads.",
     },
     technical: {
       insight: "Letting the film climb toward a skin temperature, instead of adding heat, means a press can be as long as you like: the print saturates at the colours of a hand and never burns out.",
       pipeline: [
         "cpu · pointer strokes joined only within one gesture; an unseen hand presses a palm on a timer while nobody touches, and a press lays one under the pointer",
         "fragment · heat step on a capped grid: diffusion, exponential cooling, segment-shaped fingertip deposit, palm print with pads, joints and palm lines",
-        "fragment · thirteen-stop liquid crystal palette, honeycomb of microcapsules, folds and puckers in relief, gloss with two windows and a lamp",
+        "fragment · crumpled foil from three sizes of Voronoi facet, each mirroring two windows and a lamp, stained by a thirteen-stop liquid crystal palette",
       ],
       techniques: [
         "ping-pong simulation",
@@ -1207,10 +1207,10 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "signed distance fields",
         "thermochromic palette",
         "contact pressure map",
-        "height-map relief",
+        "faceted foil normals",
       ],
       notes:
-        "Heat lives in an rgba16float ping-pong buffer capped at 900 pixels on its long edge. Each frame it is mixed toward its neighbours, multiplied down by an exponential cooling term, and nudged to exactly zero. A fingertip deposits heat along the segment from the last pointer position, divided by the segment's length so slow strokes run hot, with a small floor so a swipe still shows. A palm is a distance field: a block no wider than the four fingers that fan out of its knuckle arc, and a thumb leaving low on its side. A second function says how firmly the skin lies at each point, with the pads bulging and the joints, the heart and head lines and the hollow of the palm lifted clear; heat climbs toward skin temperature times that pressure. The present pass runs heat through thirteen stops and round the spectrum a second time at the top. The film itself has been folded in quarters and opened again, so a height function gives it ridges and slack that break up the windows mirrored in its gloss.",
+        "Heat lives in an rgba16float ping-pong buffer capped at 900 pixels on its long edge. Each frame it is mixed toward its neighbours, multiplied down by an exponential cooling term, and nudged to exactly zero. A fingertip deposits heat along the segment from the last pointer position, divided by the segment's length so slow strokes run hot, with a small floor so a swipe still shows. A palm is a distance field: three pads, four fingers that fan out of its knuckle arc, and a thumb leaving low on its side. A second function says how firmly the skin lies at each point, with the pads bulging and the joints, the heart and head lines and the hollow of the palm lifted clear; heat climbs toward skin temperature times that pressure. The present pass runs heat through thirteen stops and round the spectrum a second time at the top. The foil is crushed: Voronoi cells at three sizes each tip a slightly dished plane their own way, so every facet finds a different piece of the room, and the creases between them glint.",
       source: "src/effects/thermo",
     },
     accent: "#3fc6b4",

@@ -69,7 +69,7 @@ fn fluid(p: vec2f) -> f32 {
 /// Field strength of the magnet below the plinth.
 fn fieldAt(p: vec2f) -> f32 {
   let d = p - params.magnet;
-  return params.field * exp(-dot(d, d) / 0.050);
+  return params.field * exp(-dot(d, d) / 0.074);
 }
 
 /// Height of the fluid surface, 0 on the table.
@@ -96,10 +96,12 @@ fn height(p: vec2f) -> f32 {
   let back = c / cells;
   let foot = params.magnet + vec2f(cs.x * back.x - cs.y * back.y, cs.y * back.x + cs.x * back.y);
   let strong = fieldAt(foot) * (0.94 + 0.12 * hash21(round(c * 2.0) + 7.0));
-  let grow = smoothstep(0.16, 0.80, strong);
+  let up = smoothstep(0.14, 0.74, strong);
+  // Below a certain strength a spike is only a swelling, never a pimple.
+  let grow = up * mix(0.35, 1.0, up);
   let inside = smoothstep(-0.005, -0.060, fluid(foot));
   // A concave cone: wide skirt that melts into its neighbours, needle tip.
-  let d = clamp(length(q - c) * 1.88, 0.0, 1.0);
+  let d = clamp(length(q - c) * mix(1.70, 1.88, up), 0.0, 1.0);
   // The very tip is a small round bead, as surface tension leaves it.
   let k = 1.0 - min(sqrt(d * d + 0.0020), 1.0);
   let cone = k * k * (0.62 + 0.38 * k * k * k) ;

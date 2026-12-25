@@ -50,9 +50,11 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 /// The palm is no wider than the four fingers that grow from its top edge,
 /// and narrows a little toward the wrist.
 fn hand(q: vec2f) -> f32 {
-  let taper = 1.0 + 0.22 * clamp(-(q.y + 0.02) / 0.09, 0.0, 1.0);
-  let pd = abs(vec2f(q.x * taper, q.y + 0.006)) - vec2f(0.019, 0.038);
-  var d = length(max(pd, vec2f(0.0))) + min(max(pd.x, pd.y), 0.0) - 0.038;
+  // Three pads make the palm: the row under the fingers, the mound of the
+  // thumb, and the longer one down the other side to the heel.
+  var d = finger(q, vec2f(-0.030, 0.031), vec2f(0.028, 0.029), 0.0275, 0.0255);
+  d = smin(d, finger(q, vec2f(-0.026, 0.006), vec2f(-0.017, -0.047), 0.0300, 0.0265), 0.020);
+  d = smin(d, finger(q, vec2f(0.026, 0.016), vec2f(0.017, -0.052), 0.0275, 0.0245), 0.020);
   // Knuckles sit in a gentle arc along the palm's top edge; the fingers fan
   // out, and each bends a little toward the middle one.
   d = smin(d, digit(q, vec2f(-0.040, 0.054), vec2f(-0.052, 0.102), vec2f(-0.055, 0.149), 0.0174, 0.0142), 0.012);
@@ -84,7 +86,7 @@ fn skin(q: vec2f) -> f32 {
       let first = select(0.36, 0.30, i == 4);
       let second = select(0.70, 0.62, i == 4);
       let bow = off * off * 60.0;
-      keep = 1.0 - (select(0.11, 0.0, i == 4) * exp(-pow((h - first + bow) / 0.040, 2.0)) + 0.10 * exp(-pow((h - second + bow) / 0.036, 2.0))) * smoothstep(0.02, 0.14, h);
+      keep = 1.0 - (select(0.42, 0.0, i == 4) * exp(-pow((h - first + bow) / 0.040, 2.0)) + 0.40 * exp(-pow((h - second + bow) / 0.032, 2.0))) * smoothstep(0.02, 0.14, h);
       // The pads bulge between the joints.
       keep *= 0.97 + 0.03 * cos((h - 0.88) * 19.0);
     }
@@ -99,7 +101,7 @@ fn skin(q: vec2f) -> f32 {
     var open = 1.0 - taper * (0.26 * exp(-pow(heart / 0.0017, 2.0)) + 0.22 * exp(-pow(head / 0.0015, 2.0)) + 0.26 * exp(-pow(life / 0.0017, 2.0)) * smoothstep(-0.056, -0.038, q.x));
     // The hollow of the palm barely touches.
     let hollow = q - vec2f(0.004, -0.010);
-    open *= 1.0 - 0.34 * exp(-dot(hollow, hollow) / 0.00080);
+    open *= 1.0 - 0.62 * exp(-dot(hollow * vec2f(1.35, 0.8), hollow * vec2f(1.35, 0.8)) / 0.00062);
     keep = mix(keep, open, palm);
   }
   return max(keep, 0.12);

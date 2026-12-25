@@ -65,7 +65,11 @@ fn facets(p: vec2f, seed: f32) -> vec3f {
   let ta = vec2f(hash21(a + seed + 21.0), hash21(a * 1.21 + seed + 33.0)) * 2.0 - 1.0;
   let tb = vec2f(hash21(b + seed + 21.0), hash21(b * 1.21 + seed + 33.0)) * 2.0 - 1.0;
   let k = 0.5 * smoothstep(0.035, 0.0, edge);
-  return vec3f(mix(ta, tb, k), edge);
+  // No plane is quite flat: each is dished a little, so a reflection runs
+  // across it instead of filling it.
+  let ca = (p - pa) * (0.9 + 1.3 * hash21(a + seed + 51.0));
+  let cb = (p - pb) * (0.9 + 1.3 * hash21(b + seed + 51.0));
+  return vec3f(mix(ta + ca, tb + cb, k), edge);
 }
 
 /// The room in the metal: tall windows with hard edges over a dark ceiling,
@@ -75,22 +79,22 @@ fn room(r: vec2f) -> vec3f {
   let x = abs(abs(q.x + 0.10) - 0.30);
   let pane = smoothstep(0.300, 0.040, x) * smoothstep(1.05, 0.55, abs(q.y - 0.10)) * mix(0.5, 1.2, smoothstep(-0.7, 0.7, q.y));
   let l = (q - vec2f(1.05, -0.30)) * vec2f(1.0, 1.5);
-  let lamp = smoothstep(0.62, 0.15, length(l));
+  let lamp = smoothstep(1.30, 0.0, length(l));
   let floor_ = smoothstep(-0.2, -1.2, q.y);
-  return vec3f(0.84, 0.95, 1.12) * pane * 1.9 + vec3f(1.25, 0.74, 0.38) * lamp * 1.2 + vec3f(0.30, 0.34, 0.42) * (0.75 + 0.6 * q.y) + vec3f(0.12, 0.075, 0.05) * floor_;
+  return vec3f(0.84, 0.95, 1.12) * pane * 1.9 + vec3f(1.05, 0.86, 0.66) * lamp * 0.8 + vec3f(0.30, 0.34, 0.42) * (0.75 + 0.6 * q.y) + vec3f(0.12, 0.075, 0.05) * floor_;
 }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = vec2f((uv.x - 0.5) * view.aspect, 0.5 - uv.y);
   // Big planes from being folded, smaller ones from being crushed, and fine
   // wrinkles that come thick in some places and hardly at all in others.
-  let warp = vec2f(simplex2d(p * 1.6 + 3.0), simplex2d(p * 1.6 - 8.0)) * 0.10;
+  let warp = vec2f(simplex2d(p * 1.6 + 3.0), simplex2d(p * 1.6 - 8.0)) * 0.035;
   let much = smoothstep(-0.45, 0.55, simplex2d(p * 1.05 + 31.0));
   let f1 = facets(TURN * (p + warp) * vec2f(3.3, 2.5), 3.0);
-  let f2 = facets((p + warp * 0.7) * vec2f(7.0, 9.4) + f1.xy * 0.10, 17.0);
-  let f3 = facets(TURN * p * vec2f(25.0, 18.0) + f2.xy * 0.18, 41.0);
+  let f2 = facets((p + warp * 0.7) * vec2f(4.4, 5.8) + f1.xy * 0.10, 17.0);
+  let f3 = facets(TURN * p * vec2f(15.0, 11.0) + f2.xy * 0.18, 41.0);
   let roll = vec2f(simplex2d(p * 2.4 + 12.0), simplex2d(p * 2.4 - 5.0));
-  let g = f1.xy * 0.17 + f2.xy * (0.07 + 0.13 * much) + f3.xy * (0.025 + 0.075 * much) + roll * 0.10;
+  let g = f1.xy * 0.20 + f2.xy * (0.09 + 0.10 * much) + f3.xy * (0.015 + 0.055 * much) + roll * 0.10;
 
   // Where a crease stands up it lifts off the warmth beneath it.
   let px1 = 2.2 * 1.5 / view.res.y;
@@ -113,12 +117,12 @@ fn room(r: vec2f) -> vec3f {
   let ink = crystal(t);
   let warm = smoothstep(0.08, 0.30, t);
   let lean = dot(g, vec2f(-0.60, 0.80));
-  let steel = seen * vec3f(0.088, 0.093, 0.106) + vec3f(0.007, 0.008, 0.011);
+  let steel = seen * vec3f(0.066, 0.070, 0.082) + vec3f(0.007, 0.008, 0.011);
   var col = mix(steel, ink * (0.52 + 0.60 * min(lit, 1.6)) * clamp(1.0 + lean * 0.9, 0.55, 1.5), warm);
   col += seen * seen * 0.030 * warm;
   // Creases: the coating has cracked along them and the bare metal glints.
-  let glint = smoothstep(0.012 + px1, 0.0, f1.z) * (0.35 + 0.65 * smoothstep(-0.2, 0.6, simplex2d(p * 7.0 + 2.0))) + 0.55 * smoothstep(0.012 + px1 * 2.0, 0.0, f2.z) * much * smoothstep(0.0, 0.6, simplex2d(p * 9.0 - 4.0));
-  col += vec3f(0.80, 0.88, 1.0) * glint * (0.05 + 0.32 * smoothstep(-0.2, 0.7, lean + 0.4 * lit));
+  let glint = smoothstep(0.007 + px1, 0.0, f1.z) * (0.55 * smoothstep(-0.2, 0.6, simplex2d(p * 7.0 + 2.0))) + 0.55 * smoothstep(0.012 + px1 * 2.0, 0.0, f2.z) * much * smoothstep(0.0, 0.6, simplex2d(p * 9.0 - 4.0));
+  col += vec3f(0.80, 0.88, 1.0) * glint * (0.02 + 0.50 * smoothstep(-0.2, 0.7, lean + 0.4 * lit));
 
   col *= 1.0 - 0.45 * smoothstep(0.45, 1.05, length((uv - vec2f(0.55, 0.48)) * vec2f(1.1, 1.0)));
   col = pow(filmic(col * 1.12), vec3f(1.0 / 1.55));
