@@ -450,6 +450,8 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const deskMat = std({ map: tex.desk.map, roughnessMap: tex.desk.data, roughness: 1 }, 0.3)
   const frameMat = std({ color: new THREE.Color(0.62, 0.6, 0.55), roughness: 0.5 }, 0.3)
   const slatMat = std({ color: new THREE.Color(0.56, 0.42, 0.27), roughness: 0.55 }, 0.25)
+  // Thin wood with the sky behind it: the shaded side glows a little instead of going black.
+  slatMat.emissive = new THREE.Color(0.17, 0.115, 0.065)
   const cordMat = std({ color: new THREE.Color(0.55, 0.5, 0.42), roughness: 0.9 }, 0.1)
   const glaze = phys({ color: new THREE.Color(1, 1, 1), vertexColors: true, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.06 }, 0.35)
   const mugMat = phys({ color: new THREE.Color(1, 1, 1), vertexColors: true, roughness: 0.5, clearcoat: 0.8, clearcoatRoughness: 0.12 }, 0.7)

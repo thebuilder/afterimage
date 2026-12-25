@@ -263,7 +263,7 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
 // Distance to the nearest petal; how far out along it, and which one.
 float vaneAt(vec3 q, out float t, out float ang) {
   float y = clamp(q.y, -0.84, 0.84);
-  float rm = 0.58 * sqrt(max(1.0 - (y / 0.86) * (y / 0.86), 0.0)) * (0.72 + 0.28 * cos(y * 1.87));
+  float rm = 0.48 * sqrt(max(1.0 - (y / 0.86) * (y / 0.86), 0.0)) * (0.72 + 0.28 * cos(y * 1.87));
   float rho = length(q.xz);
   t = rho / max(rm, 0.02);
   ang = atan(q.z, q.x) - q.y * 1.6 - t * t * 0.35;
@@ -304,7 +304,7 @@ const BALL_FRAG = /* glsl */ `
       float turn_ = smoothstep(-0.09, 0.09, sin(ang + 0.785) * sin(ang - 0.785));
       vec3 other = vVane.w < 1.5 ? vVane.rgb : vVane.w < 2.5 ? vec3(0.86, 0.84, 0.78) : mix(vVane.rgb, vec3(0.95, 0.78, 0.30), 0.6);
       vec3 base = mix(vVane.rgb, other, turn_);
-      base *= 0.82 + 0.3 * sin(q.y * 23.0 + t * 9.0 + ang) * 0.5;
+      base *= 0.90 + 0.05 * sin(q.y * 17.0 + t * 7.0 + ang);
       float face = abs(dot(g, vSunB));
       petals = base * (uSunCol * vLit * (0.62 + 0.8 * face) + vec3(0.16, 0.15, 0.15));
     }
