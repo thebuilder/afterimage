@@ -613,6 +613,11 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     // The sill, painted white.
     c += vec3(0.10, 0.11, 0.14) * slab(h.y, 0.22, 0.42, s) * slab(h.x, -4.7, 4.7, s);
   }
+  // The red curtain at its side, before the wall goes dark.
+  if (r.z < -0.01) {
+    vec3 k = p + r * ((-4.4 - p.z) / r.z);
+    c += vec3(0.075, 0.022, 0.014) * slab(k.x, -7.4, -4.3, 0.5) * slab(k.y, 0.0, 6.0, 0.3);
+  }
   // The glass, then the turned foot with its collar.
   vec3 o = vec3(uGlobe.x, uGlobe.y + 1.12, uGlobe.z) - p;
   float b = max(dot(o, r), 0.0), d = length(o - r * b), sb = 0.02 + b * 0.12 * rough;
@@ -882,7 +887,7 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
     g.add(mug, handle)
     mug.castShadow = handle.castShadow = true
     mug.receiveShadow = true
-    g.position.set(2.1, 0, -2.9)
+    g.position.set(1.9, 0, -2.95)
     g.rotation.y = 2.4
     g.scale.setScalar(1.45)
     scene.add(g)
@@ -994,12 +999,15 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
 float gslab(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * smoothstep(b + s, b - s, x); }
 vec3 roomIn(vec3 p, vec3 r) {
   vec3 c = vec3(0.030, 0.026, 0.026) + vec3(0.07, 0.035, 0.016) * smoothstep(0.1, -0.5, r.y);
-  if (r.z > 0.02) {
-    vec3 h = p + r * ((9.0 - p.z) / r.z);
-    float s = 0.14 + fwidth(h.y) * 0.8;
-    float pane = gslab(h.x, 2.4, 6.6, s) * gslab(h.y, 3.2, 9.4, s);
-    pane *= 1.0 - gslab(h.x, 4.42, 4.58, s); pane *= 1.0 - gslab(h.y, 6.22, 6.38, s);
-    c += vec3(0.75, 0.95, 1.45) * pane * mix(0.12, 0.95, smoothstep(3.0, 9.4, h.y));
+  // The window behind you, up on the right shoulder of the ball, bent round it; dusk outside, a lit room below.
+  vec3 wa = normalize(vec3(0.70, 0.60, 0.39)), wr = normalize(cross(vec3(0.0, 1.0, 0.0), wa)), wu = cross(wa, wr);
+  float wd = dot(r, wa);
+  if (wd > 0.2) {
+    vec2 h = vec2(dot(r, wr), dot(r, wu)) / wd;
+    float s = 0.018 + fwidth(h.y);
+    float pane = gslab(h.x, -0.34, 0.34, s) * gslab(h.y, -0.52, 0.52, s);
+    pane *= 1.0 - gslab(h.x, -0.022, 0.022, s); pane *= 1.0 - gslab(h.y, 0.10, 0.145, s); pane *= 1.0 - gslab(h.y, -0.24, -0.195, s);
+    c += mix(vec3(1.7, 1.25, 0.85), vec3(1.9, 2.5, 3.9), smoothstep(-0.4, 0.3, h.y)) * pane * (0.55 + 0.45 * smoothstep(-0.5, 0.6, h.y + h.x * 0.4));
   }
   // The shade is a drum with light spilling out above and below.
   vec3 L = vec3(-4.6, 4.6, 3.4) - p; float b = dot(L, r);
@@ -1014,6 +1022,9 @@ vec3 roomIn(vec3 p, vec3 r) {
     vec3 h = p + r * ((-4.8 - p.z) / r.z);
     c += vec3(0.09, 0.12, 0.22) * gslab(h.x, -4.5, 4.5, 0.4) * gslab(h.y, 0.4, 5.7, 0.4);
   }
+  // The candle beside it runs up the near edge as a warm line.
+  vec3 fl = vec3(-1.72, 0.95, -2.75) - p;
+  c += vec3(3.4, 1.7, 0.55) * pow(max(dot(normalize(fl), r), 0.0), 26.0) + vec3(0.30, 0.14, 0.05) * pow(max(dot(normalize(fl), r), 0.0), 4.0);
   return c;
 }
 varying vec3 vGW;`
@@ -1239,7 +1250,7 @@ varying vec3 vGW;`
   const flakeGeo = new THREE.CircleGeometry(1, 9)
   const flakes = new THREE.InstancedMesh(
     flakeGeo,
-    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.96, 1), emissive: new THREE.Color(0.26, 0.28, 0.32), roughness: 0.6, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.96, 1), emissive: new THREE.Color(0.13, 0.14, 0.17), roughness: 0.6, side: THREE.DoubleSide }),
     NFLAKE
   )
   const glitter = new THREE.InstancedMesh(
@@ -1466,7 +1477,7 @@ varying vec3 vGW;`
         if (snow.rest[i]) q.setFromAxisAngle(axis.set(1, 0, 0), -Math.PI / 2 + (snow.axis[o] - 0.5) * 0.4)
         else q.setFromAxisAngle(axis.set(snow.axis[o], snow.axis[o + 1], snow.axis[o + 2]), snow.ang[i])
         const glit = i >= NFLAKE
-        const s = glit ? 0.0036 + (i % 5) * 0.0004 : 0.0042 + 0.0062 * (((i * 7) % 23) / 23) ** 2.2
+        const s = glit ? 0.0036 + (i % 5) * 0.0004 : 0.0030 + 0.0092 * (((i * 7) % 61) / 61) ** 3.6
         sc.set(s, s, s)
         m4.compose(pos3, q, sc)
         if (glit) glitter.setMatrixAt(i - NFLAKE, m4)
