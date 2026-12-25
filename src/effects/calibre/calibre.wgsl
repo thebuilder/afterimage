@@ -244,7 +244,10 @@ fn polished(base: vec3f, n: vec3f, p: vec2f, h: f32, e: f32) -> vec3f {
   let k = normalize(vec3f(-0.5, 0.6, 0.62));
   let hk = normalize(k + v);
   let R = reflect(-v, n);
-  let env = 0.05 + 0.4 * smoothstep(0.2, 0.95, dot(R, k)) + 0.12 * smoothstep(0.0, 1.0, R.z);
+  // A window in the room, so a polished slope flips from dark to bright.
+  let w = R.xy - vec2f(-0.46, 0.52);
+  let pane = smoothstep(0.30, 0.25, abs(w.x)) * smoothstep(0.24, 0.19, abs(w.y)) * smoothstep(0.012, 0.03, abs(w.x));
+  let env = 0.04 + 0.55 * pane + 0.4 * smoothstep(0.2, 0.95, dot(R, k)) + 0.12 * smoothstep(0.0, 1.0, R.z);
   let spec = pow(max(dot(n, hv), 0.0), e) * 3.0 * att + pow(max(dot(n, hk), 0.0), e) * 0.6;
   return base * (env + spec + max(dot(n, l), 0.0) * 0.08 * att);
 }
@@ -253,7 +256,7 @@ fn polished(base: vec3f, n: vec3f, p: vec2f, h: f32, e: f32) -> vec3f {
 
 /// Perlage: overlapping spots of circular graining, each laid over the last.
 fn plate(p: vec2f) -> vec3f {
-  let s = 0.046;
+  let s = 0.034;
   let rad = s * 0.8;
   let cell = floor(p / s);
   var best = -1e9;
@@ -279,9 +282,39 @@ fn plate(p: vec2f) -> vec3f {
   let n = normalize(vec3f(-q / rad * 0.12, 1.0));
   let grain = 0.95 + 0.05 * sin(r * 1500.0 + bh * 6.0);
   let seam = smoothstep(0.9, 1.0, rn);
-  let base = vec3f(0.3, 0.3, 0.315) * grain * (1.0 - 0.12 * seam);
+  let base = vec3f(0.56, 0.375, 0.215) * grain * (1.0 - 0.18 * seam);
   // Kept quieter than the bridges: perlage is the backdrop, not the subject.
-  return mix(base * 0.3, brushed(base, T, n, p, 0.0, 140.0), 0.55);
+  return mix(base * 0.22, brushed(base, T, n, p, 0.0, 140.0), 0.62);
+}
+
+/// The case round the movement: a dark gap, a polished slope, a ring of
+/// brushed gold held by six screws, and a rounded bezel that falls away.
+fn caseRing(p: vec2f, pd: f32) -> vec3f {
+  let q = p - PC;
+  let r = length(q);
+  let out = q / r;
+  let along = vec2f(-out.y, out.x);
+  let gold = vec3f(0.98, 0.60, 0.36);
+  let dark = vec3f(0.010, 0.008, 0.008);
+  var c = dark;
+  // Slope down to the movement.
+  let slope = polished(gold, normalize(vec3f(-out * 0.85, 0.62)), p, 0.03, 120.0);
+  c = mix(c, slope, smoothstep(0.012 - PX, 0.012 + PX, pd));
+  let grain = 0.94 + 0.06 * sin(r * 2300.0) * clamp(1.0 - PX * 500.0, 0.0, 1.0);
+  let flat1 = brushed(gold * 0.82 * grain, along, vec3f(0.0, 0.0, 1.0), p, 0.05, 120.0);
+  c = mix(c, flat1, smoothstep(0.034 - PX, 0.034 + PX, pd));
+  c *= 1.0 - 0.55 * exp(-pow((pd - 0.034) / 0.0010, 2.0));
+  // A turned groove, then the bezel.
+  let u = clamp((pd - 0.128) / 0.105, 0.0, 1.0);
+  let nb = normalize(vec3f(out * (-0.65 + 2.3 * u), 0.72));
+  let bezel = polished(gold, nb, p, 0.05, 90.0) * (1.0 - 0.55 * u);
+  c = mix(c, bezel, smoothstep(0.128 - PX, 0.128 + PX, pd));
+  c *= 1.0 - 0.85 * exp(-pow((pd - 0.126) / 0.0022, 2.0));
+  c = mix(c, dark, smoothstep(0.232 - PX, 0.232 + PX, pd));
+  // Six screws, let into the flat.
+  let a = atan2(out.y, out.x) + 0.62;
+  let k = round(a / (TAU / 6.0)) * (TAU / 6.0) - 0.62;
+  return screw(c, p, PC + vec2f(cos(k), sin(k)) * (PR + 0.081), 0.05, 0.026);
 }
 
 /// Côtes de Genève: wide bands, each brushed in shallow arcs and slightly crowned.
@@ -377,10 +410,10 @@ fn contact(d: f32) -> f32 {
   let lc = normalize(LAMP - vec3f(p, 0.02));
   let o = lc.xy / max(lc.z, 0.3);
 
-  // Outside the movement: black velvet, shaded by the plate's edge.
+  // Outside the movement: the gold case that holds it.
   let pd = length(p - PC) - PR;
-  var col = vec3f(0.012, 0.011, 0.012) * (0.85 + 0.15 * hash21(floor(p * 900.0)));
-  col *= 1.0 - 0.7 * smoothstep(0.06, 0.0, pd);
+  var col = vec3f(0.0);
+  if (pd > -PX) { col = caseRing(p, pd); }
   var hc = 0.0;
   if (pd < PX) {
     var pc = plate(p);
@@ -552,7 +585,7 @@ fn contact(d: f32) -> f32 {
   // A soft falloff to the corners, as in a macro photograph.
   let vg = length(uv - 0.5);
   col *= 1.0 - 0.45 * smoothstep(0.35, 0.85, vg);
-  col = filmic(col * 1.3);
+  col = filmic(col * 1.35);
   col += (hash21(uv * params.res + fract(params.time) * 17.0) - 0.5) / 255.0;
   return vec4f(col, 1.0);
 }
