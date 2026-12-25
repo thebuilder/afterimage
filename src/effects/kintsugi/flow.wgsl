@@ -3,13 +3,13 @@
 // where gold has just arrived and still molten. Each step gold moves one
 // texel along the fracture, losing a little, so a pour runs a fair way and
 // then stops; set gold slowly sinks back over half a minute.
-import { fracture, bowl } from "./cracks.wgsl";
+import { fracture, EDGE } from "./cracks.wgsl";
 
 struct Flow {
-  pour: vec4f,     // pointer: x, y, radius, strength
+  pour: vec4f,     // the hand: x, y on the plan, radius, strength
   drip: vec4f,     // the bowl's own pour when idle: x, y, radius, strength
-  aspect: f32,
-  texel: f32,      // one texel in screen heights
+  flood: vec4f,    // a press: x, y, how far its front has run, strength
+  texel: f32,      // one texel in plan units
   time: f32,
   dt: f32,
   init: f32,
@@ -27,15 +27,14 @@ fn rnd(p: vec2f) -> f32 {
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let size = vec2f(textureDimensions(state));
   let ip = vec2i(uv * size);
-  let p = vec2f(uv.x * flow.aspect, 1.0 - uv.y);
+  let p = (uv * 2.0 - 1.0) * EDGE;
   var c = textureLoad(state, ip, 0);
   var mask = c.g;
   if (flow.init > 0.5) {
-    let b = bowl(flow.aspect);
-    mask = select(0.0, 1.0, fracture(p).d < flow.texel * 1.25 && length(p - b.xy) < b.z * 0.985);
+    mask = select(0.0, 1.0, fracture(p).d < flow.texel * 1.25);
     // Half the mends are old ones, already set.
-    let old = sin(p.x * 5.1 + 1.0) * sin(p.y * 6.3 + 0.4) + 0.6 * sin(p.x * 9.0 - p.y * 7.0);
-    c = vec4f(smoothstep(-0.15, 0.25, old), 0.0, 0.0, 0.0);
+    let old = sin(p.x * 3.1 + 1.0) * sin(p.y * 3.8 + 0.4) + 0.6 * sin(p.x * 5.4 - p.y * 4.2);
+    c = vec4f(smoothstep(-0.55, -0.15, old), 0.0, 0.0, 0.0);
   }
   if (mask < 0.5) { return vec4f(0.0, 0.0, 0.0, 1.0); }
 
@@ -49,10 +48,10 @@ fn rnd(p: vec2f) -> f32 {
     }
   }
   var gold = c.r;
-  var heat = c.b * exp(-flow.dt / 1.4);
+  var heat = c.b * exp(-flow.dt / 2.0);
   // Flow is uneven: a texel takes the gold on most steps, not all.
   let go = rnd(vec2f(ip) + flow.seed) < 0.78;
-  let fed = best - (0.004 / flow.reach) * (flow.texel * 540.0);
+  let fed = best - (0.004 / flow.reach) * (flow.texel * 300.0);
   if (go && fed > gold + 0.01) {
     heat = max(heat, min(1.0, fed * 1.4));
     gold = fed;
@@ -67,6 +66,13 @@ fn rnd(p: vec2f) -> f32 {
   if (dd < flow.drip.z) {
     gold = max(gold, flow.drip.w);
     heat = max(heat, flow.drip.w);
+  }
+  // A press melts everything it passes: gold everywhere behind the front, and
+  // the front itself still glowing.
+  let df = length(p - flow.flood.xy);
+  if (df < flow.flood.z) {
+    gold = max(gold, flow.flood.w);
+    heat = max(heat, flow.flood.w * smoothstep(flow.flood.z - 0.45, flow.flood.z - 0.05, df));
   }
   // Set gold slowly sinks back, so the bowl never fills for good.
   gold = max(gold - flow.dt / 60.0 * smoothstep(0.3, 0.0, heat), 0.0);

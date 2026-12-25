@@ -1,16 +1,19 @@
-// The bowl's fractures, shared by the gold sim and the picture. Main breaks
-// are the edges of a warped Voronoi pattern, with some edges left whole so
-// the network has dead ends and long runs like a real break. Positions are
-// in screen heights.
+// The bowl's fractures and its shape, shared by the gold sim and the picture.
+// Main breaks are the edges of a warped Voronoi pattern, with some edges left
+// whole so the network has dead ends and long runs like a real break.
+//
+// Everything lives on the bowl's "plan": the glaze peeled off and laid flat, so
+// a direction from the middle is a direction round the bowl and the distance is
+// measured along the clay. 1 is the rim.
 
-export const SCALE: f32 = 3.6;
+const SCALE: f32 = 3.6;
 
-/// Where the bowl stands, seen from straight above: middle and radius, in screen
-/// heights. It runs off the right on a wide screen and off both sides on a tall one.
-export fn bowl(aspect: f32) -> vec3f {
-  let wide = smoothstep(0.7, 1.4, aspect);
-  return vec3f(aspect * mix(0.52, 0.655, wide), mix(0.60, 0.50, wide), mix(0.335, 0.60, wide));
-}
+/// The plan runs a little past the rim, so gold carries on over the lip.
+export const EDGE: f32 = 1.16;
+
+/// Plan units to the units the fracture pattern was drawn in.
+const PLAN: f32 = 0.60;
+const PLACE: vec2f = vec2f(1.05, 0.50);
 
 /// A break: how far to the nearest one, and a pair of numbers that belong to
 /// the shard this point lies on.
@@ -39,10 +42,10 @@ fn warp(p: vec2f) -> vec2f {
   return p * SCALE + (vec2f(a, b) - 0.5) * 1.1;
 }
 
-/// Nearest main fracture, in screen heights. Where breaks meet the distance is
+/// Nearest main fracture, in plan units. Where breaks meet the distance is
 /// rounded off, so gold pools there the way a liquid does.
-export fn fracture(p: vec2f) -> Break {
-  let q = warp(p);
+export fn fracture(at: vec2f) -> Break {
+  let q = warp(at * PLAN + PLACE);
   let n = floor(q);
   let f = fract(q);
   var mg = vec2f(0.0);
@@ -77,12 +80,12 @@ export fn fracture(p: vec2f) -> Break {
       }
     }
   }
-  return Break(max(ed, 0.0) / SCALE, h22(n + mg + 90.0) - 0.5);
+  return Break(max(ed, 0.0) / (SCALE * PLAN), h22(n + mg + 90.0) - 0.5);
 }
 
 /// Distance to the fine crazing in the glaze (never carries gold).
 export fn crazing(p: vec2f) -> f32 {
-  let q = p * 19.0 + vec2f(vn(p * 7.0), vn(p * 7.0 + 5.0)) * 0.8;
+  let q = p * 24.0 + vec2f(vn(p * 5.0), vn(p * 5.0 + 5.0)) * 0.9;
   let n = floor(q);
   let f = fract(q);
   var d1 = 8.0;
@@ -95,5 +98,5 @@ export fn crazing(p: vec2f) -> f32 {
       if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
     }
   }
-  return (d2 - d1) * 0.5 / 19.0;
+  return (d2 - d1) * 0.5 / 24.0;
 }

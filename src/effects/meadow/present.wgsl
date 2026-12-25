@@ -1,5 +1,5 @@
-// The meadow with the sun going down behind it: hazy hills, and six rows of
-// grass, oats and poppies from the far slope to stems right against the lens.
+// The meadow with the sun going down behind it: hazy hills, and five rows of
+// grass, barley, wheat, brome and poppies from the far slope to the near bank.
 // Every blade is bent by the wind and by the hand's memory in the spring
 // texture, and the light comes through it, not off it.
 import { hash21, filmic, dither } from "../../shaders/common.wgsl";
@@ -51,33 +51,46 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
   let t = view.time;
   let toSun = (s - view.sun) * vec2f(1.0, 1.15);
   let sunD = length(toSun);
-  let gold = vec3f(1.0, 0.62, 0.22);
+  let gold = vec3f(1.0, 0.50, 0.14);
 
   // Sky: amber at the hills, rose, then a clear dusty blue, with a few long
   // clouds lit from underneath.
   let hgt = clamp((s.y - 0.34) / 0.66, 0.0, 1.0);
-  var col = mix(vec3f(1.12, 0.60, 0.24), vec3f(0.92, 0.48, 0.36), smoothstep(0.0, 0.30, hgt));
-  col = mix(col, vec3f(0.42, 0.40, 0.56), smoothstep(0.18, 0.62, hgt));
-  col = mix(col, vec3f(0.17, 0.26, 0.48), smoothstep(0.50, 1.05, hgt));
+  var col = mix(vec3f(0.86, 0.33, 0.085), vec3f(0.70, 0.29, 0.20), smoothstep(0.0, 0.30, hgt));
+  col = mix(col, vec3f(0.33, 0.29, 0.44), smoothstep(0.18, 0.62, hgt));
+  col = mix(col, vec3f(0.11, 0.19, 0.40), smoothstep(0.50, 1.05, hgt));
   let q = vec2f(s.x - 0.7, 1.0) / (hgt + 0.20);
   let puff = fbm(q * vec2f(0.55, 1.5) + vec2f(t * 0.006, 4.0)) + 0.35 * (fbm(q * vec2f(2.0, 6.0) + vec2f(t * 0.010, 1.0)) - 0.5);
   let cover = smoothstep(0.47, 0.72, puff) * smoothstep(0.02, 0.16, hgt);
-  let lit = mix(vec3f(0.50, 0.33, 0.42), vec3f(1.45, 0.72, 0.36), clamp(exp(-sunD * 1.5) * 1.4 + (0.62 - puff) * 1.4, 0.0, 1.0));
+  let lit = mix(vec3f(0.34, 0.21, 0.31), vec3f(1.30, 0.46, 0.17), clamp(exp(-sunD * 1.5) * 1.4 + (0.62 - puff) * 1.4, 0.0, 1.0));
   col = mix(col, lit, cover * 0.72);
-  col += gold * (0.95 * exp(-sunD * 3.2) + 0.9 * exp(-sunD * 11.0)) * view.glow;
+  col += gold * (0.42 * exp(-sunD * 3.0) + 1.0 * exp(-sunD * 11.0)) * view.glow;
   // The disc has no edge to speak of: it is only where the glare is hottest,
   // redder and squashed where it sits in the haze.
   let round = length(s - view.sun);
   let sink = smoothstep(-0.05, 0.05, s.y - view.sun.y);
-  col += mix(vec3f(2.6, 0.95, 0.24), vec3f(4.2, 2.6, 1.05), sink) * smoothstep(0.050, 0.030, round);
+  col += mix(vec3f(2.2, 0.62, 0.10), vec3f(4.6, 2.3, 0.62), sink) * smoothstep(0.046, 0.034, round) * (1.0 - 0.35 * smoothstep(0.0, 0.040, round));
   col += vec3f(1.5, 0.66, 0.20) * exp(-max(round - 0.034, 0.0) * 24.0) * 0.8 * view.glow;
 
-  // Two ridges of hills, the near one wooded, sunk in light.
-  for (var i = 0; i < 3; i++) {
+  // Four ridges, each a step darker and warmer than the one behind, the near
+  // ones carrying hedges and single trees, all sunk in lit haze at the foot.
+  for (var i = 0; i < 4; i++) {
     let f = f32(i);
-    let top = 0.375 - 0.020 * f + (0.070 - 0.018 * f) * (fbm(vec2f(s.x * (1.3 + f * 0.9) + f * 9.0, f)) - 0.42) + select(0.0, 0.010 * vnoise(vec2f(s.x * 60.0, f)) + 0.007 * vnoise(vec2f(s.x * 140.0, 3.0)), i > 0);
-    let air = mix(vec3f(0.74, 0.40, 0.30), vec3f(1.25, 0.66, 0.27), exp(-abs(toSun.x) * 2.2));
-    let hill = mix(air, vec3f(0.100, 0.085, 0.085), 0.30 + 0.24 * f);
+    let roll = fbm(vec2f(s.x * (0.9 + f * 0.55) + f * 7.7, f * 3.1)) - 0.45;
+    var top = 0.408 - 0.021 * f + (0.115 - 0.020 * f) * roll;
+    if (i > 0) {
+      // Woods come in clumps, with crowns of several sizes.
+      let wood = smoothstep(0.46, 0.60, vnoise(vec2f(s.x * (2.3 + f) + f * 5.0, 9.0 + f)));
+      let crowns = vnoise(vec2f(s.x * (46.0 - 8.0 * f), f)) * 0.6 + vnoise(vec2f(s.x * (118.0 - 18.0 * f), f + 4.0)) * 0.28 + vnoise(vec2f(s.x * 290.0, f + 8.0)) * 0.12;
+      top += (0.006 + 0.0065 * f) * wood * (0.35 + 1.1 * crowns);
+    }
+    let near2 = exp(-abs(toSun.x) * 1.7);
+    let air = mix(vec3f(0.46, 0.24, 0.25), vec3f(1.05, 0.40, 0.10), near2);
+    let dark = mix(vec3f(0.150, 0.120, 0.170), vec3f(0.120, 0.075, 0.045), f / 3.0);
+    let depth = 0.16 + 0.19 * f;
+    // Mist pools in the valley below each ridge.
+    let fog = smoothstep(0.0, 0.050, top - s.y) * 0.55;
+    let hill = mix(air, dark, depth * (1.0 - fog) * (1.0 - 0.30 * near2));
     col = mix(col, hill, smoothstep(top + px, top - px, s.y));
   }
 
@@ -86,10 +99,10 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     let f = f32(l) / 5.0;
     let sp = r.z;
     // Focus lies on the fourth row; the lens is wide open.
-    let blur = select(select(0.0, 0.0011, l < 2), 0.0150, l == 5);
+    let blur = select(0.0, 0.0011, l < 2);
     let soft = max(px * 0.75, blur);
-    let air = mix(vec3f(0.62, 0.36, 0.20), vec3f(1.30, 0.70, 0.26), exp(-abs(toSun.x) * 1.9));
-    let haze = select(0.72 * pow(1.0 - f, 1.7), 0.0, l == 5);
+    let air = mix(vec3f(0.42, 0.22, 0.11), vec3f(1.05, 0.46, 0.11), exp(-abs(toSun.x) * 1.9));
+    let haze = 0.72 * pow(1.0 - f, 1.7);
     // Light through a leaf dies off away from the sun.
     let through = (1.75 * exp(-sunD * mix(3.4, 2.3, f)) + 0.17) * view.glow;
 
@@ -99,7 +112,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     let fibre = 0.55 + 0.9 * vnoise(vec2f(s.x / r.w * 0.45, s.y * 7.0 + f * 11.0));
     var under = mix(vec3f(0.010, 0.012, 0.006), vec3f(0.115, 0.115, 0.026) * through * fibre, up * 0.75);
     under = mix(under, air, haze);
-    if (l < 5) { col = mix(col, under, smoothstep(tuft + soft + r.y * 0.16, tuft - soft - r.y * 0.16, s.y)); }
+    { col = mix(col, under, smoothstep(tuft + soft + r.y * 0.16, tuft - soft - r.y * 0.16, s.y)); }
 
     // Every blade in a row bends by the same curve of height above its foot,
     // so walk back down that curve to the root this pixel would belong to, and
@@ -110,7 +123,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     var from1 = s.x;
     for (var k = 0; k < 3; k++) { from1 = s.x - field(from1, t, l) * lean; }
     let cell = floor(from1 / sp);
-    let reach = select(select(6, 3, l < 2), 2, l == 5);
+    let reach = select(7, 3, l < 2);
     // No blade may lean out of the slots its neighbours are looked for in, or
     // it would be cut off in mid air.
     let free = (f32(reach) - 1.4) * sp / (0.62 * r.y);
@@ -120,8 +133,6 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       let h1 = hash21(k);
       let h2 = hash21(k + 7.3);
       let h3 = hash21(k + 19.7);
-      // The nearest stems keep to the sides, out of the way of the view.
-      if (l == 5 && (h3 < 0.30 || abs((id + 0.5) * sp / view.aspect - 0.52) < 0.30)) { continue; }
       let root = (id + 0.5 + (h1 - 0.5) * 0.95) * sp;
       let stand = 0.72 + 0.42 * vnoise(vec2f(root * 3.1, f * 7.0));
       let headed = h3 > 0.70;
@@ -132,7 +143,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       let ty = dy / height;
       if (ty > 1.40) { continue; }
       // Each has its own lean and its own droop at the tip.
-      let own = clamp((h1 - 0.5) * 0.46 + (h2 - 0.5) * select(0.55, 0.20, headed) * ty, -free, free) * select(1.0, 0.35, headed);
+      let own = clamp((h1 - 0.5) * 0.85 + (h2 - 0.5) * select(1.50, 0.35, headed) * ty * ty, -free, free) * select(1.0, 0.50, headed);
       let bend = field(root, t, l) + own;
       let off = bend * lean;
       let slope = 1.1 * bend * dy / r.y;
@@ -141,54 +152,63 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       if (d > r.w * 12.0 + soft * 2.0) { continue; }
 
       // A leaf: narrow at the foot, widest a third of the way up, then a point.
-      var w = r.w * (0.65 + 0.7 * h2) * pow(clamp(1.0 - ty, 0.0, 1.0), 0.62) * (0.55 + 0.45 * smoothstep(0.0, 0.35, ty));
+      var w = r.w * (0.45 + 1.15 * h2 * h2 + 0.5 * step(0.86, h1)) * pow(clamp(1.0 - ty, 0.0, 1.0), 0.62) * (0.55 + 0.45 * smoothstep(0.0, 0.35, ty));
       if (headed) { w = r.w * 0.34 * step(ty, 1.0); }
       var c = smoothstep(w + soft, w - soft, d) * min(1.0, 0.25 + w / soft) * step(ty, 1.0);
 
       // The light: green near the foot, straw and gold where the sun is behind
       // it, one half of the leaf always a step brighter than the other.
-      let tone = mix(vec3f(0.34, 0.42, 0.055), vec3f(0.95, 0.58, 0.13), clamp(0.15 + 0.75 * h1 * ty + 0.45 * exp(-sunD * 3.0), 0.0, 1.0));
+      let tone = mix(vec3f(0.30, 0.40, 0.055), vec3f(1.10, 0.56, 0.10), clamp(0.15 + 0.75 * h1 * ty + 0.45 * exp(-sunD * 3.0), 0.0, 1.0));
       let half = mix(0.62, 1.18, smoothstep(-w * 0.35, w * 0.35, dx * select(-1.0, 1.0, h1 > 0.5)));
       let foot = 0.20 + 0.80 * smoothstep(0.02, 0.60, ty);
       var skin = tone * through * foot * half * (0.65 + 0.7 * h2) + vec3f(0.030, 0.036, 0.040) * ty;
-      if (l == 5) { skin = tone * through * 0.30 * foot + vec3f(0.010, 0.011, 0.008); }
 
       if (headed && !poppy) {
-        // Brome and barley: plump spikelets in two ranks up the stem, leaning
-        // out, each with a bristle that catches the sun.
-        let long = r.y * (0.115 + 0.055 * h2);
+        // Three grasses. Barley: a packed ear with long bristles. Wheat: short
+        // and fat, hardly bearded. Brome: loose spikelets hung out on threads.
+        let kind = select(select(2, 1, loose < 0.68), 0, loose < 0.40);
+        let long = r.y * (0.115 + 0.055 * h2) * select(select(1.25, 0.80, kind == 1), 1.0, kind == 0);
         let up2 = (dy - height * 0.90) / long;
-        if (up2 > -0.4 && up2 < 1.95) {
-          let wide = r.w * (1.15 + 0.7 * h1);
-          let near3 = select(3, 6, l == 5);
-          for (var m = 0; m < near3 * 2; m++) {
-            let side = select(-1.0, 1.0, m >= near3);
-            let shift = select(0.0, 0.5, m >= near3);
-            let idx = floor(up2 * 8.0 - shift) - f32(m % near3) + select(0.0, 2.0, l == 5);
-            if (idx < 0.0 || idx > 7.0) { continue; }
-            let part = (idx + shift) / 8.0;
-            // Fullest a third of the way up, a single point at the top.
-            let full = (0.55 + 0.45 * smoothstep(0.0, 0.3, part)) * (1.0 - 0.62 * smoothstep(0.35, 1.0, part)) * (0.82 + 0.36 * hash21(vec2f(idx, h1 * 90.0 + side)));
-            let q = vec2f(dx * side - wide * mix(0.36, 0.75, step(0.6, loose)) * full, (up2 - part) * long);
-            let lie = vec2f(q.x * 0.955 - q.y * 0.296, q.x * 0.296 + q.y * 0.955);
-            let sl = long * 0.125 * (0.7 + 0.5 * full);
-            let sw = wide * 0.62 * full;
-            let e = length(vec2f(lie.x / sw, (lie.y - sl) / sl));
+        if (up2 > -0.5 && up2 < 1.95) {
+          let wide = r.w * (1.15 + 0.7 * h1) * select(1.0, 1.25, kind == 1);
+          let rows = select(9.0, 6.0, kind == 2);
+          for (var m = 0; m < 9; m++) {
+            // Two ranks at the sides, then the rank facing us over their seam.
+            let rank = m / 3;
+            let side = select(select(0.0, 1.0, rank == 1), -1.0, rank == 0);
+            if (kind == 2 && rank == 2) { continue; }
+            let shift = select(0.0, 0.5, rank == 1);
+            let idx = floor(up2 * rows - shift + select(0.0, 1.0, kind == 2)) - f32(m % 3);
+            if (idx < 0.0 || idx > rows - 1.0) { continue; }
+            let part = (idx + shift) / rows;
+            let any = hash21(vec2f(idx, h1 * 90.0 + side));
+            let full = (0.55 + 0.45 * smoothstep(0.0, 0.3, part)) * (1.0 - 0.62 * smoothstep(0.35, 1.0, part)) * (0.74 + 0.5 * any);
+            var off2 = wide * 0.50 * full;
+            var tilt = 0.30 * side;
+            if (kind == 2) { off2 = wide * (0.7 + 1.5 * any) * (1.15 - 0.8 * part); tilt = side * (0.55 + 0.5 * any); }
+            let q = vec2f(dx - side * off2, (up2 - part) * long);
+            let lie = vec2f(q.x * cos(tilt) - q.y * sin(tilt), q.x * sin(tilt) + q.y * cos(tilt));
+            let sl = long * (0.98 / rows) * (0.7 + 0.5 * full);
+            let sw = wide * select(0.60, 0.46, kind == 2) * full;
+            let e = length(vec2f(lie.x / sw * (0.80 + 0.35 * clamp(lie.y / (2.0 * sl), 0.0, 1.0)), (lie.y - sl) / sl));
             let k2 = soft / sw;
             let husk = smoothstep(1.0 + k2, 1.0 - k2, e) * min(1.0, 0.3 + sw / soft);
-            // A husk is thin at its rim and lets the light through there.
-            let rim = smoothstep(0.35, 1.0, e);
-            // A round grain: dark on the side that faces us, fire along the edge
-            // that faces the sun.
-            let toward = select(-1.0, 1.0, s.x < view.sun.x) * side;
-            let lit3 = clamp(0.5 + 0.5 * lie.x / sw * toward, 0.0, 1.0);
-            let gold2 = mix(vec3f(0.36, 0.17, 0.040), vec3f(2.3, 1.35, 0.46), pow(rim, 1.6) * (0.25 + 0.85 * lit3)) * (0.75 + 0.5 * clamp(lie.y / (2.0 * sl), 0.0, 1.0));
+            // A husk is thin at its rim and lets the light through there, and
+            // the grain in it is dark on the side away from the sun.
+            let rim = smoothstep(0.30, 1.0, e);
+            let toward = select(-1.0, 1.0, s.x < view.sun.x);
+            let lit3 = clamp(0.5 + 0.5 * lie.x / sw * toward + 0.25 * side * toward, 0.0, 1.0);
+            let ripe = mix(vec3f(0.40, 0.21, 0.045), vec3f(0.62, 0.29, 0.055), any);
+            let gold2 = mix(ripe, vec3f(2.1, 1.05, 0.28), pow(rim, 1.5) * (0.12 + 0.95 * lit3 * lit3)) * (0.70 + 0.6 * clamp(lie.y / (2.0 * sl), 0.0, 1.0));
             // The bristle runs on from the tip.
             let run = lie.y - sl * 1.7;
-            let hair = smoothstep(soft * 1.2, 0.0, abs(lie.x + run * 0.12)) * step(0.0, run) * smoothstep(long * 1.15, long * 0.2, run) * select(0.62, 0.10, l == 5 || l < 2);
-            let lit2 = select(gold2 * through + vec3f(0.02, 0.018, 0.02), vec3f(0.50, 0.28, 0.08) * through * 0.42 + 0.008, l == 5);
-            skin = mix(skin, lit2, max(husk, hair * 0.9));
-            c = max(c, max(husk, hair));
+            let beard = select(select(0.20, 0.30, kind == 1), 1.15, kind == 0) * (0.7 + 0.5 * any);
+            let hair = smoothstep(soft * 1.2, 0.0, abs(lie.x + run * 0.10 * side)) * step(0.0, run) * smoothstep(long * beard, long * beard * 0.2, run) * select(0.62, 0.10, l < 2);
+            // The thread that carries a brome spikelet.
+            var thread = 0.0;
+            if (kind == 2) { thread = smoothstep(soft * 1.2, 0.0, abs(lie.x)) * step(lie.y, 0.0) * step(-off2 * 1.7, lie.y) * 0.5; }
+            skin = mix(skin, gold2 * through + vec3f(0.02, 0.018, 0.02), max(husk, max(hair, thread) * 0.9));
+            c = max(c, max(husk, max(hair, thread)));
           }
         }
       }
@@ -196,10 +216,15 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
         // Poppies: four thin petals in a cup, the sun straight through them.
         let size = r.w * (5.6 + 2.8 * h2);
         // Each is turned its own way: some open, some still half shut.
-        let open = 0.62 + 0.42 * fract(h2 * 17.0);
-        let at = vec2f((s.x - root - off) / open, dy - height * 0.985) / size;
+        let turn = fract(h2 * 17.0);
+        let open = 0.55 + 0.75 * turn;
+        let squat = 1.25 - 0.55 * turn;
+        let nod = (fract(h1 * 23.0) - 0.5) * 1.7;
+        let flat2 = vec2f(s.x - root - off, dy - height * 0.985) / size;
+        let turned = vec2f(flat2.x * cos(nod) - flat2.y * sin(nod), flat2.x * sin(nod) + flat2.y * cos(nod));
+        let at = vec2f(turned.x / open, (turned.y + 0.55) / squat - 0.55);
         let tip = vec2f(at.x * cos(slope * 0.6) - at.y * sin(slope * 0.6), at.x * sin(slope * 0.6) + at.y * cos(slope * 0.6));
-        let wave = 0.10 * sin(tip.x * 7.0 + h1 * 20.0) + 0.05 * sin(tip.x * 17.0 + h2 * 9.0);
+        let wave = 0.13 * sin(tip.x * 5.0 + h1 * 20.0) + 0.07 * sin(tip.x * 13.0 + h2 * 9.0) + 0.03 * sin(tip.x * 31.0 + h3 * 90.0);
         let bowl = length(vec2f(tip.x * mix(1.0, 0.82, clamp(tip.y + 0.5, 0.0, 1.0)), (tip.y - 0.16) * 1.28)) - 0.92 + wave * smoothstep(0.0, 0.7, tip.y);
         let bs = soft / size;
         let petal = smoothstep(bs, -bs, bowl);
@@ -208,6 +233,9 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
           let folds = 0.70 + 0.45 * smoothstep(-0.25, 0.30, sin(tip.x * 3.6 + h2 * 6.0) * 0.5 + tip.y * 0.6);
           let edge = smoothstep(-0.26, 0.0, bowl);
           var red = mix(vec3f(0.86, 0.050, 0.018), vec3f(1.35, 0.26, 0.05), edge * 0.7 + 0.2) * vein * folds * (0.24 + through * 0.95);
+          // Where two petals overlap the light has to come through both.
+          let lap = smoothstep(0.02, -0.05, length(tip - vec2f(select(-0.42, 0.42, h1 > 0.5), 0.05)) - 0.62);
+          red *= 1.0 - 0.36 * lap;
           red = mix(red, vec3f(0.035, 0.010, 0.016), smoothstep(0.52, 0.12, length((tip - vec2f(0.0, -0.40)) * vec2f(0.85, 1.0))) * 0.88);
           skin = mix(skin, red, petal);
           c = max(c, petal);
@@ -216,7 +244,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
       col = mix(col, mix(skin, air, haze), c);
     }
     // The low sun lies in the air between the rows.
-    if (l < 5) { col += gold * exp(-sunD * 3.4) * 0.040 * (1.0 - f * 0.6) * view.glow; }
+    { col += gold * exp(-sunD * 3.4) * 0.040 * (1.0 - f * 0.6) * view.glow; }
   }
 
   // Seeds and midges drifting in the light, some near enough to blur.
@@ -233,7 +261,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     col += vec3f(1.0, 0.74, 0.40) * mote * smoothstep(0.10, 0.35, s.y) * smoothstep(0.85, 0.5, s.y) * (0.10 + 1.6 * exp(-sunD * 2.2)) * view.glow;
   }
   // Glare over everything near the sun.
-  col += gold * 0.17 * exp(-sunD * 4.2) * view.glow;
+  col += gold * 0.12 * exp(-sunD * 4.2) * view.glow;
 
   // Quieter in the lower left, where the title sits.
   col *= 1.0 - 0.42 * smoothstep(0.95, 0.20, length((uv - vec2f(0.0, 1.0)) / vec2f(0.62, 0.62)));

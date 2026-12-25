@@ -21,7 +21,7 @@ const BLIT = `
  * finds hit or miss per pixel, so its outlines are stairs; this blends along
  * any strong edge it meets and leaves flat areas and fine texture alone.
  */
-const SMOOTH = `
+export const SMOOTH = `
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 fn luma(c: vec3f) -> f32 { return dot(c, vec3f(0.299, 0.587, 0.114)); }
