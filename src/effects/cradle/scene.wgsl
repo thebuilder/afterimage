@@ -1,14 +1,14 @@
-// A Newton's cradle on a desk, ray traced. Five polished steel balls hang
-// from a chrome frame on fine nylon lines, two to a ball in a V so they swing
-// in one plane. The frame stands in a lacquered walnut base on a dark linen
-// desk, under one large softbox overhead, a cool strip light behind on the
-// left and a faint warm fill from the camera side.
+// A Newton's cradle on a desk by a window, ray traced. Five polished steel
+// balls hang from a chrome frame on fine nylon lines, two to a ball in a V so
+// they swing in one plane. The frame stands in a lacquered walnut base on a
+// pale stone desk, in front of a deep green wall. Late sun comes in through a
+// paned window behind the viewer and lays its bright panes, and the sharp
+// shadow of the cradle, over desk and wall; a soft sky light falls from above.
 //
 // Every ball is a mirror, so each ray bounces up to four times: a ball shows
-// the softbox, the strip, the walnut base, the desk and its neighbours, and
+// the window, the walls, the walnut base, the desk and its neighbours, and
 // the neighbours inside them. The walnut is lacquered, so it mirrors the balls
-// faintly at a glancing angle. Diffuse surfaces take the softbox as an area
-// light, with soft shadows from the balls and the frame.
+// faintly at a glancing angle.
 import { hash21 } from "../../shaders/common.wgsl";
 
 struct View {
@@ -38,6 +38,14 @@ const DESK = -0.09;
 const KEY_C = vec3f(0.25, 2.5, 0.45);
 const KEY_H = vec2f(1.1, 0.8);
 const KEY_COL = vec3f(1.0, 0.96, 0.9);
+
+// The sun, and the window it comes through: panes across and up.
+const SUN = vec3f(-0.545, 0.470, 0.694);
+const SUN_R = vec3f(0.7865, 0.0, 0.6176);
+const SUN_U = vec3f(-0.2903, -0.8826, 0.3697) * -1.0;
+const SUN_COL = vec3f(1.0, 0.80, 0.55) * 4.6;
+const WALL = -1.55;      // the wall behind the desk
+const WALL_COL = vec3f(0.050, 0.150, 0.125);
 
 const MISS = 0u;
 const M_BALL = 1u;
@@ -156,21 +164,23 @@ fn trace(ro: vec3f, rd: vec3f, tmax: f32) -> Hit {
 // The softbox is big, so shadows are soft: from a point, the light is a disc
 // LR radians across, and an occluder a radians across, off its centre by o,
 // covers part of it. For a rod the overlap is a strip; for a ball a disc.
-const LR = 0.34;
+const SKY_R = 0.34;
+/// The sun through old window glass, a good deal smaller.
+const SUN_W = 0.016;
 
-fn cover(o: f32, a: f32) -> f32 {
+fn cover(o: f32, a: f32, LR: f32) -> f32 {
   return clamp((min(o + a, LR) - max(o - a, -LR)) / (2.0 * LR), 0.0, 1.0);
 }
 
-fn sphShadow(p: vec3f, l: vec3f, c: vec3f, r: f32) -> f32 {
+fn sphShadow(p: vec3f, l: vec3f, c: vec3f, r: f32, LR: f32) -> f32 {
   let t = dot(c - p, l);
   if (t <= r * 0.5) { return 1.0; }
   let a = r / t;
   let o = length(c - p - l * t) / t;
-  return 1.0 - cover(o, a) * min(1.0, a / LR);
+  return 1.0 - cover(o, a, LR) * min(1.0, a / LR);
 }
 
-fn rodShadow(p: vec3f, l: vec3f, a: vec3f, b: vec3f, r: f32) -> f32 {
+fn rodShadow(p: vec3f, l: vec3f, a: vec3f, b: vec3f, r: f32, LR: f32) -> f32 {
   let ba = b - a;
   let pa = p - a;
   let bb = dot(ba, ba);
@@ -181,17 +191,17 @@ fn rodShadow(p: vec3f, l: vec3f, a: vec3f, b: vec3f, r: f32) -> f32 {
   let t = dot(q - p, l);
   if (t <= r) { return 1.0; }
   let o = length(q - p - l * t) / t;
-  return 1.0 - cover(o, r / t);
+  return 1.0 - cover(o, r / t, LR);
 }
 
-fn shadow(p: vec3f, l: vec3f) -> f32 {
+fn shadow(p: vec3f, l: vec3f, LR: f32) -> f32 {
   var s = 1.0;
   for (var i = 0; i < 5; i++) {
-    s *= sphShadow(p, l, view.ball[i].xyz, RB);
+    s *= sphShadow(p, l, view.ball[i].xyz, RB, LR);
   }
   for (var i = 0; i < 6; i++) {
     let f = framePart(i);
-    s *= rodShadow(p, l, f[0], f[1], RF);
+    s *= rodShadow(p, l, f[0], f[1], RF, LR);
   }
   return s;
 }
@@ -222,45 +232,65 @@ fn rect(p: vec2f, h: vec2f, soft: f32) -> f32 {
   return smoothstep(soft, -soft, max(q.x, q.y));
 }
 
-// The studio as seen along rd from ro, past everything solid.
-fn backdrop(rd: vec3f) -> vec3f {
-  // A dark studio, with the spill of the softbox a faint pool on the wall
-  // behind the cradle.
-  let pool = exp(-sq(rd.y - 0.12) * 14.0) * exp(-sq(rd.x + 0.1) * 3.0) * smoothstep(0.2, -0.6, rd.z);
-  return vec3f(0.006, 0.006, 0.007) + vec3f(0.012, 0.011, 0.010) * smoothstep(-0.05, 0.6, rd.y) + vec3f(0.05, 0.046, 0.042) * pool;
+/// The bright panes the window lets through, seen square on to the sun.
+fn panes(q: vec2f, soft: f32) -> f32 {
+  let h = vec2f(1.02, 0.86);
+  let bars = abs(fract((q + h) / vec2f(0.68, 0.573) + 0.5) - 0.5) * vec2f(0.68, 0.573);
+  let open = smoothstep(0.026 - soft, 0.026 + soft, min(bars.x, bars.y));
+  return rect(q, h, soft) * open;
+}
+
+/// Sun reaching a point: through the panes and past the cradle.
+fn sunLight(p: vec3f, n: vec3f) -> vec3f {
+  let c = dot(n, SUN);
+  if (c <= 0.0) { return vec3f(0.0); }
+  let q = vec2f(dot(p, SUN_R), dot(p, SUN_U)) - vec2f(-0.16, 0.10);
+  let through = panes(q, 0.016);
+  if (through <= 0.0) { return vec3f(0.0); }
+  // The hazy shade of leaves outside, moving a little.
+  let leaf = vnoise(q * 3.1 + vec2f(view.time * 0.05, 0.03 * sin(view.time * 0.6))) * 0.6 + vnoise(q * 7.3 - vec2f(0.0, view.time * 0.06)) * 0.4;
+  let dapple = mix(0.42, 1.0, smoothstep(0.34, 0.58, leaf));
+  return SUN_COL * c * through * dapple * shadow(p + n * 1e-3, SUN, SUN_W) * view.shift.z;
+}
+
+/// The painted wall behind the desk.
+fn wallAt(p: vec3f) -> vec3f {
+  let n = vec3f(0.0, 0.0, 1.0);
+  let brush = vnoise(p.xy * vec2f(5.0, 9.0)) * 0.6 + vnoise(p.xy * vec2f(70.0, 44.0)) * 0.4;
+  let alb = WALL_COL * (0.90 + 0.20 * brush);
+  let d = KEY_C - p;
+  let sky = max(dot(n, normalize(d)), 0.0) / (1.0 + 0.32 * dot(d, d)) * 2.1;
+  let corner = 1.0 - 0.5 * exp(-(p.y - DESK) * 5.0);
+  return alb * (KEY_COL * (sky + 0.16) * corner * view.shift.z + sunLight(p, n) * 1.15);
+}
+
+/// What lies past everything solid, seen from ro along rd.
+fn backdrop(ro: vec3f, rd: vec3f) -> vec3f {
+  if (rd.z < -1e-3) {
+    let p = ro + rd * ((WALL - ro.z) / rd.z);
+    if (abs(p.x) < 7.0 && p.y < 5.0) { return wallAt(p); }
+  }
+  // The rest of the room: pale ceiling, green walls in shade.
+  return mix(vec3f(0.045, 0.075, 0.066), vec3f(0.34, 0.34, 0.31), smoothstep(0.15, 0.75, rd.y));
 }
 
 fn env(ro: vec3f, rd: vec3f) -> vec3f {
-  // Black studio walls, a touch of grey from the light bouncing round.
-  var c = backdrop(rd);
-  // The softbox overhead, brighter at its middle, with its frame.
+  var c = backdrop(ro, rd);
+  // A soft sky light overhead, brighter at its middle.
   if (rd.y > 0.0) {
     let t = (KEY_C.y - ro.y) / rd.y;
     let q = (ro + rd * t).xz - KEY_C.xz;
     let inside = rect(q, KEY_H, 0.08);
-    let hot = 1.0 - 0.35 * length(q / KEY_H);
-    c = mix(c, KEY_COL * 5.5 * hot, inside);
-    // A diffuser seam across it, as a real softbox has.
-    c *= 1.0 - 0.25 * inside * smoothstep(0.012, 0.0, abs(q.x + 0.2));
+    c = mix(c, KEY_COL * 4.2 * (1.0 - 0.35 * length(q / KEY_H)), inside);
   }
-  // A cool strip light behind, on the left, standing upright.
-  if (rd.x < 0.0) {
-    let t = (-2.0 - ro.x) / rd.x;
-    let q = (ro + rd * t).yz - vec2f(1.0, -1.2);
-    c = mix(c, vec3f(0.75, 0.85, 1.0) * 4.0, rect(q, vec2f(0.8, 0.16), 0.12));
-  }
-  // A large, dim warm fill from the camera side.
-  if (rd.z > 0.0) {
-    let t = (4.0 - ro.z) / rd.z;
-    let q = (ro + rd * t).xy - vec2f(1.6, 1.1);
-    c = mix(c, vec3f(1.0, 0.86, 0.7) * 0.45, rect(q, vec2f(1.3, 0.7), 0.4));
-  }
-  // A white card standing off to the right, bouncing the softbox back in.
-  if (rd.x > 0.0) {
-    let t = (2.4 - ro.x) / rd.x;
-    let q = (ro + rd * t).yz - vec2f(0.7, 0.4);
-    let card = rect(q, vec2f(0.75, 1.0), 0.25);
-    c = mix(c, vec3f(1.0, 0.97, 0.93) * (0.55 + 0.35 * smoothstep(-0.7, 0.7, q.x)), card);
+  // The window itself, tall and paned, with the evening garden low in it.
+  let w = dot(rd, SUN);
+  if (w > 0.2) {
+    let q = vec2f(dot(rd, SUN_R), dot(rd, SUN_U)) / w;
+    let k = panes(q / vec2f(0.46, 0.50) * vec2f(1.02, 0.86), 0.012);
+    let garden = mix(vec3f(1.1, 1.0, 0.42), vec3f(4.6, 4.5, 4.2), smoothstep(-0.32, -0.02, q.y + 0.1 * vnoise(q * 9.0)));
+    c = mix(c, garden, k);
+    c += vec3f(16.0, 12.0, 7.5) * exp(-dot(q, q) * 300.0) * k;
   }
   return c;
 }
@@ -273,7 +303,7 @@ fn keyLight(p: vec3f, n: vec3f) -> vec3f {
   let area = 4.0 * KEY_H.x * KEY_H.y;
   let e = max(dot(n, l), 0.0) * l.y * area / (3.14159 * dist2 + area);
   if (e <= 0.0) { return vec3f(0.0); }
-  return KEY_COL * e * 5.5 * shadow(p + n * 1e-3, l) * view.shift.z;
+  return KEY_COL * e * 3.4 * shadow(p + n * 1e-3, l, SKY_R) * view.shift.z;
 }
 
 fn walnut(p: vec3f, n: vec3f) -> vec3f {
@@ -293,12 +323,12 @@ fn walnut(p: vec3f, n: vec3f) -> vec3f {
   return c;
 }
 
-fn linen(p: vec3f) -> vec3f {
-  let w = p.xz * 520.0;
-  let weave = 0.5 + 0.25 * sin(w.x) * sin(w.y + sin(w.x * 0.5) * 0.4);
-  let slub = vnoise(p.xz * vec2f(30.0, 220.0)) * 0.5 + vnoise(p.xz * vec2f(240.0, 26.0)) * 0.5;
-  let base = vec3f(0.090, 0.082, 0.074);
-  return base * (0.82 + 0.18 * weave) * (0.85 + 0.3 * slub);
+/// Honed limestone: fine grain, soft clouds, a few small fossils.
+fn limestone(p: vec3f) -> vec3f {
+  let cloud = vnoise(p.xz * 3.1) * 0.6 + vnoise(p.xz * 8.7 + 3.0) * 0.4;
+  let grain = vnoise(p.xz * 260.0) * 0.5 + vnoise(p.xz * 97.0) * 0.5;
+  let shell = smoothstep(0.80, 0.86, vnoise(p.xz * vec2f(74.0, 51.0) + 11.0));
+  return vec3f(0.47, 0.42, 0.345) * (0.84 + 0.22 * cloud) * (0.90 + 0.20 * grain) * (1.0 - 0.06 * shell);
 }
 
 /// Tilts a box normal toward the edge it is near, a small bevel that catches
@@ -352,7 +382,7 @@ fn lines(ro: vec3f, rd: vec3f, tmax: f32, col: vec3f, pxa: f32) -> vec3f {
       let dir = normalize(ba);
       let l = normalize(KEY_C - q);
       let glint = pow(1.0 - abs(dot(dir, normalize(l - rd))), 6.0);
-      let lc = vec3f(0.03, 0.03, 0.032) + KEY_COL * (0.12 + 1.2 * glint) * view.shift.z;
+      let lc = vec3f(0.20, 0.22, 0.21) + KEY_COL * (0.12 + 1.2 * glint) * view.shift.z;
       c = mix(c, lc, cover * 0.7);
     }
   }
@@ -366,9 +396,9 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
   var col = vec3f(0.0);
   for (var b = 0; b < 5; b++) {
     let h = trace(ro, rd, 40.0);
-    if (h.m == MISS) {
-      // The lights only show in the steel; straight on, the studio is dark.
-      col += thr * select(backdrop(rd), env(ro, rd), b > 0);
+    if (h.m == MISS || (h.m == M_DESK && ro.z + rd.z * h.t < WALL)) {
+      // The lights only show in the steel, never straight on.
+      col += thr * select(backdrop(ro, rd), env(ro, rd), b > 0);
       break;
     }
     let p = ro + rd * h.t;
@@ -392,7 +422,7 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
       let ao = ambientOcclusion(p, n);
       let c = max(-dot(rd, n), 0.0);
       let f = fresnel(vec3f(0.04), c);
-      let lit = keyLight(p, n) + vec3f(0.05, 0.048, 0.046) * (0.4 + 0.6 * max(n.y, 0.0)) * ao;
+      let lit = keyLight(p, n) + sunLight(p, n) + vec3f(0.17, 0.18, 0.165) * (0.4 + 0.6 * max(n.y, 0.0)) * ao;
       col += thr * alb * lit * (1.0 - f);
       // Lacquer: a clear coat that mirrors at a glancing angle, the grain
       // just breaking it up a little.
@@ -402,16 +432,14 @@ fn radiance(ro0: vec3f, rd0: vec3f, pxa: f32) -> vec3f {
       rd = reflect(rd, n);
       continue;
     }
-    // The desk: dark linen, matte.
-    let alb = linen(p);
+    // The desk: honed stone.
+    let alb = limestone(p);
     let ao = ambientOcclusion(p, n);
-    // Near the base the linen sits in its shade and bounce.
     let near = length(max(abs(p.xz) - BX.xz, vec2f(0.0)));
     let contact = 1.0 - 0.6 * exp(-near * 22.0);
-    let lit = keyLight(p, n) + vec3f(0.035, 0.034, 0.033) * ao * contact;
-    // The pool of light falls off into the dark of the studio.
-    let fall = exp(-dot(p.xz, p.xz) * 0.09);
-    col += thr * mix(backdrop(rd), alb * lit * contact, fall);
+    let back = 1.0 - 0.45 * exp(-(p.z - WALL) * 6.0);
+    let lit = keyLight(p, n) * 1.2 + sunLight(p, n) + (vec3f(0.150, 0.165, 0.150) + KEY_COL * 0.10 / (1.0 + 0.25 * dot(p.xz, p.xz))) * ao * contact;
+    col += thr * alb * lit * contact * back;
     break;
   }
   return col;
@@ -438,9 +466,9 @@ fn aces(x: vec3f) -> vec3f {
     let h = trace(ro, rd, 40.0);
     var c = radiance(ro, rd, pxa);
     c = lines(ro, rd, select(h.t, 40.0, h.m == MISS), c, pxa);
-    col += c * 0.5;
+    // Tone mapped one by one, or a window in the steel leaves jagged rims.
+    col += aces(c * 1.05) * 0.5;
   }
-  col = aces(col * 1.25);
   col = pow(col, vec3f(1.0 / 2.2));
   col *= 1.0 - 0.28 * smoothstep(0.4, 1.0, length((uv - 0.5) * vec2f(1.0, 1.1)) * 1.25);
   col += (hash21(uv * view.res) - 0.5) / 255.0;

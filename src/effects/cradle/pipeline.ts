@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 import { createCradleSound } from "./sound.ts"
 
@@ -80,6 +81,7 @@ function ray(cam: Camera, aspect: number, m: readonly [number, number]): V3 {
 export function createCradle(setup: EffectSetup, src: CradleSources): EffectInstance {
   const { gpu } = setup
   const fx = effect(gpu, src.scene)
+  const edges = smoothEdges(setup)
 
   const th = new Float64Array(N)
   const om = new Float64Array(N)
@@ -280,7 +282,8 @@ export function createCradle(setup: EffectSetup, src: CradleSources): EffectInst
         ball,
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
 
     const muted = (inputs.controls.muted ?? 0) > 0.5
     if (wasMuted === true && !muted) armed = true
@@ -290,5 +293,12 @@ export function createCradle(setup: EffectSetup, src: CradleSources): EffectInst
     if (volume > 0 && knocks.v > 0.03) sound.clack(knocks.v, knocks.x / 0.8)
   }
 
-  return { render, dispose: () => sound.dispose() }
+  return {
+    render,
+    resize: edges.resize,
+    dispose() {
+      edges.dispose()
+      sound.dispose()
+    },
+  }
 }
