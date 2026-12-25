@@ -141,7 +141,7 @@ fn painted(x: vec2f, colour: i32, seed: f32, grain: f32) -> vec3f {
 }
 
 /// The shade a paper edge throws, for a point sd outside its shifted outline.
-fn cast(sd: f32, blur: f32) -> f32 {
+fn thrown(sd: f32, blur: f32) -> f32 {
   return 1.0 - smoothstep(-blur, blur, sd);
 }
 
@@ -172,7 +172,7 @@ fn cast(sd: f32, blur: f32) -> f32 {
     let K = view.k[i];
     let up = 0.0022 + 0.0055 * vnoise(x * 4.0 + K.z * 33.0);
     let ds = sheet(x + toSun * up * 1.5, i);
-    col *= 1.0 - umbra * sh * (0.52 * cast(ds, up * 0.9) + 0.13 * cast(ds, 0.022));
+    col *= 1.0 - umbra * sh * (0.52 * thrown(ds, up * 0.9) + 0.13 * thrown(ds, 0.022));
     let d = sheet(x, i);
     let cover = 1.0 - smoothstep(-0.7 * px, 0.7 * px, d);
     if (cover > 0.0) {
@@ -206,8 +206,8 @@ fn cast(sd: f32, blur: f32) -> f32 {
     if (length(away) > far + off + 0.03) { continue; }
     let up = 0.0026 + 0.0085 * pow(vnoise(x * 6.5 + C.y * 43.0), 2.0);
     let ds = piece(x + toSun * (up * 1.6 + off), i);
-    let near = cast(ds, up * 0.9 + 0.030 * lift) * (0.56 - 0.22 * lift);
-    let wide = cast(ds + 0.004, 0.024 + 0.04 * lift) * 0.16;
+    let near = thrown(ds, up * 0.9 + 0.030 * lift) * (0.56 - 0.22 * lift);
+    let wide = thrown(ds + 0.004, 0.024 + 0.04 * lift) * 0.16;
     col *= 1.0 - umbra * min(sh * (near + wide), 1.0);
 
     let d = piece(x, i);
