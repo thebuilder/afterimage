@@ -173,6 +173,46 @@ fn houses(q: vec2f, foot: f32, w: f32, tall: f32, seed: f32, dim: i32) -> vec4f 
   return vec4f(c, 1.0);
 }
 
+/// How far behind the lamp the church stands.
+const CHURCH: f32 = 0.20;
+
+/// The light of the two opposed beams at a point, seen side on. They turn on
+/// the lamp's vertical axis: each one's screen length is the sine of its
+/// heading, so it shrinks to a flare as it swings toward the viewer and back
+/// out the other side. `far` is how far behind the lamp the thing standing at
+/// this pixel is; a beam deeper than that is hidden by it.
+fn beams(q: vec2f, far: f32) -> f32 {
+  let v = q - LAMP;
+  var light = 0.0;
+  for (var k = 0; k < 2; k++) {
+    let th = ROT + f32(k) * 3.14159265;
+    let sx = sin(th);
+    let facing = cos(th);
+    let reach = abs(sx);
+    let bd = normalize(vec2f(sign(sx + 1e-4), 0.045));
+    let along = dot(v, bd);
+    if (along < 0.0) { continue; }
+    let perp = abs(v.x * bd.y - v.y * bd.x);
+    let cone = along * (0.13 + 0.18 * (1.0 - reach)) + 0.007;
+    let fwd = smoothstep(0.08 + 1.5 * reach, 0.02 + 0.6 * reach, along);
+    // The beam on the far side of the tower is dimmer than the one swinging toward us.
+    let gain = (0.70 + 0.40 * facing) * params.beam;
+    let deep = -facing / max(reach, 0.02) * along;
+    let seen = smoothstep(far + 0.03, far - 0.03, deep);
+    let beam = smoothstep(cone, cone * 0.45, perp) * fwd * exp(-along * 0.85) * gain * seen;
+    let core = smoothstep(cone * 0.3, 0.0, perp) * fwd * exp(-along * 1.6) * gain * seen;
+    light += beam * 0.42 + core * 0.45 + step(0.990, h2(floor((q + vec2f(T * 0.01, T * 0.004)) / PU))) * beam * 0.6;
+  }
+  return clamp(light, 0.0, 1.0);
+}
+
+/// How squarely a beam strikes something at `x`, `far` behind the lamp.
+fn beamHits(x: f32, far: f32) -> f32 {
+  let d = vec2f(x - LX, -far);
+  let miss = abs(d.x * cos(ROT) - d.y * sin(ROT)) / length(d);
+  return smoothstep(0.45, 0.05, miss) * params.beam;
+}
+
 /// Everything above the waterline. The water calls this again at a mirrored point.
 fn above(q: vec2f) -> vec3f {
   let t = clamp((q.y - H) / (1.0 - H), 0.0, 1.0);
@@ -265,28 +305,9 @@ fn above(q: vec2f) -> vec3f {
     }
   }
 
-  // Two opposed beams turning on the lamp's vertical axis, seen side on. Each
-  // one's screen length is the sine of its heading, so it shrinks to a flare
-  // as it swings toward the viewer and back out the other side.
-  let v = q - LAMP;
-  var light = 0.0;
-  for (var k = 0; k < 2; k++) {
-    let th = ROT + f32(k) * 3.14159265;
-    let sx = sin(th);
-    let facing = cos(th);
-    let reach = abs(sx);
-    let bd = normalize(vec2f(sign(sx + 1e-4), 0.045));
-    let along = dot(v, bd);
-    let perp = abs(v.x * bd.y - v.y * bd.x);
-    let cone = along * (0.13 + 0.18 * (1.0 - reach)) + 0.007;
-    let fwd = step(0.0, along) * smoothstep(0.08 + 1.5 * reach, 0.02 + 0.6 * reach, along);
-    // The beam on the far side of the tower is dimmer than the one swinging toward us.
-    let gain = (0.65 + 0.45 * facing) * params.beam;
-    let beam = smoothstep(cone, cone * 0.45, perp) * fwd * exp(-along * 0.85) * gain;
-    let core = smoothstep(cone * 0.3, 0.0, perp) * fwd * exp(-along * 1.6) * gain;
-    light += beam * 0.42 + core * 0.45 + step(0.990, h2(floor((q + vec2f(T * 0.01, T * 0.004)) / PU))) * beam * 0.6;
-  }
-  col = mix(col, DUSK[15], clamp(light, 0.0, 1.0));
+  // How far behind the lighthouse the thing at this pixel stands, so the beam
+  // knows whether it passes in front.
+  var far = 1e3;
 
   // The town: a wooded hill, two rows of houses up it, a church, and the quay.
   let tx = q.x + PAR * 0.10;
@@ -295,27 +316,40 @@ fn above(q: vec2f) -> vec3f {
   if (tx > A * 0.80 - 0.62) {
     if (q.y < hill + 0.010 * n1(tx * 60.0)) {
       col = mix(DUSK[1], DUSK[2], step(0.62, n1(tx * 70.0 + q.y * 190.0)) * step(0.0, hill - q.y));
+      far = CHURCH + 0.04;
     }
     // The church: a square tower with a clock, and a spire.
     let ch = (tx - (A * 0.80 - 0.155)) / 1.45;
     let cb = hillH(A * 0.80 - 0.155) - 0.01;
     let cyy = (q.y - cb) / 1.35;
-    if (abs(ch) < 0.0125 && cyy > 0.0 && cyy < 0.088) {
+    let onSpire = cyy >= 0.088 && abs(ch) < 0.0145 * (1.0 - (cyy - 0.088) / 0.085);
+    let onVane = cyy >= 0.165 && cyy < 0.186 && abs(ch) < PU * 0.5;
+    let onTower = abs(ch) < 0.0125 && cyy > 0.0 && cyy < 0.088;
+    if (onTower) {
       col = select(DUSK[4], DUSK[5], ch * sign(MOON.x - q.x) > 0.0);
       if (length(vec2f(ch, cyy - 0.070)) < 0.0062) { col = DUSK[9]; }
       if (abs(ch) < PU * 0.9 && cyy > 0.030 && cyy < 0.045) { col = DUSK[15]; }
       if (cyy > 0.084) { col = DUSK[2]; }
     }
-    if (cyy >= 0.088 && abs(ch) < 0.0145 * (1.0 - (cyy - 0.088) / 0.085)) { col = select(DUSK[1], DUSK[3], ch * sign(MOON.x - q.x) > 0.0); }
-    if (cyy >= 0.165 && cyy < 0.186 && abs(ch) < PU * 0.5) { col = DUSK[9]; }
+    if (onSpire) { col = select(DUSK[1], DUSK[3], ch * sign(MOON.x - q.x) > 0.0); }
+    if (onVane) { col = DUSK[9]; }
+    if (onTower || onSpire || onVane) {
+      far = CHURCH;
+      // The beam strikes the church as it swings past, its near side most.
+      let near = (tx - (A * 0.80 - 0.155)) * sign(LX - tx) > PU * 0.4;
+      let clock = length(vec2f(ch, cyy - 0.070)) < 0.0062;
+      // It comes up through the dither, never through the colour of the sky.
+      let hit = beamHits(tx, CHURCH) * smoothstep(0.17, 0.05, abs(q.y - LAMP.y));
+      if (near && !clock && !onVane && hit > bayer4(floor(q / PU)) * 0.85 + 0.08) { col = DUSK[select(7, 9, onTower)]; }
+    }
     let span = smoothstep(0.40, 0.36, abs(tx - A * 0.80));
     if (span > 0.5) {
       let up1 = houses(tq + vec2f(0.013, 0.0), H + 0.082 + 0.052 * exp(-pow((tx - A * 0.80) / 0.20, 2.0)), 0.064, 0.050, 3.0, 1);
-      if (up1.a > 0.5 && q.y > H + 0.03) { col = mix(up1.rgb, DUSK[5], 0.10); }
+      if (up1.a > 0.5 && q.y > H + 0.03) { col = mix(up1.rgb, DUSK[5], 0.10); far = 0.16; }
     }
     if (abs(tx - A * 0.80) < 0.50) {
       let down1 = houses(tq, H + 0.016, 0.082, 0.078, 11.0, 0);
-      if (down1.a > 0.5) { col = down1.rgb; }
+      if (down1.a > 0.5) { col = down1.rgb; far = 0.12; }
     }
     // The quay wall, its lamps, and what is moored there.
     if (q.y < H + 0.017 && abs(tx - A * 0.80) < 0.56) {
@@ -352,6 +386,13 @@ fn above(q: vec2f) -> vec3f {
       if (by2 >= 0.017 && by2 < mast && stay < PU * 0.45 && abs(bxx) < 0.031) { col = mix(col, DUSK[1], 0.55); }
     }
   }
+
+  // The lamp stands nearer than the town, so its beam lies over roofs and
+  // spire, and only slips behind them while it points out the back.
+  // A dark wall drowns only in the bright of it; through the haze round it, and
+  // through a beam that is fading, it keeps its shape.
+  let lit = beams(q, far);
+  col = mix(col, DUSK[15], select(lit, lit * mix(0.35, 1.15, smoothstep(0.14, 0.45, lit)), far < 100.0));
 
   // The rock, in ledges, lit along each edge that faces the moon.
   let rock = rockH(q.x);
@@ -420,7 +461,7 @@ fn above(q: vec2f) -> vec3f {
 
   // The lamp's glare lies over tower and dome when a beam points at you.
   let flash = pow(max(cos(ROT), cos(ROT + 3.14159265)), 24.0) * params.beam;
-  col += DUSK[15] * exp(-length(v) * mix(40.0, 17.0, flash)) * (0.62 + 0.6 * flash);
+  col += DUSK[15] * exp(-length(q - LAMP) * mix(40.0, 17.0, flash)) * (0.62 + 0.6 * flash);
   return col;
 }
 
