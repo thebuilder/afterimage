@@ -73,6 +73,8 @@ import moireWgsl from "./moire/moire.wgsl"
 
 import { createLido } from "./lido/pipeline"
 import lidoSim from "./lido/sim.wgsl"
+import lidoSurface from "./lido/surface.wgsl"
+import lidoLight from "./lido/light.wgsl"
 import lidoPresent from "./lido/present.wgsl"
 
 import { createSurvey } from "./survey/pipeline"
@@ -1083,13 +1085,13 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       interaction: "The pointer is the magnet. Spikes rise only where you hold it, and a quick move pulls the crown away so the pool stretches out after it, smooth and spikeless, until it catches up.",
       headline: "The bare yellow lacquer on the left. The pool lives right of centre and never leaves the table.",
       nearest: "Liquid Chrome, the other glossy liquid. Chrome is molten forms merging under hard light; this is a single pool that answers a field, with a structure, the spike lattice, that only appears under force.",
-      risks: "Marching a height field could be slow, so only pixels whose ray can meet the pool march at all. Mirror-bright needles alias badly, so those pixels take three looks and average them the way the eye would. A black blob could be dull, so the ground is the loudest colour in the set.",
+      risks: "Marching a height field could be slow, so only pixels whose ray can meet the pool march at all. Mirror-bright needles alias badly, so those pixels take two looks and average them the way the eye would. A black blob could be dull, so the ground is the loudest colour in the set.",
     },
     technical: {
       insight: "Ferrofluid only grows spikes above a critical field strength, so a soft threshold on the field at each spike's foot is enough to make them appear and vanish convincingly.",
       pipeline: [
         "cpu · magnet follows the pointer or an idle loop; pool centre chases it on a damped spring",
-        "fragment · tilted long-lens camera, 96-step height-field march with bisection, smooth-union pool and arm, hexagonal spike lattice gated and leaned by the field, three tone-averaged samples on the fluid only, studio reflection with Fresnel, clear-coated lacquer with the pool's shade and mirror image",
+        "fragment · tilted long-lens camera, 96-step height-field march with bisection, smooth-union pool and arm, hexagonal spike lattice gated and leaned by the field, two tone-averaged samples on the fluid only, an edge filter, studio reflection with Fresnel, clear-coated lacquer with the pool's shade and mirror image",
       ],
       techniques: [
         "height-field ray marching",
@@ -1101,7 +1103,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "tone-weighted supersampling",
       ],
       notes:
-        "The pool is a signed distance: a wobbling disc at the spring-driven pool centre, smoothly unioned with a tapered capsule out to the magnet, so a fast move stretches it into an arm. Height is a rounded lip at the edge plus a low dome, a heap under the magnet and the spikes: a concave cone on every cell of a hexagonal lattice, scaled by a smoothstep of the field at the cell's foot and sheared outward along the field. The camera is orthographic and tilted, so each pixel's ray is a straight line from the top of the scene to the floor; it steps down that line and bisects the crossing. Pixels that can meet the fluid take three jittered rays, each compressed by its own brightness before averaging, so one hot glint cannot win a pixel and the needle tips stay clean. Where the surface turns quickly the reflection is blurred by how far the normals spread. The lacquer carries a tight contact shade, a wide warm one, and a dark mirror image of the pool under its clear coat. On narrow screens the camera pulls back so the pool still fits.",
+        "The pool is a signed distance: a wobbling disc at the spring-driven pool centre, smoothly unioned with a tapered capsule out to the magnet, so a fast move stretches it into an arm. Height is a rounded lip at the edge plus a low dome, a heap under the magnet and the spikes: a concave cone on every cell of a hexagonal lattice, scaled by a smoothstep of the field at the cell's foot and sheared outward along the field. The camera is orthographic and tilted, so each pixel's ray is a straight line from the top of the scene to the floor; it steps down that line and bisects the crossing. Pixels that can meet the fluid take two jittered rays, each compressed by its own brightness before averaging, so one hot glint cannot win a pixel and the needle tips stay clean. Where the surface turns quickly the reflection is blurred by how far the normals spread. The lacquer carries a tight contact shade, a wide warm one, and a dark mirror image of the pool under its clear coat. On narrow screens the camera pulls back so the pool still fits.",
       source: "src/effects/ferro",
     },
     accent: "#e9c21c",
@@ -1119,26 +1121,27 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Sound",
     tagline: "Sand on a singing steel plate, gathering into the figure of whichever note you play.",
     summary:
-      "Sand on a bowed steel plate, gathering along the lines that stay still. Move across the screen to tune the plate: between notes the sand shivers, and on the next one it races into a new figure.",
+      "White sand on a plate of heat-blued steel, gathering along the lines that stay still. Move across the screen to tune the plate, or knock on it and watch the sand leap and settle again.",
     explanation: [
       { title: "Find the still lines", body: "Each note sets the plate ringing in a standing wave. Most of the plate moves up and down, but along certain lines it never moves at all." },
-      { title: "Shake the sand", body: "Grains on a moving patch are tossed about and land a little further downhill of the motion, so over a few seconds they all end up on the still lines." },
+      { title: "Shake the sand", body: "Grains on a moving patch are tossed into the air and land a little further downhill of the motion, so over a few seconds they all end up on the still lines." },
       { title: "Tune between notes", body: "Only a true resonance makes the plate ring. Halfway between two notes it barely moves, so the old figure holds until the next note pulls the sand apart." },
+      { title: "Blue the steel", body: "Heated steel turns straw, bronze, purple and then blue. The polish mirrors a softbox, and since the plate really bends, the reflection ripples in the same figure as the sand." },
     ],
     rationale: {
-      idea: "A steel plate clamped at its centre and bowed into a note, with white sand running off the moving parts and gathering on the still lines into the note's Chladni figure.",
-      firstSeconds: "The plate starts evenly dusted, and within two seconds the sand visibly crawls into a crisp, symmetric figure. Every few seconds the note changes, the figure breaks up and a new one assembles.",
-      interaction: "Moving across the screen tunes the plate. You hear nothing, but you see the note: between resonances the sand only shivers, and landing on one makes it race into a new figure, so you are playing an instrument by sight.",
-      headline: "The bare dark bench on the left. The plate sits right of centre and the sand is its only bright thing, so light type on the left never competes with it.",
+      idea: "A plate of blued steel ringing on one brass screw, with white sand running off the moving parts and gathering on the still lines into the note's Chladni figure.",
+      firstSeconds: "Peacock steel floating over an apricot studio sweep. The sand starts evenly dusted, and within two seconds it visibly crawls into a crisp, symmetric figure.",
+      interaction: "Moving across the screen tunes the plate, so you play an instrument by sight: between resonances the sand only shivers, and landing on one makes it race into a new figure. A press knocks on the steel, and a ring of sand jumps away from your finger.",
+      headline: "The bare paper sweep on the left. The plate floats right of centre.",
       nearest: "Membrane, the other pattern that grows. Membrane is chemistry spreading on its own; here every grain is pushed by a physical standing wave, the figure is exact and symmetric, and it changes the moment you change the note.",
-      risks: "A crossfade between pictures would read as fake, so the sand is a real simulation that never loses a grain. Grains on a pixel grid look like noise, so they sit on two tilted grids with their own sizes. Half floats leak sand on deep piles, so the state is full precision.",
+      risks: "A crossfade between pictures would read as fake, so the sand is a real simulation that never loses a grain. A flat plate seen from above looks like a diagram, so it is a slab in a lit room with heaps that throw shade. Half floats leak sand on deep piles, so the state is full precision.",
     },
     technical: {
       insight: "Sand on a vibrating plate drifts down the gradient of the squared amplitude, so moving density along that gradient, conservatively, draws an exact Chladni figure without tracking a single particle.",
       pipeline: [
-        "cpu · note follows the pointer across the screen, or walks the resonances on its own; resonance strength falls off between whole notes",
-        "fragment × 4 · finite-volume sand step on a 512² grid: upwind drift toward the nodal lines plus scattering that grows with the plate's motion, ping-ponged in r32float",
-        "fragment · blued steel plate with bevel and bolt, sand drawn as two layers of hashed grains on tilted grids, deep piles shaded as heaps with a cast shadow",
+        "cpu · note follows the pointer across the screen, or walks the resonances on its own; resonance strength falls off between whole notes; a press becomes a knock on the plate",
+        "fragment × 4 · finite-volume sand step on a 512² grid: upwind drift toward the nodal lines, scattering that grows with the plate's motion, and an outward push behind a knock, ping-ponged in r32float",
+        "fragment · perspective plate with temper colours and a softbox in its polish, bent by the standing wave; three layers of hashed grains, heaps with relief and cast shade, grains in flight, brass screw, soft shadow on the paper",
       ],
       techniques: [
         "Chladni plate modes",
@@ -1147,12 +1150,14 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "nonlinear diffusion",
         "ping-pong simulation",
         "hashed grain rendering",
+        "temper colours",
+        "ballistic grains",
       ],
       notes:
-        "A free square plate clamped at its centre rings in modes cos(nπx)cos(mπy) ± cos(mπx)cos(nπy); the plate walks a list of ten of them, and resonance strength falls smoothly to nothing halfway between two. The sand is a density on a 512 by 512 grid. Each step moves it across every cell face with an upwind flux driven by minus the gradient of the squared amplitude, scaled to the mode's spacing, and adds scattering whose strength grows with the local motion plus a little that grows with pile depth, so heaps slump along their line. Because every face's flow leaves one cell and enters its neighbour, no sand is ever lost; the grid is r32float, since half floats round away the trickle arriving at a deep pile. Four substeps run per frame, as two pairs of passes with fixed bindings. The present pass filters the grid by hand, draws grains from two hashed grids at different tilts so no lattice shows, lets grains on moving patches flicker as they hop, and shades thick piles from the density gradient with a short cast shadow.",
+        "A free square plate clamped at its centre rings in modes cos(nπx)cos(mπy) ± cos(mπx)cos(nπy); the plate walks a list of ten of them, and resonance strength falls smoothly to nothing halfway between two. The sand is a density on a 512 by 512 grid. Each step moves it across every cell face with an upwind flux driven by minus the gradient of the squared amplitude, and adds scattering whose strength grows with the local motion plus a little that grows with pile depth, so heaps slump along their line. Because every face's flow leaves one cell and enters its neighbour, no sand is ever lost; the grid is r32float, since half floats round away the trickle arriving at a deep pile. In the present pass every pixel's ray meets the plate's level directly, with the slab's rolled edge found by sliding its outline down along the ray. The slope of the standing wave tilts the normal, slowed to a visible breath as if under a strobe. Sand is three layers of round grains on tilted grids, closing up into heaps whose height comes from the density and which step toward the window to find their own shade. Loose grains over moving patches fly short arcs, each launched as hard as the plate moves under it.",
       source: "src/effects/chladni",
     },
-    accent: "#e8e2d6",
+    accent: "#2f7de0",
     controls: [
       ctl("bow", "Bow", 0.4, 1.6, 0.01, 1),
       ctl("sand", "Sand", 0.5, 2, 0.01, 1),
@@ -1353,7 +1358,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("depth", "Depth", 0.5, 1.8, 0.01, 1),
       ctl("wake", "Wake", 0.3, 2.5, 0.01, 1),
     ],
-    create: (setup) => createLido(setup, { sim: lidoSim, present: lidoPresent }),
+    create: (setup) => createLido(setup, { sim: lidoSim, surface: lidoSurface, light: lidoLight, present: lidoPresent }),
   },
   {
     id: "survey",

@@ -100,7 +100,8 @@ fn height(p: vec2f) -> f32 {
   let inside = smoothstep(-0.005, -0.060, fluid(foot));
   // A concave cone: wide skirt that melts into its neighbours, needle tip.
   let d = clamp(length(q - c) * 1.88, 0.0, 1.0);
-  let k = 1.0 - d;
+  // The very tip is a small round bead, as surface tension leaves it.
+  let k = 1.0 - min(sqrt(d * d + 0.0020), 1.0);
   let cone = k * k * (0.62 + 0.38 * k * k * k) ;
   let live = 1.0 + 0.05 * sin(params.time * 5.0 + c.x * 3.0 + c.y * 5.0) * grow;
   return base + heap + (0.055 + 0.090 * strong) / sqrt(params.spikes) * grow * inside * cone * live;
@@ -142,9 +143,10 @@ fn env(at: vec3f, r: vec3f, rough: f32) -> vec3f {
   let w = r.xy / max(r.z, 0.05);
   let main = w - vec2f(-0.35, 1.05);
   // Its diffuser is brightest over the bulbs and dies away toward the frame.
-  let bulb = 0.10 + 1.20 * exp(-dot(main * vec2f(1.25, 2.1) - vec2f(0.25, 0.30), main * vec2f(1.25, 2.1) - vec2f(0.25, 0.30)) * 1.7);
+  let hot = main * vec2f(1.7, 2.6) - vec2f(0.20, 0.42);
+  let bulb = 0.02 + 1.30 * exp(-dot(hot, hot) * 2.4);
   let rib = 0.55 + 0.45 * smoothstep(0.02, 0.10 + rough, abs(fract(main.x * 1.92) - 0.5));
-  c += vec3f(1.0, 0.97, 0.92) * panel(main, vec2f(0.78, 0.46), 0.16 + rough) * rib * bulb * 4.2;
+  c += vec3f(1.0, 0.97, 0.92) * panel(main, vec2f(0.62, 0.40), 0.24 + rough) * rib * bulb * 4.2;
   return c + strips;
 }
 
@@ -197,7 +199,7 @@ fn skin(pos: vec3f, rd: vec3f, px: f32) -> vec3f {
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let aspect = params.res.x / max(params.res.y, 1.0);
   // Narrow screens pull the camera back, so the pool still fits across them.
-  let zoom = clamp(aspect / 1.15, 0.60, 1.18);
+  let zoom = clamp(aspect / 0.98, 0.68, 1.42);
   let px = 1.0 / (params.res.y * zoom);
   let sa = sin(PITCH);
   let ca = cos(PITCH);
@@ -210,9 +212,9 @@ fn skin(pos: vec3f, rd: vec3f, px: f32) -> vec3f {
   let g0 = vec2f(s0.x, s0.y / sa + 0.04);
   // Only the fluid needs more than one look per pixel.
   let busy = min(fluid(g0), min(fluid(g0 - vec2f(0.0, TOP * ca / sa)), fluid(g0 - vec2f(0.0, 0.5 * TOP * ca / sa)))) < 0.10;
-  let count = select(1, 3, busy);
+  let count = select(1, 2, busy);
   for (var k = 0; k < count; k++) {
-    let jit = select(vec2f(0.0), vec2f(f32(k) - 1.0, fract(f32(k) * 0.5 + 0.25) * 2.0 - 1.0) * 0.33, busy);
+    let jit = select(vec2f(0.0), vec2f(f32(k) * 2.0 - 1.0) * vec2f(0.25, 0.27), busy);
     let s = s0 + jit * px;
     let ground = vec3f(s.x, s.y / sa + 0.04, 0.0);
     let ro = ground - rd * (TOP / sa);
@@ -229,8 +231,8 @@ fn skin(pos: vec3f, rd: vec3f, px: f32) -> vec3f {
     let f = fluid(ground.xy);
     // Shade: tight where the pool touches down, wide and warm away from the lamp.
     let lee = fluid(ground.xy + vec2f(-0.045, 0.060));
-    col *= mix(vec3f(1.0), vec3f(0.36, 0.20, 0.10), 0.80 * smoothstep(0.13, -0.10, lee));
-    col *= mix(vec3f(1.0), vec3f(0.14, 0.06, 0.03), smoothstep(0.034, -0.004, f));
+    col *= mix(vec3f(1.0), vec3f(0.34, 0.25, 0.16), 0.78 * smoothstep(0.10, -0.10, lee));
+    col *= mix(vec3f(1.0), vec3f(0.10, 0.07, 0.05), smoothstep(0.022, -0.004, f));
     // The clear coat mirrors the pool standing on it, then the room.
     let orange = (vnoise(ground.xy * 70.0) - 0.5) * 0.010;
     let mr = normalize(vec3f(orange, ca, sa + orange));

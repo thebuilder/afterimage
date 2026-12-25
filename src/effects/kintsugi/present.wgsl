@@ -170,14 +170,14 @@ fn pot(p: vec3f, rd: vec3f, px: f32) -> vec3f {
     // How much of the ceiling shows from down here.
     open = mix(0.42, 1.0, smoothstep(0.0, 1.0, s));
   } else {
-    open = mix(0.18, 0.75, smoothstep(0.05, 0.55, p.y)) * (0.75 + 0.25 * base.y);
+    open = mix(0.18, 1.0, smoothstep(0.05, 0.50, p.y)) * (0.75 + 0.25 * base.y);
   }
   let hand = own(view.hand.xyz) - p;
   let hand2 = dot(hand, hand);
   let warm = vec3f(1.0, 0.62, 0.30) * view.hand.w;
   let dif = max(dot(n, l), 0.0) * lit;
   // Light that has already bounced off the green wall fills the shade.
-  let bounce = select(vec3f(0.115, 0.016, 0.010) * smoothstep(0.3, -0.8, base.y), vec3f(0.050, 0.120, 0.110) * (1.0 - s * 0.6), inside);
+  let bounce = select(vec3f(0.420, 0.070, 0.040) * smoothstep(0.4, -0.7, base.y), vec3f(0.050, 0.120, 0.110) * (1.0 - s * 0.6), inside);
   var c = glaze * (vec3f(1.0, 0.95, 0.86) * dif * 2.5 + vec3f(0.16, 0.18, 0.22) * open + bounce * 1.6);
   c += glaze * warm * max(dot(n, normalize(hand)), 0.0) * 0.16 / (hand2 + 0.12);
 
@@ -242,7 +242,7 @@ fn table(p: vec2f) -> vec4f {
   let brush = vnoise(vec2f(p.x * 1.6 + 0.4 * vnoise(p * 2.0), p.y * 70.0)) * 0.6 + vnoise(vec2f(p.x * 3.1, p.y * 170.0)) * 0.4;
   let through = smoothstep(0.66, 0.76, worn + 0.16 * (brush - 0.5));
   var c = mix(vec3f(0.215, 0.0165, 0.0085), vec3f(0.295, 0.030, 0.013), fbm(p * 2.1 + 9.0)) * (0.88 + 0.24 * brush);
-  c = mix(c, vec3f(0.014, 0.008, 0.007), through * 0.42);
+  c = mix(c, vec3f(0.014, 0.008, 0.007), through * 0.28);
   return vec4f(c, brush);
 }
 
@@ -281,11 +281,11 @@ fn table(p: vec2f) -> vec4f {
       let sp = own(p);
       let sd = own(KEY);
       var st = 0.03;
-      for (var i = 0; i < 26; i++) {
+      for (var i = 0; i < 40; i++) {
         let d = clay(sp + sd * st);
         shade = min(shade, 0.5 + 0.5 * d / (0.13 * st));
         if (shade < 0.01 || st > 1.6) { break; }
-        st += clamp(d, 0.03, 0.12);
+        st += clamp(d * 0.7, 0.018, 0.09);
       }
       shade = smoothstep(0.0, 1.0, shade);
     }
@@ -312,7 +312,9 @@ fn table(p: vec2f) -> vec4f {
           let nn = normalAt(q);
           let hem = smoothstep(0.50, 0.56, atan2(length(q.xz), MID - q.y) / OPEN);
           let skin = mix(vec3f(0.150, 0.070, 0.034), vec3f(0.075, 0.235, 0.215), hem);
-          seen = skin * (max(dot(nn, own(KEY)), 0.0) * 2.6 + 0.22 + 0.2 * nn.y) + room(back(reflect(md, nn)), 0.05) * 0.05 * hem;
+          let there = skin * (max(dot(nn, own(KEY)), 0.0) * 2.6 + 0.22 + 0.2 * nn.y) + room(back(reflect(md, nn)), 0.05) * 0.05 * hem;
+          // Rubbed lacquer only mirrors what stands close to it.
+          seen = mix(there, seen, smoothstep(0.05, 0.55, mt));
           break;
         }
         mt += d;

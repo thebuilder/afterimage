@@ -64,10 +64,10 @@ fn flame(q: vec2f, c: vec4f, seed: f32, blur: f32) -> vec3f {
   let t = params.time + seed * 40.0;
   let turb = (vnoise(vec2f(u * 2.6 - t * 4.6, t * 1.3)) - 0.5) * (0.07 + 0.55 * c.z);
   let x = q.x - c.x * H * pow(clamp(u, 0.0, 1.3), 1.7) * 0.75 - turb * uc;
-  let w = 0.235 * mix(0.7, 1.0, min(c.y, 1.0)) * pow(uc, 0.45) * pow(1.0 - uc, 0.72) * 2.2 + 0.02 + blur * 0.6;
+  let w = 0.235 * mix(0.7, 1.0, min(c.y, 1.0)) * pow(uc, 0.50) * pow(1.0 - uc, 1.05) * 2.85 + 0.012 + blur * 0.6;
   let k = abs(x) / w;
   let soft = 0.05 + blur * 0.5;
-  let ends = smoothstep(-soft, 0.10 + soft, u) * (1.0 - smoothstep(0.90 - soft, 1.06 + soft, u));
+  let ends = smoothstep(-soft, 0.10 + soft, u) * (1.0 - smoothstep(0.62, 1.02 + soft, u));
   let body = exp(-k * k * 1.5) * ends;
   let core = exp(-k * k * 4.0) * smoothstep(0.10, 0.36, u) * (1.0 - smoothstep(0.46, 0.86, u));
   let blue = exp(-k * k * 2.0) * smoothstep(-0.10, 0.02, u) * (1.0 - smoothstep(0.06, 0.26, u)) * (1.0 - min(blur * 3.0, 1.0));
@@ -117,11 +117,11 @@ fn brass(p: vec2f) -> vec3f {
     let h1 = hash21(vec2f(f, 1.3));
     let h2 = hash21(vec2f(f, 7.9));
     let r = 0.007 + 0.017 * h2;
-    let at = vec2f((h1 - 0.5) * 2.3, last.x + 0.17 + 0.17 * h2 * h2 + 0.02 * floor(h1 * 5.0));
+    let at = vec2f((h1 - 0.5) * 2.3, last.x + 0.15 + 0.11 * h2 * h2 + 0.02 * floor(h1 * 5.0));
     let d = length(s - at) / r;
     let disc = smoothstep(1.25, 0.70, d) * (0.80 + 0.20 * smoothstep(0.4, 0.95, d));
     let live = 0.75 + 0.25 * vnoise(vec2f(t * 2.4 + f * 5.0, f));
-    col += mix(vec3f(1.0, 0.16, 0.05), vec3f(1.0, 0.52, 0.17), step(0.45, fract(h1 * 7.0))) * disc * live * (0.09 + 0.20 * h1);
+    col += mix(vec3f(1.0, 0.16, 0.05), vec3f(1.0, 0.52, 0.17), step(0.45, fract(h1 * 7.0))) * disc * live * (0.06 + 0.13 * h1);
   }
 
   for (var row = ROWS - 1; row >= 0; row--) {
@@ -196,7 +196,7 @@ fn brass(p: vec2f) -> vec3f {
     if (inCup > 0.0) {
       // Flutes pressed into the glass bend what is behind them.
       let ang = asin(clamp(xr, -0.999, 0.999));
-      let flute = sin(ang * 18.0) * (1.0 - min(bl * 5.0, 1.0)) * smoothstep(TALL - 0.35, TALL - 0.60, q.y) * smoothstep(0.02, 0.25, q.y);
+      let flute = sin(ang * (13.0 + 3.0 * floor(seed * 3.0)) + seed * 6.0) * (1.0 - min(bl * 5.0, 1.0)) * smoothstep(TALL - 0.35, TALL - 0.60, q.y) * smoothstep(0.02, 0.25, q.y);
       // Straight ahead the glass is nearly flat, so the flame itself stays whole.
       let bend = vec2f(q.x * 0.92 + 0.085 * flute * curve * smoothstep(0.10, 0.45, abs(q.x)), q.y);
       let path = min(0.75 + 0.55 / max(curve, 0.28), 2.4);
@@ -208,7 +208,7 @@ fn brass(p: vec2f) -> vec3f {
       let hot = exp(-dot(d, d) * 5.0);
       // A dark glass lets the lights behind it through, stained.
       var body = col * pow(tint, vec3f(0.5)) * (0.10 + 0.20 * curve) * (1.0 - 0.75 * min(L, 1.0));
-      body += tint * total * (0.020 + 0.030 * curve) * (1.0 - min(L, 1.0));
+      body += tint * total * (0.034 + 0.050 * curve + 0.10 * smoothstep(0.6, 0.95, abs(xr))) * (1.0 - min(L, 1.0));
       body += stain * L * (0.045 + 0.62 * near + 0.75 * hot);
       body += tint * other * 0.050 * (0.4 + 0.6 * abs(xr));
       // The wax: a pale block in the lower half that takes the glow in and
@@ -229,7 +229,7 @@ fn brass(p: vec2f) -> vec3f {
 
       // The flame, seen through the glass until it clears the rim.
       let fl = flame(vec2f(bend.x, q.y - wick), c, seed, bl);
-      body += fl * mix(vec3f(1.0), pow(tint, vec3f(0.55)), 1.0) * 0.95;
+      body += fl * pow(tint, vec3f(0.16));
 
       // Soot licked up the inside, then what the outside of the glass catches:
       // streaks from the flames either side, and hard sparks on the flutes.
@@ -238,7 +238,9 @@ fn brass(p: vec2f) -> vec3f {
       let left = candle(row, c0 - 1).y;
       let right = candle(row, c0 + 1).y;
       let tallband = smoothstep(0.30, 0.9, q.y) * smoothstep(TALL - 0.1, 1.3, q.y);
-      let streak = left * exp(-pow((xr + 0.83) / (0.035 + bl), 2.0)) + right * exp(-pow((xr - 0.83) / (0.035 + bl), 2.0));
+      let own1 = fract(seed * 5.7);
+      let own2 = fract(seed * 9.1);
+      let streak = left * (0.25 + 1.0 * own1) * exp(-pow((xr + 0.76 + 0.12 * own2) / (0.020 + 0.030 * own1 + bl), 2.0)) + right * (0.25 + 1.0 * own2) * exp(-pow((xr - 0.76 - 0.12 * own1) / (0.020 + 0.030 * own2 + bl), 2.0));
       body += vec3f(1.0, 0.62, 0.30) * streak * tallband * 0.85;
       body += vec3f(1.0, 0.70, 0.40) * smoothstep(0.86, 1.0, flute) * curve * exp(-pow((q.y - 1.15) / 0.42, 2.0)) * (0.10 * L + 0.05 * other) * grip * 2.0;
       // A thick foot of clear glass gathers the light into a bright crescent.

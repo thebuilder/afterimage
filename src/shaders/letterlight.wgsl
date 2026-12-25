@@ -208,8 +208,8 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
   // The head sits right of centre on wide screens, clear of the title. On a
   // tall phone the lens widens so it keeps its margins, and it rises to leave
   // the lower third to the title.
-  let off = vec2f(clamp((aspect - 1.0) * 0.36, 0.0, 0.32), mix(0.19, -0.015, smoothstep(0.45, 1.1, aspect)));
-  let focal = 1.86 * clamp(aspect * 1.32, 0.52, 1.0);
+  let off = vec2f(clamp((aspect - 1.0) * 0.36, 0.0, 0.32), mix(0.135, -0.015, smoothstep(0.45, 1.1, aspect)));
+  let focal = 1.86 * clamp(aspect * 1.80, 0.60, 1.0);
 
   // The lamp drifts round the head on its own, and goes where the hand goes. A
   // press turns it up.
@@ -277,7 +277,6 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let lvl = floor(pow(v, 0.80) * RAMP * 0.94 + churn);
     let share = warm / max(warm + cool, 1e-3);
     ink = mix(COLD, TYPE, smoothstep(0.10, 0.75, share));
-    ink = mix(ink, EMBER, smoothstep(0.34, 0.75, spec * lampK) * 0.75 * smoothstep(0.215, 0.180, pos.y));
     if (rim > 0.80 && v > 0.10) {
       // Silhouette: a stroke along the contour, picked from the screen normal.
       let a = atan2(n.y, n.x);
@@ -290,10 +289,10 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     }
     haze = ink * v * v * 0.125;
     // On a tall screen the bust thins out into the dark instead of ending.
-    let ebb = smoothstep(-0.98, -0.62, pos.y + (h0 - 0.5) * 0.22);
+    let ebb = smoothstep(-1.02, -0.40, pos.y + (h0 - 0.5) * 0.10);
     if (aspect < 0.9) {
       bright *= ebb;
-      haze *= ebb;
+      haze *= ebb * ebb * ebb;
       if (ebb < h0) { id = 99u; }
     }
   } else {

@@ -19,11 +19,11 @@ const GAIN = 0.16
 
 export function layout(aspect: number): { base: V2; radius: number } {
   const halfW = 0.5 * aspect
-  // Narrow screens let the discs run off the right edge rather than shrink.
+  // On a narrow screen the pair sits in the middle, a little high, whole.
   const narrow = aspect < 0.9
-  const radius = narrow ? Math.max(halfW * 1.16, 0.25) : Math.min(0.43, halfW * 0.8)
-  const x = narrow ? halfW * 0.2 : Math.max(0, halfW - radius - 0.045)
-  const y = narrow ? 0.05 : 0.01
+  const radius = narrow ? halfW * 0.86 : Math.min(0.43, halfW * 0.8)
+  const x = narrow ? 0 : Math.max(0, halfW - radius - 0.045)
+  const y = narrow ? 0.07 : 0.01
   return { base: [x, y], radius }
 }
 

@@ -52,7 +52,7 @@ fn crease(p: vec2f, a: f32, at: f32, high: f32) -> f32 {
 /// Height of the film: it has been folded in quarters and opened again, with
 /// one bad crease from a careless hand, and it bellies a little in between.
 fn film(p: vec2f) -> f32 {
-  let slow = simplex2d(p * 0.62 + 8.0) * 0.034 + simplex2d(TURN * p * 1.5 + 2.0) * 0.0040;
+  let slow = simplex2d(p * 0.62 + 8.0) * 0.013 + simplex2d(TURN * p * 1.5 + 2.0) * 0.0034;
   return slow + crease(p, 0.045, 0.17, 0.0125) + crease(p, 1.60, -0.03, 0.0110) + crease(p, 0.93, 0.47, 0.0070) + crease(p, 2.45, -0.36, -0.0055);
 }
 
@@ -61,7 +61,7 @@ fn room(n: vec2f, p: vec2f) -> vec3f {
   let r = n * 2.6 + vec2f(p.x * 0.55 - 0.25, p.y * 0.70 + 0.05);
   let q = vec2f(r.x * 0.94 + r.y * 0.34, r.y * 0.94 - r.x * 0.34);
   let x = abs(abs(q.x + 0.12) - 0.20);
-  let pane = smoothstep(0.185, 0.095, x) * smoothstep(0.66, 0.40, abs(q.y - 0.10)) * (1.0 - 0.5 * smoothstep(0.05, 0.0, abs(q.y - 0.12)));
+  let pane = smoothstep(0.200, 0.080, x) * smoothstep(0.66, 0.36, abs(q.y - 0.08)) * mix(0.55, 1.15, smoothstep(-0.5, 0.6, q.y));
   let lamp = exp(-dot((q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6), (q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6)) * 9.0);
   return vec3f(0.86, 0.95, 1.10) * pane * 0.95 + vec3f(1.2, 0.72, 0.36) * lamp * 0.8 + vec3f(0.030, 0.034, 0.045) * (1.0 + 0.8 * q.y);
 }
@@ -74,31 +74,31 @@ fn room(n: vec2f, p: vec2f) -> vec3f {
 
   // Where the film is puckered it lifts off the warmth beneath it, and its
   // answer to heat drifts a little from place to place.
-  let raised = smoothstep(0.002, 0.012, h - simplex2d(p * 0.62 + 8.0) * 0.034);
+  let raised = smoothstep(0.002, 0.012, h - simplex2d(p * 0.62 + 8.0) * 0.013);
   let drift = simplex2d(p * 5.0);
   var t = textureSampleLevel(state, samp, uv + g * 0.012, 0.0).r;
   // The room is never one temperature: slow warm air crosses the table.
   let air = simplex2d(p * 1.15 + vec2f(view.time * 0.045, -view.time * 0.030)) * 0.6 + simplex2d(p * 2.6 - vec2f(view.time * 0.05, 9.0)) * 0.4;
   let quiet = smoothstep(-0.75, 0.15, p.x / max(view.aspect, 0.8) * 1.6 + p.y * 0.9 + 0.12);
-  t += 0.155 * smoothstep(-0.25, 0.85, air) * quiet;
+  t += 0.110 * smoothstep(-0.25, 0.85, air) * quiet;
   t *= (1.0 - 0.30 * raised) * (0.985 + 0.045 * drift);
 
   // Microcapsules: a pressed honeycomb of tiny lenses, each its own shade.
-  let cell = p * 330.0;
+  let count = min(330.0, view.res.y / 4.2);
+  let cell = p * count;
   let hexA = vec2f(cell.x, cell.y * 1.1547);
   let row = floor(hexA.y);
   let at = vec2f(fract(hexA.x + 0.5 * (row - 2.0 * floor(row * 0.5))), fract(hexA.y)) - 0.5;
   let id = hash21(vec2f(floor(hexA.x + 0.5 * (row - 2.0 * floor(row * 0.5))), row));
-  let fine = smoothstep(0.9, 0.35, 330.0 / view.res.y * 1.5);
+  let fine = 0.75;
   let bead = 1.0 + (0.30 * (0.30 - dot(at, at) * 2.6) + 0.12 * (id - 0.5)) * fine;
 
   var col = crystal(t + (id - 0.5) * 0.018 * fine) * bead * 0.92;
   // Relief under a raking light, then the gloss over everything.
   let lean = dot(g, vec2f(-0.60, 0.80));
   col *= clamp(1.0 + lean * 2.6, 0.35, 1.9);
-  let n = g + (at * 0.006) * fine;
   let fres = 0.050 + 0.10 * clamp(length(g) * 1.4, 0.0, 1.0);
-  col += room(-n, p) * fres * 0.85;
+  col += room(-g, p) * fres * 1.15;
   col += vec3f(0.9, 0.95, 1.05) * pow(clamp(lean * 2.8, 0.0, 1.0), 2.0) * 0.12;
 
   col *= 1.0 - 0.45 * smoothstep(0.45, 1.05, length((uv - vec2f(0.55, 0.48)) * vec2f(1.1, 1.0)));

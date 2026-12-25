@@ -107,7 +107,7 @@ fn through(under: vec3f, p: vec2f, d: Drop) -> vec3f {
   // Wiped glass is never quite dry: a skin of water left by the hand bends
   // what is behind it along the strokes.
   let film = vec2f(vnoise(p * vec2f(19.0, 7.0)) - 0.5, vnoise(p * vec2f(17.0, 9.0) + 5.0) - 0.5) * 0.012 * smoothstep(0.1, 0.6, s.r);
-  let clear = outside(p + film, 0.0052);
+  let clear = outside(p + film, 0.0030);
   let soft = textureSampleLevel(haze, samp, uv, 0.0).rgb;
 
   // Fog scatters: the glow behind it, whitened, over the grey of the breath.
@@ -116,23 +116,25 @@ fn through(under: vec3f, p: vec2f, d: Drop) -> vec3f {
   let q1 = mat2x2f(0.83, 0.56, -0.56, 0.83) * p * view.res.y * 0.37;
   let q2 = mat2x2f(0.31, 0.95, -0.95, 0.31) * p * view.res.y * 0.21;
   let grain = (vnoise(q1) - 0.5) * 0.17 + (vnoise(q2) - 0.5) * 0.14;
-  var breath = soft * 0.74 + vec3f(level) * vec3f(0.24, 0.25, 0.28) + vec3f(0.030, 0.038, 0.056);
+  var breath = soft * 0.74 + vec3f(level) * vec3f(0.24, 0.25, 0.28) + vec3f(0.052, 0.060, 0.076);
   breath *= 1.0 + grain;
   var col = mix(clear, breath, fog);
 
   // The wipe pushes water ahead of it into a raised lip, lit from behind.
-  let e = view.texel * 1.6;
+  let e = view.texel * 2.6;
   let gx = textureSampleLevel(state, samp, uv + vec2f(e.x, 0.0), 0.0).g - textureSampleLevel(state, samp, uv - vec2f(e.x, 0.0), 0.0).g;
   let gy = textureSampleLevel(state, samp, uv - vec2f(0.0, e.y), 0.0).g - textureSampleLevel(state, samp, uv + vec2f(0.0, e.y), 0.0).g;
   let lean = vec2f(gx, gy);
-  let lip = smoothstep(0.08, 0.45, s.g);
-  let bent = textureSampleLevel(street, samp, clamp(toUv(p - lean * 0.22), vec2f(0.01), vec2f(0.99)), 0.0).rgb;
-  col = mix(col, bent * (0.85 + 0.9 * clamp(dot(lean, vec2f(-0.3, -0.8)), -0.6, 0.8)) + soft * 0.20, lip * 0.80);
+  let lip = smoothstep(0.10, 0.60, s.g);
+  let bent = textureSampleLevel(street, samp, clamp(toUv(p - lean * 0.16), vec2f(0.01), vec2f(0.99)), 0.0).rgb;
+  col = mix(col, bent * (0.85 + 0.9 * clamp(dot(lean, vec2f(-0.3, -0.8)), -0.6, 0.8)) + soft * 0.20, lip * 0.70);
 
   // Drops: fine ones all over the breath, larger ones where water has gathered,
   // few and scattered on the wiped glass.
   let wet = smoothstep(0.02, 0.30, s.g);
-  let fine = beads(p, 118.0, 1.0, 0.37, (0.50 + 0.55 * drift) * mix(0.55, 1.0, fog), mix(0.12, 0.50, fog));
+  // They gather in patches, where the glass is coldest.
+  let crowd = smoothstep(0.34, 0.68, vnoise(p * 3.6 + 21.0) * 0.65 + vnoise(p * 9.0 + 2.0) * 0.35);
+  let fine = beads(p, 118.0, 1.0, 0.37, (0.42 + 0.75 * drift * crowd) * mix(0.55, 1.0, fog), mix(0.06, 0.12 + 0.62 * crowd, fog));
   col = through(col, p, fine);
   let mid = beads(p, 47.0, 7.0, 1.13, mix(0.55, 0.95, max(wet, fog * drift)), mix(0.10, 0.34, max(wet, fog * 0.55)));
   col = through(col, p, mid);

@@ -212,6 +212,8 @@ export function multipassSpecs(gpu, tgt) {
       const { createLido } = await import(path.join(root, "src/effects/lido/pipeline.ts"))
       return createLido({ gpu, target: tgt, quality: 1 }, {
         sim: await load("src/effects/lido/sim.wgsl"),
+        surface: await load("src/effects/lido/surface.wgsl"),
+        light: await load("src/effects/lido/light.wgsl"),
         present: await load("src/effects/lido/present.wgsl"),
       })
     },

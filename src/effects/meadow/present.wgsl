@@ -99,7 +99,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     let f = f32(l) / 5.0;
     let sp = r.z;
     // Focus lies on the fourth row; the lens is wide open.
-    let blur = select(0.0, 0.0011, l < 2);
+    let blur = select(select(0.0, 0.0011, l < 2), 0.0009, l == LAYERS - 1);
     let soft = max(px * 0.75, blur);
     let air = mix(vec3f(0.42, 0.22, 0.11), vec3f(1.05, 0.46, 0.11), exp(-abs(toSun.x) * 1.9));
     let haze = 0.72 * pow(1.0 - f, 1.7);
@@ -109,8 +109,14 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     // The mass of stems and shade under this row, so no sky shows at its feet.
     let tuft = r.x + r.y * (0.22 + 0.16 * vnoise(vec2f(s.x / sp * 0.21, f * 9.0)) + 0.10 * vnoise(vec2f(s.x / sp * 0.9, f * 5.0)));
     let up = clamp((s.y - r.x) / (r.y * 0.5), 0.0, 1.0);
-    let fibre = 0.55 + 0.9 * vnoise(vec2f(s.x / r.w * 0.45, s.y * 7.0 + f * 11.0));
-    var under = mix(vec3f(0.010, 0.012, 0.006), vec3f(0.115, 0.115, 0.026) * through * fibre, up * 0.75);
+    // Under the blades that stand clear lies a thatch of others, leaning every
+    // way, drawn as slanted grain in three directions.
+    let gone = s.x - field(s.x, t, l) * 0.35 * max(s.y - r.x, 0.0);
+    let g1 = vnoise(vec2f((gone - s.y * 0.34) / r.w * 0.42, s.y * 5.0 + f * 11.0));
+    let g2 = vnoise(vec2f((gone + s.y * 0.46) / r.w * 0.38, s.y * 6.0 + f * 23.0));
+    let g3 = vnoise(vec2f((gone - s.y * 0.05) / r.w * 0.55, s.y * 7.0 + f * 5.0));
+    let fibre = 0.20 + 2.2 * max(pow(g1, 3.0), max(pow(g2, 3.0), pow(g3, 3.0) * 0.8));
+    var under = mix(vec3f(0.010, 0.012, 0.006), mix(vec3f(0.120, 0.150, 0.030), vec3f(0.330, 0.170, 0.032), g2) * (through + 0.10) * fibre, up * 0.85);
     under = mix(under, air, haze);
     { col = mix(col, under, smoothstep(tuft + soft + r.y * 0.16, tuft - soft - r.y * 0.16, s.y)); }
 
@@ -123,7 +129,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     var from1 = s.x;
     for (var k = 0; k < 3; k++) { from1 = s.x - field(from1, t, l) * lean; }
     let cell = floor(from1 / sp);
-    let reach = select(7, 3, l < 2);
+    let reach = select(5, 3, l < 2);
     // No blade may lean out of the slots its neighbours are looked for in, or
     // it would be cut off in mid air.
     let free = (f32(reach) - 1.4) * sp / (0.62 * r.y);
@@ -206,7 +212,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
             let hair = smoothstep(soft * 1.2, 0.0, abs(lie.x + run * 0.10 * side)) * step(0.0, run) * smoothstep(long * beard, long * beard * 0.2, run) * select(0.62, 0.10, l < 2);
             // The thread that carries a brome spikelet.
             var thread = 0.0;
-            if (kind == 2) { thread = smoothstep(soft * 1.2, 0.0, abs(lie.x)) * step(lie.y, 0.0) * step(-off2 * 1.7, lie.y) * 0.5; }
+            if (kind == 2) { thread = smoothstep(soft * 1.2, 0.0, abs(lie.x)) * step(lie.y, 0.0) * step(-off2 * 2.2, lie.y) * 0.95; }
             skin = mix(skin, gold2 * through + vec3f(0.02, 0.018, 0.02), max(husk, max(hair, thread) * 0.9));
             c = max(c, max(husk, max(hair, thread)));
           }
@@ -258,7 +264,7 @@ fn field(x: f32, t: f32, l: i32) -> f32 {
     let far = length(fract(g) - gp) * mix(0.060, 0.170, big);
     let size = mix(0.0017, 0.0075, big);
     let mote = mix(exp(-far * far / (size * size)), smoothstep(size, size * 0.8, far) * 0.16, big);
-    col += vec3f(1.0, 0.74, 0.40) * mote * smoothstep(0.10, 0.35, s.y) * smoothstep(0.85, 0.5, s.y) * (0.10 + 1.6 * exp(-sunD * 2.2)) * view.glow;
+    col += vec3f(1.0, 0.56, 0.18) * mote * smoothstep(0.10, 0.35, s.y) * smoothstep(0.85, 0.5, s.y) * (0.02 + 1.5 * exp(-sunD * 2.8)) * view.glow;
   }
   // Glare over everything near the sun.
   col += gold * 0.12 * exp(-sunD * 4.2) * view.glow;

@@ -35,6 +35,12 @@ fn finger(p: vec2f, a: vec2f, b: vec2f, ra: f32, rb: f32) -> f32 {
   return length(p - a - ba * h) - mix(ra, rb, h);
 }
 
+/// A finger with one bend in it.
+fn digit(p: vec2f, a: vec2f, b: vec2f, c: vec2f, ra: f32, rb: f32) -> f32 {
+  let mid = mix(ra, rb, 0.55);
+  return min(finger(p, a, b, ra, mid), finger(p, b, c, mid, rb));
+}
+
 fn smin(a: f32, b: f32, k: f32) -> f32 {
   let h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
@@ -47,13 +53,15 @@ fn hand(q: vec2f) -> f32 {
   let taper = 1.0 + 0.22 * clamp(-(q.y + 0.02) / 0.09, 0.0, 1.0);
   let pd = abs(vec2f(q.x * taper, q.y + 0.006)) - vec2f(0.019, 0.038);
   var d = length(max(pd, vec2f(0.0))) + min(max(pd.x, pd.y), 0.0) - 0.038;
-  // Knuckles sit in a gentle arc along the palm's top edge; the fingers fan out.
-  d = smin(d, finger(q, vec2f(-0.04, 0.056), vec2f(-0.056, 0.148), 0.0162, 0.0128), 0.014);
-  d = smin(d, finger(q, vec2f(-0.013, 0.064), vec2f(-0.017, 0.172), 0.0172, 0.0136), 0.014);
-  d = smin(d, finger(q, vec2f(0.014, 0.062), vec2f(0.022, 0.162), 0.0165, 0.0128), 0.014);
-  d = smin(d, finger(q, vec2f(0.04, 0.05), vec2f(0.058, 0.128), 0.0142, 0.0110), 0.014);
-  // The thumb leaves from low on the palm's side and angles out and up.
-  d = smin(d, finger(q, vec2f(-0.026, -0.050), vec2f(-0.094, 0.014), 0.0275, 0.0150), 0.022);
+  // Knuckles sit in a gentle arc along the palm's top edge; the fingers fan
+  // out, and each bends a little toward the middle one.
+  d = smin(d, digit(q, vec2f(-0.040, 0.054), vec2f(-0.052, 0.102), vec2f(-0.055, 0.149), 0.0160, 0.0122), 0.012);
+  d = smin(d, digit(q, vec2f(-0.0135, 0.062), vec2f(-0.018, 0.120), vec2f(-0.018, 0.176), 0.0166, 0.0128), 0.012);
+  d = smin(d, digit(q, vec2f(0.0135, 0.060), vec2f(0.020, 0.114), vec2f(0.021, 0.164), 0.0158, 0.0120), 0.012);
+  d = smin(d, digit(q, vec2f(0.039, 0.048), vec2f(0.053, 0.088), vec2f(0.059, 0.127), 0.0138, 0.0102), 0.012);
+  // The thumb leaves from low on the palm's side, bends at its joint and
+  // points up and out.
+  d = smin(d, digit(q, vec2f(-0.024, -0.046), vec2f(-0.066, -0.014), vec2f(-0.086, 0.032), 0.0290, 0.0140), 0.026);
   return d;
 }
 
@@ -63,7 +71,7 @@ fn skin(q: vec2f) -> f32 {
   var near = 1.0;
   var keep = 1.0;
   let root = array<vec2f, 5>(vec2f(-0.04, 0.056), vec2f(-0.013, 0.064), vec2f(0.014, 0.062), vec2f(0.04, 0.05), vec2f(-0.026, -0.050));
-  let tip = array<vec2f, 5>(vec2f(-0.058, 0.151), vec2f(-0.017, 0.173), vec2f(0.023, 0.164), vec2f(0.061, 0.128), vec2f(-0.094, 0.014));
+  let tip = array<vec2f, 5>(vec2f(-0.056, 0.150), vec2f(-0.019, 0.177), vec2f(0.022, 0.165), vec2f(0.060, 0.128), vec2f(-0.088, 0.032));
   for (var i = 0; i < 5; i++) {
     let a = root[i];
     let b = tip[i] - a;
@@ -74,9 +82,9 @@ fn skin(q: vec2f) -> f32 {
       let first = select(0.36, 0.30, i == 4);
       let second = select(0.70, 0.62, i == 4);
       let bow = off * off * 60.0;
-      keep = 1.0 - (0.34 * exp(-pow((h - first + bow) / 0.050, 2.0)) + 0.30 * exp(-pow((h - second + bow) / 0.045, 2.0))) * smoothstep(0.02, 0.14, h);
+      keep = 1.0 - (0.20 * exp(-pow((h - first + bow) / 0.040, 2.0)) + 0.17 * exp(-pow((h - second + bow) / 0.036, 2.0))) * smoothstep(0.02, 0.14, h);
       // The pads bulge between the joints.
-      keep *= 0.93 + 0.08 * cos((h - 0.88) * 19.0);
+      keep *= 0.95 + 0.05 * cos((h - 0.88) * 19.0);
     }
   }
   let palm = max(smoothstep(0.010, 0.022, near), smoothstep(0.075, 0.045, q.y) * step(-0.045, q.x));
@@ -85,11 +93,11 @@ fn skin(q: vec2f) -> f32 {
     let heart = q.y - 0.034 - 1.9 * (q.x + 0.012) * (q.x + 0.012) - 0.12 * q.x;
     let head = q.y - 0.012 + 0.30 * (q.x + 0.045) + 2.2 * (q.x + 0.045) * (q.x + 0.045);
     let life = length(q - vec2f(-0.060, -0.040)) - 0.054;
-    let taper = smoothstep(0.052, 0.036, abs(q.x));
-    var open = 1.0 - taper * (0.60 * exp(-pow(heart / 0.0022, 2.0)) + 0.52 * exp(-pow(head / 0.0020, 2.0)) + 0.60 * exp(-pow(life / 0.0022, 2.0)) * step(-0.055, q.x));
+    let taper = smoothstep(0.056, 0.030, abs(q.x));
+    var open = 1.0 - taper * (0.26 * exp(-pow(heart / 0.0017, 2.0)) + 0.22 * exp(-pow(head / 0.0015, 2.0)) + 0.26 * exp(-pow(life / 0.0017, 2.0)) * smoothstep(-0.056, -0.038, q.x));
     // The hollow of the palm barely touches.
     let hollow = q - vec2f(0.004, -0.010);
-    open *= 1.0 - 0.42 * exp(-dot(hollow, hollow) / 0.00055);
+    open *= 1.0 - 0.34 * exp(-dot(hollow, hollow) / 0.00080);
     keep = mix(keep, open, palm);
   }
   return max(keep, 0.12);
@@ -136,8 +144,10 @@ fn heatAt(uv: vec2f) -> f32 {
     // The palm's middle is the warmest part of a hand, the fingertips the coolest.
     let qc = (q / size - vec2f(0.0, -0.03)) * vec2f(1.25, 1.0);
     let core = exp(-dot(qc, qc) / 0.0035);
-    let inside = smoothstep(0.004, -0.012, d) * (0.62 + 0.25 * smoothstep(0.0, -0.06, d) + 0.42 * core) * skin(q / size);
+    let inside = smoothstep(0.006, -0.022, d) * (0.60 + 0.30 * smoothstep(0.0, -0.07, d) + 0.38 * core) * skin(q / size);
     // Skin has one temperature: the film climbs toward it and no further.
+    // A new hand lifts the last one's warmth off the film around it.
+    t *= 1.0 - (1.0 - inside) * smoothstep(0.36, 0.10, d) * min(sim.dt * 1.7 * sim.palm.w, 0.5);
     let skinHeat = 1.12 * inside * sim.warmth;
     t += max(skinHeat - t, 0.0) * (1.0 - exp(-sim.dt * 2.6 * sim.palm.w)) + sim.dt * 0.10 * inside * sim.palm.w;
   }
