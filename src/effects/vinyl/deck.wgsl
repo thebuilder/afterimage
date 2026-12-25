@@ -105,7 +105,7 @@ fn shade(base: vec3f, n: vec3f, p: vec2f, z: f32, gloss: f32, sharp: f32) -> vec
   let nl = max(dot(n, L), 0.0);
   let nh = max(dot(n, H), 0.0);
   let spec = gloss * (pow(nh, 40.0) * 0.25 + pow(nh, sharp) * 2.0);
-  let fill = 0.08 + 0.1 * max(dot(n, normalize(WINDOW)), 0.0);
+  let fill = 0.15 + 0.16 * max(dot(n, normalize(WINDOW)), 0.0);
   return base * (fill + nl * l.w) + LAMP_COL * spec * l.w;
 }
 
@@ -155,7 +155,7 @@ fn walnut(p: vec2f) -> vec3f {
   let s2 = vnoise(vec2f(p.x * 1.8, wy * 150.0));
   let s3 = vnoise(vec2f(p.x * 4.0, wy * 380.0));
   let tone = s1 * 0.6 + s2 * 0.27 + s3 * 0.13;
-  var c = mix(vec3f(0.075, 0.04, 0.022), vec3f(0.25, 0.14, 0.072), smoothstep(0.2, 0.85, tone));
+  var c = mix(vec3f(0.150, 0.066, 0.026), vec3f(0.52, 0.265, 0.115), smoothstep(0.2, 0.85, tone));
   // The board's colour drifts: warmer in places, near black in others.
   let fig = fbm(p * vec2f(0.45, 1.3) + 4.0);
   c *= mix(vec3f(0.75, 0.78, 0.82), vec3f(1.15, 1.05, 0.95), smoothstep(0.3, 0.75, fig));
@@ -344,7 +344,7 @@ fn record(p: vec2f, q: vec2f, r: f32) -> vec3f {
 fn env(r: vec3f, rough: f32) -> vec3f {
   let C = view.rec.xy;
   let toLamp = normalize(vec3f(view.lamp.xy - C, view.lamp.z));
-  var c = mix(vec3f(0.012, 0.011, 0.01), vec3f(0.07, 0.062, 0.055), smoothstep(-0.1, 0.9, r.z));
+  var c = mix(vec3f(0.022, 0.019, 0.017), vec3f(0.13, 0.112, 0.095), smoothstep(-0.1, 0.9, r.z));
   let a = acos(clamp(dot(r, toLamp), -1.0, 1.0));
   c += LAMP_COL * (1.0 - smoothstep(0.55 - rough, 0.55 + rough, a)) * 0.8 * view.lamp.w;
   c += LAMP_COL * (1.0 - smoothstep(0.12 - rough * 0.5, 0.12 + rough * 0.5, a)) * 1.2 * view.lamp.w;

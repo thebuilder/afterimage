@@ -2615,7 +2615,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     accent: "#d8381f",
     controls: [
       ctl("size", "Tile size", 0.7, 1.4, 0.01, 1),
-      ctl("ink", "Ink", 0, 2, 0.01, 1),
+      ctl("grain", "Wood grain", 0, 2, 0.01, 1),
     ],
     create: (setup) => createQuarter(setup, { scene: quarterScene }),
   },
