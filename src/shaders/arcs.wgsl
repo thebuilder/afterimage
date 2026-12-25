@@ -196,7 +196,7 @@ fn brick(u: f32, v: f32, pos: vec3f, n: vec3f, along: vec3f, slope: vec2f, px: f
   let relief = (lip + sit * 0.34 + pit * 0.9) * keep;
   let nb = normalize(n + along * relief.x + vec3f(0.0, relief.y, 0.0));
   skin *= 0.80 + 0.40 * mix(0.5, vnoise(vec2f(u, v) * 30.0), keep);
-  let light = wash(pos, nb) * 1.9;
+  let light = wash(pos, nb) * 2.5;
   let rake = wash(pos, normalize(n * 0.4 + along * select(-1.0, 1.0, x > 0.0) * -1.0));
   var col = skin * (LAMP * light + vec3f(0.034, 0.042, 0.066));
   col += skin * LAMP * pier * rake * 0.12;
@@ -340,10 +340,15 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
   if (part < 3.5) {
     // The plinth: black enamel over cast iron, a brass plate and a ring of bolts.
     let ang = atan2(pos.z, pos.x);
-    let enamel = hall(pos, vec3f(r.x, abs(r.y) + 0.02, r.z), 6.0) * (0.22 + 0.78 * fres) + lit(pos, n, r, 60.0) * 0.55 + lit(pos, n, r, 9.0) * 0.05;
+    // The drum squeezes the whole hall into a hand's width, far too fine to
+    // draw: it shows as broad soft panes of light, scuffed by years of boots.
+    let scuff = 0.70 + 0.60 * fbm(vec2f(ang * 7.0, pos.y * 9.0 + pos.x * n.y * 6.0));
+    let enamel = hall(pos, vec3f(r.x, abs(r.y) + 0.02, r.z), 90.0) * (0.26 + 0.74 * fres) * scuff + lit(pos, n, r, 60.0) * 0.55 + lit(pos, n, r, 9.0) * 0.05;
     var c = vec3f(0.050, 0.052, 0.062) * (lit(pos, n, r, 6.0) * 2.0 + (sky + moon) * 5.0) + enamel;
     c *= 1.0 - 0.7 * (1.0 - smoothstep(0.004, 0.010 + px, abs(pos.y - 0.255)));
     c *= 1.0 - 0.7 * (1.0 - smoothstep(0.004, 0.010 + px, abs(pos.y - 0.055)));
+    // The coils shade the top they stand on.
+    if (n.y > 0.5) { c *= mix(0.16, 1.0, smoothstep(0.52, 0.66, length(pos.xz))); }
     if (n.y < 0.5) {
       let around = (fract(ang / TAU * 18.0) - 0.5) * TAU / 18.0 * 0.66;
       let stud = length(vec2f(around, pos.y - 0.155));
@@ -431,9 +436,13 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
     // Old screed, worn and wet: matt where dry, a mirror in the puddles.
     let pos = ro + rd * floorAt;
     let px = floorAt / (focal * params.res.y) / max(-rd.y, 0.06);
-    let g = fbm(pos.xz * vec2f(0.75, 0.95) + 4.0);
+    // The damp follows no grid: turned and bent, or its edges run straight
+    // across the picture.
+    let turned = mat2x2f(0.79, 0.61, -0.61, 0.79) * pos.xz;
+    let bent = turned + (vec2f(vnoise(turned * 1.7 + 3.0), vnoise(turned * 1.7 + 23.0)) - 0.5) * 1.1;
+    let g = fbm(bent * vec2f(0.80, 0.95) + 4.0);
     let fine = fbm(pos.xz * 7.0);
-    let wet = smoothstep(0.36, 0.56, g + 0.10 * (fine - 0.5));
+    let wet = smoothstep(0.32, 0.60, g + 0.10 * (fine - 0.5));
     let slab = min(abs(fract(pos.x / 2.4 + 0.21) - 0.5), abs(fract(pos.z / 2.4 + 0.3) - 0.5)) * 2.4;
     let joint = 1.0 - 0.6 * (1.0 - smoothstep(0.008, 0.014 + px * 0.5, slab));
     let crack = smoothstep(0.016 + px * 0.05, 0.0, abs(vnoise(pos.xz * 1.9 + 11.0) - 0.5)) * smoothstep(0.5, 0.7, vnoise(pos.xz * 0.7)) * 0.5;
@@ -461,16 +470,18 @@ fn shade(pos: vec3f, rd: vec3f, part: f32, px: f32, fine: f32) -> vec3f {
           clear = select(0.0, 1.0, m.part < 1.5 && pos.z < -0.6) * 0.0;
         }
       }
-      if (pos.z < 0.0) { seen += lightning(q, t, mix(0.030, 0.0030, wet), ARCS) * clear; }
+      if (pos.z < 0.0) { seen += lightning(q, t, mix(0.034, 0.0085, wet), ARCS) * clear * 0.8; }
     }
     col = mix(col, seen, fres * mix(0.30, 0.95, wet) * joint);
     // Rubber cables run from the plinth out of the picture.
     for (var i = 0; i < 2; i++) {
       let f = f32(i);
-      let bend = pos.x + 0.62 + 0.34 * f + (0.42 + 0.16 * f) * (pos.z + 0.35) * (0.6 + 0.4 * f) + 0.10 * sin(pos.z * 2.3 + f * 2.0);
-      let off = abs(bend) / sqrt(1.0 + (0.42 + 0.16 * f) * (0.42 + 0.16 * f));
+      // Both come out from under the plinth and wander off toward the lens.
+      let lay = 0.16 + 0.42 * f;
+      let bend = pos.x + 0.40 + 0.12 * f - lay * (pos.z + 0.40) + 0.09 * sin((pos.z + 0.40) * 2.6 + f) - 0.09 * sin(f);
+      let off = abs(bend) / sqrt(1.0 + lay * lay);
       let w = 0.036;
-      if (pos.z < -0.30 && off < w * 3.0) {
+      if (pos.z < -0.20 && off < w * 3.0) {
         let body = smoothstep(w + px * 0.6, w - px * 0.6, off);
         let top = sqrt(max(1.0 - off * off / (w * w), 0.0));
         let cn = normalize(vec3f(bend / w, top + 0.05, 0.0));

@@ -39,7 +39,11 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   let grip = params.hand.y * params.hand.x;
   let drag = vec2f(params.hand.z, -params.hand.w);
   p -= drag * near * 0.16;
-  p += v * near * (0.16 + 0.20 * params.hand.y);
+  p += v * near * (0.16 + 0.10 * params.hand.y);
+  // Pressed, it is caught under the finger and twisted, and every fold that
+  // runs past winds round the spot.
+  let wind = 1.55 * grip * exp(-r2 * 0.95);
+  p = hand + rot2(wind) * (p - hand);
 
   let q = rot2(-0.62) * p;
   let bend = vnoise(q * vec2f(0.62, 0.36) + vec2f(t * 0.045, -t * 0.03)) - 0.5;
@@ -51,21 +55,8 @@ fn cloth(p0: vec2f, t: f32, hand: vec2f) -> f32 {
   h += pleat(x * 9.0 + sway * 7.0 - t * 0.07) * 0.21 * smoothstep(0.10, 0.65, calm);
   h += pleat(x * 19.0 + bend * 11.0 + sway * 9.0) * 0.070 * smoothstep(0.28, 0.72, 1.0 - calm);
   h += (vnoise(q * vec2f(1.5, 0.5) + 3.0) - 0.5) * 0.30;
-  // Held, the sheet draws into creases that all run to the grip, deep beside
-  // it and gone an arm's length away, and the old folds flatten under them.
-  if (grip > 0.001) {
-    let r = sqrt(r2);
-    let a = atan2(v.y, v.x);
-    // Five or six creases, no two alike: some deep, some that give out halfway.
-    let turn = v / max(r, 1e-3);
-    let uneven = vnoise(turn * 1.3 + vec2f(3.0, 8.0) + r * 0.5);
-    let twist = a + 0.18 * r + 0.55 * uneven;
-    let deep = 0.25 + 1.1 * vnoise(turn * 1.7 + vec2f(12.0, 4.0) + r * 0.9);
-    let star = (pleat(twist * 5.0 + 1.0) - 0.62) * deep + (pleat(twist * 11.0 + 2.0) - 0.62) * 0.35 * (1.2 - deep);
-    let reach = grip * exp(-r2 * 1.1) * smoothstep(0.06, 0.62, r);
-    h = mix(h, 0.42, 0.98 * (1.0 - exp(-grip * exp(-r2 * 1.3) * 4.5))) + star * reach * 0.42;
-    h += grip * exp(-r2 * 16.0) * 0.22;
-  }
+  // Under the fingertip the cloth is pressed flat, with a soft roll round it.
+  h = mix(h, 0.30, 0.72 * grip * exp(-r2 * 7.0)) + grip * 0.16 * exp(-pow((sqrt(r2) - 0.52) * 3.4, 2.0));
   return h;
 }
 
@@ -126,7 +117,7 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
   let q = rot2(-0.62) * p + vec2f(h * 0.95, h * 0.62);
   let cycles = 135.0;
   let steepness = 1.0 + length(g) * 0.55;
-  let tooSmall = smoothstep(0.13, 0.30, cycles * steepness * zoom * 2.55 / params.res.y);
+  let tooSmall = smoothstep(0.09, 0.21, cycles * steepness * zoom * 2.55 / params.res.y);
   // Four-over-one satin: long floats of weft, each a tiny barrel of light, with
   // the tie-downs stepped along from thread to thread.
   let row = q.y * cycles;
@@ -164,7 +155,7 @@ fn satin(n: vec3f, tdir: vec3f, l: vec3f, v: vec3f, tight: f32) -> f32 {
   // Light that has come through the cloth fills the valleys with its own colour.
   col += dye * dye * 1.6 * (1.0 - open) * 0.18;
   col += shot(0.85) * pow(1.0 - cosV, 3.0) * 0.30 * open;
-  col *= (1.0 + twill * 0.085 + slub * 0.17) * params.sheen;
+  col *= (1.0 + twill * 0.065 + slub * 0.115) * params.sheen;
 
   // Quieter in the corner where the title sits.
   col *= 1.0 - 0.42 * smoothstep(0.95, 0.25, length((uv - vec2f(0.0, 1.0)) / vec2f(0.75, 0.75)));

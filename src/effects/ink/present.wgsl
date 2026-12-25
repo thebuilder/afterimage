@@ -19,7 +19,10 @@ fn mass(uv: vec2f) -> f32 { return dot(at(uv), vec3f(1.0)); }
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let t = present.texel;
-  let c = at(uv) * present.depth;
+  var c = at(uv) * present.depth;
+  // Where inks share water the stronger one keeps its colour, or blue over
+  // saffron would turn to mud.
+  c *= pow(c / max(max(c.x, max(c.y, c.z)), 1e-3), vec3f(1.1));
   let sum = dot(c, vec3f(1.0));
 
   // The lamp stands behind the tank, high and to the right.

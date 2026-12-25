@@ -35,7 +35,7 @@ fn pool(p: vec2f, t: f32) -> f32 {
     let d = s.drops[i];
     let r = length(p - d.xz);
     let near = exp(-abs(d.y) * 1.6);
-    h += 0.045 * near * sin(r * 7.5 - t * 4.2) * exp(-r * 0.75);
+    h += 0.040 * near * sin(r * 5.6 - t * 3.4) * exp(-r * 0.70);
   }
   let r = length(p - s.tap.xy);
   let front = s.tap.z * 2.6;
@@ -180,7 +180,10 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
       let twice = room(p2, vec3f(r2.x, abs(r2.y), r2.z), 1.0) * mix(0.55, 0.82, smoothstep(-0.2, 0.1, r2.y));
       // A skimming ray that lands right beside where it left has not really
       // seen anything else, so it eases over from the open room.
-      seen = mix(seen, twice, smoothstep(0.06, 0.45, d2));
+      // The pool seen in the pool is only hinted at, or every ripple wears a
+      // broken black line.
+      let still = smoothstep(0.75, 0.15, p2.y) * smoothstep(0.80, 0.25, pos.y);
+      seen = mix(seen, twice, smoothstep(0.06, 0.45, d2) * (1.0 - 0.9 * still));
     }
     col = seen * tint;
     // The far pool dissolves into the glow on the wall.

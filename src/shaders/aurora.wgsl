@@ -96,8 +96,11 @@ fn stars(rd: vec3f, t: f32) -> vec3f {
   let at = 0.3 + 0.4 * vec2f(hash21(cell + 5.1), hash21(cell + 9.3));
   let mag = pow(fract(h * 91.7), 9.0);
   let twinkle = 0.8 + 0.2 * sin(t * (1.5 + h * 3.0) + h * 90.0);
-  let core = smoothstep(0.17 + 0.16 * mag, 0.0, length(fract(q) - at));
-  return core * core * (0.07 + 1.8 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
+  // Never smaller than a pixel and a half, or a star is a square.
+  let size = max(0.16 + 0.20 * mag, 105.0 * 1.35 / (params.res.y * 1.2));
+  let off = length(fract(q) - at) / size;
+  let core = exp(-off * off * 3.2) + 0.22 * mag * exp(-off * 1.7);
+  return core * smoothstep(1.0, 0.75, length(fract(q) - 0.5) * 2.0 - 0.1) * (0.07 + 1.5 * mag) * twinkle * mix(vec3f(0.70, 0.84, 1.0), vec3f(1.0, 0.88, 0.74), fract(h * 31.0));
 }
 
 /// Height of the far range over the lake: ridges that branch and sharpen
@@ -136,22 +139,43 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
   var z = 6.2;
   var last = z;
   var hit = false;
+  // A ray that just clears a ridge covers part of its pixel, by how little it
+  // cleared it, so the skyline is a line and not a flight of steps.
+  let pixel = 1.35 / params.res.y;
+  var gap = 1.0;
+  var graze = z;
   for (var i = 0; i < steps; i++) {
     let y = dir.y * z;
     let d = y - alps(vec2f(dir.x * z, z), 4);
     if (d < 0.0) { hit = true; break; }
+    if (d / z < gap) { gap = d / z; graze = z; }
     last = z;
     z += max(d * 0.36, z * select(0.0045, 0.008, wet));
     if (z > 16.0) { break; }
   }
-  if (!hit) { return Land(vec3f(0.0), 0.0); }
+  // The march steps over the very top of a ridge, so look for it between steps.
+  if (!hit && gap < pixel * 7.0) {
+    var s = graze * select(0.005, 0.009, wet);
+    for (var i = 0; i < 6; i++) {
+      let a = max(graze - s, 6.2);
+      let b = graze + s;
+      let ga = dir.y - alps(vec2f(dir.x * a, a), 4) / a;
+      let gb = dir.y - alps(vec2f(dir.x * b, b), 4) / b;
+      if (ga < gap) { gap = ga; graze = a; }
+      if (gb < gap) { gap = gb; graze = b; }
+      s *= 0.6;
+    }
+    gap = max(gap, 0.0);
+  }
+  if (!hit && gap > pixel) { return Land(vec3f(0.0), 0.0); }
+  let cover = select(1.0 - gap / pixel, 1.0, hit);
   var lo = last;
   var hi = z;
   for (var i = 0; i < 6; i++) {
     let m = 0.5 * (lo + hi);
     if (dir.y * m < alps(vec2f(dir.x * m, m), 4)) { hi = m; } else { lo = m; }
   }
-  z = hi;
+  z = select(graze, hi, hit);
   let p = vec2f(dir.x * z, z);
   let oct = select(8, 6, wet);
   let e = z * select(1.4, 3.0, wet) / params.res.y;
@@ -188,7 +212,7 @@ fn range(rd: vec3f, glow: vec3f, t: f32, wet: bool) -> Land {
   let haze = 1.0 - exp(-max(z - 6.0, 0.0) * 0.075);
   col = mix(col, vec3f(0.006, 0.018, 0.030) + glow * 0.055, haze * 0.7);
   col = mix(col, vec3f(0.010, 0.026, 0.038) + glow * 0.085, 0.80 * exp(-dir.y * z * 3.6));
-  return Land(col, 1.0);
+  return Land(col, cover);
 }
 
 /// One row of spruce along the shore: how much of the view it covers at a point.

@@ -110,13 +110,14 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     // is on the way to the light, which is what gives it a lit edge.
     let b = q * 0.62 + drift + 3.7;
     let curl = fbm(b * 5.3 + 9.0) - 0.48;
-    let d = fbm(b) + curl * 0.16;
+    let wisp = fbm(b * 15.0 + curl * 2.0) - 0.48;
+    let d = fbm(b) + curl * 0.20 + wisp * 0.075;
     let toSun = normalize(s.dir.xz) * 0.16;
     let thick = fbm(b + toSun) + curl * 0.05;
-    let cover = smoothstep(0.50, 0.70, d);
+    let cover = smoothstep(0.51, 0.66, d);
     let edge = clamp((d - thick) * 5.0 + 0.45, 0.0, 1.0);
     let dark = mix(vec3f(0.115, 0.095, 0.165), vec3f(0.30, 0.145, 0.16), pow(sd, 4.0));
-    let bright = mix(vec3f(0.55, 0.30, 0.36), vec3f(2.6, 1.05, 0.36), pow(sd, 3.0));
+    let bright = mix(vec3f(0.55, 0.30, 0.36), vec3f(2.1, 0.86, 0.34), pow(sd, 3.0)) * (0.92 + 0.9 * wisp + 0.7 * curl);
     c = mix(c, mix(dark, bright, edge * edge), cover * 0.90 * smoothstep(0.015, 0.14, rd.y));
   }
   return c;
@@ -176,26 +177,29 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let pos = ro + rd * d;
     // A pixel far out covers a long strip of water, so its waves are averaged
     // along the strip and turned into roughness.
-    let strip = d * px * clamp(0.16 / max(-rd.y, 0.004), 0.7, 14.0);
+    // The back of a crest seen edge-on does the same however near it is.
+    let broad = waves(pos.xz, t, swell, 10, d * px * 2.0);
+    let edgeOn = max((-rd.y + dot(broad.yz, rd.xz)) / sqrt(1.0 + dot(broad.yz, broad.yz)), 0.0);
+    let strip = d * px * clamp(0.22 / max(edgeOn, 0.010), 0.7, 22.0);
     let w = waves(pos.xz, t, swell, 26, strip);
     let rough = w.w + 0.0012;
     // Cat's paws: the wind's own small ripples, only where you can see them.
-    let near = exp(-d * 0.10);
+    let near = exp(-d * 0.10) * smoothstep(0.0, 0.20, edgeOn);
     let gust = smoothstep(0.25, 0.62, vnoise(pos.xz * 0.45 + vec2f(5.0 - t * 0.25, 5.0)));
     let rp = pos.xz * 5.5 + vec2f(t * 0.9, t * 0.6);
     let sp = TURN * pos.xz * 17.0 - vec2f(t * 1.7, t * 1.1);
     let sq = TURN * sp * 2.6 + vec2f(t * 1.3, -t * 0.7);
     let paw = (vec2f(fbm(rp) - fbm(rp + vec2f(0.22, 0.0)), fbm(rp + 9.0) - fbm(rp + vec2f(9.0, 9.22))) * 2.6 +
       vec2f(vnoise(sp) - vnoise(sp + vec2f(0.4, 0.0)), vnoise(sp + 4.0) - vnoise(sp + vec2f(4.0, 4.4))) * 0.60 +
-      vec2f(vnoise(sq) - vnoise(sq + vec2f(0.4, 0.0)), vnoise(sq + 4.0) - vnoise(sq + vec2f(4.0, 4.4))) * 0.45 * exp(-d * 0.25)) *
-      near * params.wind * (0.30 + 0.45 * gust);
+      vec2f(vnoise(sq) - vnoise(sq + vec2f(0.4, 0.0)), vnoise(sq + 4.0) - vnoise(sq + vec2f(4.0, 4.4))) * 0.80 * exp(-d * 0.25)) *
+      near * params.wind * (0.55 + 0.45 * gust);
     // Far water shows only the faces turned to you, so its slopes flatten out.
     // Close by, where you look down on it, the water lies flatter than it seems.
     let calm = (0.58 + 0.42 * smoothstep(1.5, 9.0, d)) / (1.0 + d * 0.012);
     var n = normalize(vec3f(-w.y * calm + paw.x, 1.0, -w.z * calm + paw.y));
     // A face turned just past edge-on is really the crest in front of it.
     let facing = dot(n, -rd);
-    let seen = 0.5 * (facing + sqrt(facing * facing + 0.050));
+    let seen = 0.5 * (facing + sqrt(facing * facing + 0.050 + 0.85 * rd.y * rd.y));
     n = normalize(n - rd * (seen - facing));
 
     // Rough water leans its visible faces toward the eye, so the far sea takes
@@ -217,8 +221,12 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     let crest = clamp((pos.y - level * 0.75) / max(swell, 0.05) * 1.7, 0.0, 1.0);
     let through = pow(max(dot(rd, vec3f(s.dir.x, -0.05, s.dir.z)), 0.0), 3.0);
     let thin = crest * smoothstep(0.05, 0.55, length(w.yz));
-    let body = vec3f(0.010, 0.046, 0.082) + vec3f(0.008, 0.100, 0.105) * crest * (0.35 + 0.9 * through) +
-      vec3f(0.030, 0.200, 0.150) * thin * (0.25 + through) + vec3f(0.10, 0.10, 0.02) * crest * crest * through;
+    // Daylight sinks in through the faces that lean to the sun and comes back
+    // out, so the water has a light side and a dark side under the reflections.
+    let lean = dot(vec2f(w.y, w.z) * -1.0 + paw * 0.8, normalize(-s.dir.xz));
+    let inside = clamp(0.95 + 1.5 * lean, 0.25, 2.4);
+    let body = (vec3f(0.010, 0.050, 0.086) + vec3f(0.008, 0.100, 0.105) * crest * (0.35 + 0.9 * through) +
+      vec3f(0.030, 0.200, 0.150) * thin * (0.25 + through) + vec3f(0.10, 0.10, 0.02) * crest * crest * through) * inside;
     col = mix(body, mirror, fres);
 
     // The path of the sun: facets that happen to face it. Up close each is a
@@ -242,7 +250,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     col = mix(col, vec3f(0.66, 0.50, 0.46) * (0.40 + 0.85 * through) * bubbles, foam * 0.75);
 
     // Distance pulls the far water up into the haze, all the way at the edge.
-    let haze = 1.0 - exp(-max(d - 8.0, 0.0) * 0.0115);
+    let haze = 1.0 - exp(-max(d - 10.0, 0.0) * 0.0075);
     col = mix(col, air(normalize(vec3f(rd.x, 0.010, rd.z)), s) * 0.97, haze);
     col = mix(col, above, smoothstep(-line, 0.0, rd.y));
   }

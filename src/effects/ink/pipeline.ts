@@ -21,11 +21,13 @@ const JACOBI = 16
 /** Seconds between drops when nobody is touching the tank. */
 const DRIP = 1.9
 /** The opening: a handful of drops close together, so the tank is never seen empty. */
-const OPENING = [0, 0, 0.12, 0.35, 0.9, 1.3]
+const OPENING = [0, 0, 0.1, 0.3, 0.6, 0.9]
 /** Sources the shaders take per frame: two from the hand, the rest falling. */
 const DROPS = 6
 /** How long one drop goes on streaming behind its own head. */
 const POUR = 1.15
+/** The opening jets run on longer, so they fold into one full cloud. */
+const FIRST_POUR = 2.3
 
 interface Drop {
   at: [number, number]
@@ -136,14 +138,16 @@ export function createInk(setup: EffectSetup, src: InkSources): EffectInstance {
       const spread = (d.n * 0.618 + 0.22) % 1
       let x = 0.34 + 0.56 * spread
       let y = 0.04 + 0.05 * h
-      const f = 1 - d.age / POUR
+      const first = d.n <= OPENING.length
+      const life = first ? FIRST_POUR : POUR
+      const f = 1 - d.age / life
       let vx = (h - 0.5) * 0.7
       let vy = 0.46 * f + 0.14
-      if (d.n <= OPENING.length) {
+      if (first) {
         // The first few go in as jets round one middle, all turning the same
         // way, so the three inks are folded together within a second.
         const a = d.n * 2.4 + 0.5
-        const reach = 0.15 + 0.07 * h
+        const reach = 0.15 + 0.10 * h
         x = 0.62 + (Math.cos(a) * reach) / Math.max(aspect, 0.75)
         y = 0.40 + Math.sin(a) * reach
         vx = (-Math.sin(a) * 0.62 - Math.cos(a) * 0.36) * (0.35 + 0.65 * f)
@@ -153,11 +157,11 @@ export function createInk(setup: EffectSetup, src: InkSources): EffectInstance {
         at: [x + Math.sin(d.age * 9 + h * 6) * 0.004, y],
         vel: [vx, vy],
         ink: BOTTLES[(d.n + bottle) % 3].map((v) => v * (2.6 + 4.2 * f)) as [number, number, number],
-        r: 0.030 + (0.026 + 0.022 * h) * f,
+        r: 0.030 + (0.026 + 0.022 * h) * f + (first ? 0.008 : 0),
       })
       d.age += dt
     }
-    while (falling.length > 0 && falling[0].age > POUR) falling.shift()
+    while (falling.length > 0 && falling[0].age > (falling[0].n <= OPENING.length ? FIRST_POUR : POUR)) falling.shift()
     while (drops.length < DROPS) drops.push(NONE)
     const list = drops.slice(0, DROPS)
 

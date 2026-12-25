@@ -60,7 +60,7 @@ fn sharp(uv: vec2f) -> vec3f {
   var c = sharp(uv - v1 * k * carry.dt);
   // Thin ink fades sooner than thick, which keeps the clear water clear.
   let sum = dot(c, vec3f(1.0));
-  c *= exp(-carry.dt * carry.fade * (0.10 + 0.22 * exp(-sum * 5.0)));
+  c *= exp(-carry.dt * carry.fade * (0.17 + 0.25 * exp(-sum * 5.0)));
   c = max(c - 0.00012, vec3f(0.0));
   for (var i = 0; i < 6; i++) {
     let s = carry.drops[i];
