@@ -164,7 +164,7 @@ fn lampAt(p: vec3f, own: vec2f, L: vec3f) -> f32 {
   // The lamp's pool, falling away toward the headline.
   let far2 = (hit.xy - view.pool.xy) / view.pool.z;
   let pool = 1.0 / (1.0 + dot(far2, far2) * 1.6);
-  let light = pool * pool * 1.25 + 0.02;
+  let light = pool * pool * 1.2 + 0.025;
   let lit = lampAt(hit + n * 0.01, own, L);
   let dif = max(dot(n, L), 0.0) * lit;
   let h = normalize(L - rd);

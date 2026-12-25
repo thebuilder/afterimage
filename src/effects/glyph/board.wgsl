@@ -95,9 +95,9 @@ fn lit(g: u32, c: u32, r: u32) -> bool {
   // looks at it about three times a second, in its own moment.
   let own = hash21(dot2 * 0.37 + vec2f(3.0, 71.0));
   let tq = (floor(sim.time * 3.0 + own) - own) / 3.0;
-  let q = vec2f(dot2.x, sim.size.y - dot2.y) * 0.020;
+  let q = vec2f(dot2.x, sim.size.y - dot2.y) * 0.029;
   let warp = vec2f(fbm(q * 0.7 + vec2f(tq * 0.05, -tq * 0.03)), fbm(q * 0.7 + vec2f(5.2, 1.3) - vec2f(tq * 0.03, tq * 0.045)));
-  var dens = smoothstep(0.34, 0.66, fbm(q + 2.2 * warp + vec2f(-tq * 0.09, tq * 0.05)));
+  var dens = smoothstep(0.33, 0.60, fbm(q + 2.2 * warp + vec2f(-tq * 0.09, tq * 0.05)));
   // A calm field where the headline sits.
   dens *= smoothstep(0.55, 1.15, length((vec2f(dot2.x, sim.size.y - dot2.y) - sim.calm.xy) / sim.calm.zw));
 
@@ -119,7 +119,7 @@ fn lit(g: u32, c: u32, r: u32) -> bool {
   // The halftone of the tide, through an ordered 8 x 8 screen.
   let screen = bayer(vec2u(dot2));
   var on = dens > 0.06 + 0.9 * screen;
-  var hue = select(0.0, 1.0, dens > 0.62 + 0.3 * fract(screen * 7.3)) * sim.ptr.w;
+  var hue = select(0.0, 1.0, dens > 0.56 + 0.3 * fract(screen * 7.3)) * sim.ptr.w;
   // Behind a wave, one quick shuffle and then a letter of the words.
   if (wave > 0.26 + 0.12 * h) {
     let n = i32(cell.x) + i32(cell.y) * 23;
@@ -129,6 +129,10 @@ fn lit(g: u32, c: u32, r: u32) -> bool {
     on = d.x < 5.0 && d.y >= 1.0 && d.y < 8.0 && lit(g, min(u32(d.x), 4u), u32(clamp(d.y - 1.0, 0.0, 6.0)));
   }
   if (hand > 0.35 + 0.3 * hash21(dot2 * 1.31)) { on = true; hue = 2.0 * sim.ptr.w; }
+
+  // A disc has one colour at a time: to change to or from the colour of the
+  // words it turns away first.
+  if (on && was.x > 0.35 && (was.y > 1.5) != (hue > 1.5)) { on = false; }
 
   // Each magnet has its own strength, so no two discs turn quite together.
   let rate = sim.dt * (4.6 + 3.0 * hash21(dot2 + 7.7));
