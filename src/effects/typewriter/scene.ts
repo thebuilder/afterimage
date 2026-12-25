@@ -1087,7 +1087,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
       const el = THREE.MathUtils.degToRad(35 + tall * 10 - sway.y * 3)
       camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(camDist).add(camTarget)
       // On a phone the view slides along with the carriage, so neither end leaves the screen.
-      follow += (carX * 0.42 * tall - follow) * (1 - Math.exp(-dt * 2.5))
+      follow += (carX * 0.6 * tall - follow) * (1 - Math.exp(-dt * 2.5))
       camera.position.x += follow
       camera.lookAt(v3.set(camTarget.x + follow, camTarget.y, camTarget.z))
       camera.updateMatrixWorld()

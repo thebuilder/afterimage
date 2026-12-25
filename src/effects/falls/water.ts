@@ -46,7 +46,13 @@ float supply(float x, float ft) {
 // The curtain, the pool and the clouds between all use these, so the line where they meet is lost in it.
 float sprayH(float x) { return 0.30 + 1.25 * vn(vec2(x * 0.62 + uTime * 0.11, uTime * 0.21)) * (0.45 + 0.9 * vn(vec2(x * 1.7 - uTime * 0.2, uTime * 0.5 + 8.0))); }
 vec3 sprayCol(float n) { return WLIGHT * mix(vec3(0.50, 0.57, 0.59), vec3(0.88, 0.90, 0.90), n); }
-float sprayOpen(float x) { return 1.0 - 0.5 * smoothstep(0.1, 0.9, texture2D(tSim, simUV(vec2(x, 0.05))).r); }
+// Parted water lets the bank sink a little; it closes in from both sides, so the dip has no edges.
+float sprayOpen(float x) {
+  x += (vn(vec2(x * 1.3 - uTime * 0.15, uTime * 0.3)) - 0.5) * 0.7;
+  float r = 0.0;
+  for (int i = -3; i <= 3; i++) r += texture2D(tSim, simUV(vec2(x + float(i) * 0.34, 0.12))).r * (1.0 - abs(float(i)) * 0.25);
+  return 1.0 - 0.5 * smoothstep(0.0, 1.0, r / 4.0);
+}
 // The mouth as a light: what comes from direction d through point P, softened to a mip.
 vec3 mouthCol(vec2 P, vec3 d, float lod) {
   vec3 c = textureLod(tBg, bgUV(d), lod).rgb;
@@ -170,9 +176,12 @@ void main() {
   vec4 S = simSmooth(simUV(P));
   // Water pushed aside piles up beside the opening; where it is sheared hard it goes to spray instead of bending.
   float pile = smoothstep(0.12, 0.5, abs(S.b)) * (1.0 - smoothstep(0.35, 0.7, S.r));
-  vec2 dv = vec2(0.0, 0.012);
+  vec2 dv = vec2(0.0, 0.024);
   float shear = abs(texture2D(tSim, simUV(P) + dv).g - texture2D(tSim, simUV(P) - dv).g);
-  float whole = 1.0 - smoothstep(0.02, 0.09, shear);
+  // Pulled apart sideways, a single strand would smear out into a flat patch.
+  vec2 dh = vec2(0.009, 0.0);
+  float pull = (texture2D(tSim, simUV(P) + dh).g - texture2D(tSim, simUV(P) - dh).g) / ${f(HALF_W * 2 * 0.018)};
+  float whole = (1.0 - smoothstep(0.025, 0.12, shear)) * (1.0 - smoothstep(0.15, 0.5, pull));
   vec2 a = sheet(P.x - S.g, tau, 0.0, px, S.r, S.a, pile);
   // Where it would have to bend hard it breaks up into spray that falls straight on.
   vec2 burst = sheet(P.x, tau, 5.1, px, S.r, 0.0, 0.0) * vec2(0.8, 0.9);
@@ -229,12 +238,13 @@ void main() {
     c = mix(c, lit * 1.5, dr * 0.5);
   }
   // Spray hanging where the fall lands.
+  float opened = sprayOpen(P.x);
   float mist = exp(-max(P.y - 0.02, 0.0) / (0.34 + 0.85 * supply(P.x, uTime * 0.7))) * (0.5 + 0.75 * vn(vec2(P.x * 1.7 + uTime * 0.35, P.y * 2.2 - uTime * 0.9)));
-  c = mix(c, lit * 0.85, clamp(mist * (1.0 - 0.5 * S.r), 0.0, 0.7));
+  c = mix(c, lit * 0.85, clamp(mist * opened, 0.0, 0.7));
   float sh = sprayH(P.x);
   float bank = exp(-max(P.y, 0.0) / (0.12 + 0.42 * sh)) * (0.75 + 0.5 * vn(vec2(P.x * 1.9 - uTime * 0.2, P.y * 2.4 - uTime * 0.8)));
   bank *= 0.6 + 0.4 * exp(-P.y * 5.0);
-  c = mix(c, sprayCol(0.62 + 0.3 * fwd), clamp(bank * 1.05 * sprayOpen(P.x), 0.0, 0.97));
+  c = mix(c, sprayCol(0.62 + 0.3 * fwd), clamp(bank * 1.05 * opened, 0.0, 0.97));
   gl_FragColor = vec4(pack(c), 1.0);
 }
 `

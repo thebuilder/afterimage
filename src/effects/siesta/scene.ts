@@ -549,7 +549,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   sky.position.set(-0.2, 1.6, -3.2)
   scene.add(sky)
 
-  // ---- The blind: head rail, 26 crowned slats, ladder tapes, and the wand.
+  // ---- The blind: head rail, 17 crowned slats, ladder tapes, and the wand.
   const slatLen = WIN.x1 - WIN.x0 - 0.024
   const slats = new THREE.InstancedMesh(slatGeometry(slatLen), slatMat, SLATS)
   scene.add(slats)
@@ -1405,7 +1405,8 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       pass(blurMat, bloomA)
 
       finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 0.42 * haze * (1 - 0.55 * THREE.MathUtils.smoothstep(open, 0.35, 0.95)))
-      finalMat.uniforms.uExposure.value = 1.0
+      // The eye closes down as the room fills, so the wood and the weave stay in the light.
+      finalMat.uniforms.uExposure.value = 1.14 - 0.5 * THREE.MathUtils.smoothstep(open, 0.4, 1)
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)
       finalMat.uniforms.uTime.value = t

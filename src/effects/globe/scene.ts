@@ -240,13 +240,14 @@ function walnutTextures() {
       for (let i = 0; i < 110; i++) {
         const y0 = y + rnd() * BOARD
         const amp = 2 + rnd() * 9
-        const freq = 0.0015 + rnd() * 0.004
+        // Whole waves across the sheet, so the grain runs on where it repeats.
+        const freq = ((1 + Math.floor(rnd() * 2)) * Math.PI * 2) / W
         const ph = rnd() * 6.28
         g.strokeStyle = rnd() < 0.7 ? `rgba(16,8,4,${0.1 + rnd() * 0.3})` : `rgba(130,82,50,${0.06 + rnd() * 0.12})`
         g.lineWidth = 0.5 + rnd() * 1.8
         g.beginPath()
         for (let x = -10; x <= W + 10; x += 6) {
-          const yy = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 2.7 + ph * 1.3) * amp * 0.3
+          const yy = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3 + ph * 1.3) * amp * 0.3
           if (x === -10) g.moveTo(x, yy)
           else g.lineTo(x, yy)
         }
@@ -256,9 +257,11 @@ function walnutTextures() {
       for (let i = 0; i < 9; i++) {
         g.strokeStyle = `rgba(14,7,3,${0.18 + rnd() * 0.2})`
         g.lineWidth = 1 + rnd()
-        g.beginPath()
-        g.ellipse(cx, y + BOARD * 0.5, 60 + i * 45, 8 + i * 6, 0, Math.PI * 0.05, Math.PI * 0.95)
-        g.stroke()
+        for (const at of [cx - W, cx, cx + W]) {
+          g.beginPath()
+          g.ellipse(at, y + BOARD * 0.5, 60 + i * 45, 8 + i * 6, 0, Math.PI * 0.05, Math.PI * 0.95)
+          g.stroke()
+        }
       }
       for (let i = 0; i < 2600; i++) {
         g.fillStyle = `rgba(8,4,2,${0.25 + rnd() * 0.35})`
@@ -611,12 +614,19 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     vec3 far = p + r * ((-60.0 - p.z) / r.z);
     c = mix(c, textureLod(tStreet, vec2(far.x / 90.0 + 0.5, (far.y + 20.5) / 50.0), 1.0 + 6.0 * rough).rgb * 1.3, open);
     // The sill, painted white.
-    c += vec3(0.10, 0.11, 0.14) * slab(h.y, 0.22, 0.42, s) * slab(h.x, -4.7, 4.7, s);
+    c += vec3(0.10, 0.11, 0.14) * slab(h.y, 0.22, 0.42, s) * slab(h.x, -3.6, 4.7, 0.9);
   }
   // The red curtain at its side, before the wall goes dark.
   if (r.z < -0.01) {
     vec3 k = p + r * ((-4.4 - p.z) / r.z);
     c += vec3(0.075, 0.022, 0.014) * slab(k.x, -7.4, -4.3, 0.5) * slab(k.y, 0.0, 6.0, 0.3);
+  }
+  // The mug, standing on its own image.
+  {
+    vec2 mq = vec2(1.9, -2.95) - p.xz; float ml = length(r.xz); vec2 mf = r.xz / max(ml, 1e-4);
+    float mb = max(dot(mq, mf), 0.0), md = length(mq - mf * mb), ms = 0.012 + mb * 0.10 * rough;
+    float my = p.y + r.y / max(ml, 1e-4) * max(mb - sqrt(max(0.055 - md * md, 0.0)), 0.0);
+    c = mix(c, vec3(0.24, 0.25, 0.26) * (0.55 + 0.45 * smoothstep(0.0, 0.5, my)), smoothstep(0.235 + ms, 0.235 - ms, md) * step(0.001, mb) * slab(my, -0.1, 0.54, ms));
   }
   // The glass, then the turned foot with its collar.
   vec3 o = vec3(uGlobe.x, uGlobe.y + 1.12, uGlobe.z) - p;
@@ -644,6 +654,7 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     float lift = clamp(uGlobe.y / 0.6, 0.0, 1.0);
     float shut = exp(-max(gap, 0.0) * mix(4.5, 1.4, lift)) * mix(0.82, 0.25, lift);
     outgoingLight *= 1.0 - shut;
+    outgoingLight *= 1.0 - 0.8 * exp(-max(length(vDW.xz - vec2(1.9, -2.95)) - 0.20, 0.0) * 9.0);
     outgoingLight += mirrored(vDW, dr, 0.30 + smear * 0.45) * fr * 1.7 * mix(1.0, 0.5, shut);
   }
 #include <opaque_fragment>`
@@ -872,11 +883,17 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
       [0.13, 0],
       [0.15, 0.02],
       [0.165, 0.2],
-      [0.168, 0.37],
-      [0.158, 0.38],
-      [0.15, 0.36],
-      [0.145, 0.04],
-      [0, 0.04],
+      [0.168, 0.36],
+      [0.1677, 0.367],
+      [0.166, 0.373],
+      [0.1625, 0.3765],
+      [0.158, 0.3775],
+      [0.1535, 0.3755],
+      [0.151, 0.37],
+      [0.1505, 0.36],
+      [0.147, 0.2],
+      [0.144, 0.04],
+      [0, 0.03],
     ].map(([r, y]) => new THREE.Vector2(r, y))
     const glaze = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.55, 0.62, 0.66), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 })
     const mug = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), glaze)
@@ -886,7 +903,6 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
     const g = new THREE.Group()
     g.add(mug, handle)
     mug.castShadow = handle.castShadow = true
-    mug.receiveShadow = true
     g.position.set(1.9, 0, -2.95)
     g.rotation.y = 2.4
     g.scale.setScalar(1.45)
@@ -990,7 +1006,7 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
     envMapIntensity: 0,
   })
   // The room mirrored in the glass, crisp: a tall window behind you, the
-  // shaded desk lamp up to the left, and the street window round the rim.
+  // shaded desk lamp up to the left, soft at its edges, and the street window round the rim.
   glassMat.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
       .replace(
@@ -1012,9 +1028,9 @@ vec3 roomIn(vec3 p, vec3 r) {
   // The shade is a drum with light spilling out above and below.
   vec3 L = vec3(-4.6, 4.6, 3.4) - p; float b = dot(L, r);
   if (b > 0.0 && dot(L, r) > 0.9 * length(L)) {
-    vec3 q = r * b - L; float ax = dot(q, normalize(cross(L, vec3(0.0, 1.0, 0.0)))), s = 0.03 + fwidth(ax);
-    float wide = 0.95 - 0.28 * clamp(q.y / 0.7, -1.0, 1.0);
-    float drum = smoothstep(wide + s, wide - s, abs(ax)) * gslab(q.y, -0.7, 0.7, s);
+    vec3 q = r * b - L; float ax = dot(q, normalize(cross(L, vec3(0.0, 1.0, 0.0)))), s = 0.30 + fwidth(ax);
+    float wide = 0.62 - 0.18 * clamp(q.y / 0.7, -1.0, 1.0);
+    float drum = smoothstep(wide + s, wide - s, abs(ax)) * gslab(q.y, -0.5, 0.5, s);
     c += vec3(5.2, 2.9, 1.15) * drum * (0.35 + 0.65 * exp(-dot(q, q) * 1.6));
     c += vec3(0.5, 0.26, 0.10) * exp(-dot(q, q) * 0.35);
   }

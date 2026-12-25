@@ -795,7 +795,7 @@ float maze(vec3 p) {
     const o = r() * 50
     for (let i = 0; i < p.count; i++) {
       const px = p.getX(i), py = p.getY(i), pz = p.getZ(i)
-      const b = 0.88 + 0.28 * noise3(px * 1.6 + o, py * 1.6, pz * 1.6)
+      const b = 0.93 + 0.16 * noise3(px * 0.9 + o, py * 0.9, pz * 0.9)
       p.setXYZ(i, px * b, py * b * 0.78, pz * b)
       col.fill(THREE.MathUtils.smoothstep(py, -0.5, 0.45) * 0.75 + 0.25, i * 3, i * 3 + 3)
     }
@@ -861,7 +861,7 @@ float maze(vec3 p) {
     const n = bladeGeo.attributes.normal as THREE.BufferAttribute
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i), side = p.getX(i) / 0.025
-      p.setX(i, p.getX(i) * Math.sqrt(Math.max(0.02, 1 - Math.pow(y, 5))) * (0.45 + 0.55 * Math.min(1, y * 2.6)) * (1 - 0.35 * y))
+      p.setX(i, p.getX(i) * Math.sqrt(Math.max(0.02, 1 - Math.pow(y, 5))) * (0.22 + 0.78 * Math.min(1, y * 2.6)) * (1 - 0.35 * y))
       p.setZ(i, side * side * 0.008 + y * y * 0.18)
       const l = Math.hypot(side * 0.55, 1)
       n.setXYZ(i, (side * 0.55) / l, 0.25, 1 / l)
@@ -887,7 +887,9 @@ float maze(vec3 p) {
     vec3 c = mix(vec3(0.10, 0.24, 0.07), vec3(0.34, 0.46, 0.13), tuft * 0.6 + one_ * 0.4);
     // Old tips go brown and furred; the foot stands in its own shade.
     c = mix(c, vec3(0.34, 0.25, 0.12), smoothstep(0.72, 1.0, vH) * 0.6);
-    diffuseColor.rgb = c * mix(0.25, 1.25, smoothstep(0.0, 0.6, vH));
+    c *= mix(0.3, 1.25, smoothstep(0.0, 0.6, vH));
+    // The sheath at the root is pale and dusted with sand, so a blade ends in the bottom and not on it.
+    diffuseColor.rgb = mix(vec3(0.30, 0.27, 0.17), c, smoothstep(0.05, 0.24, vH));
   }`,
   })
   const BLADES = 9000
@@ -966,6 +968,9 @@ float maze(vec3 p) {
   // Clear fins with rays.
   col = mix(col, vec3(0.30, 0.38, 0.38) * (0.75 + 0.25 * sin(vF.y * 900.0) * (1.0 - smoothstep(0.001, 0.003, ff))), finK);
   diffuseColor.rgb = col;`,
+    // At the very rim the normal runs off the last triangle and catches the sun in single white dots.
+    normalFragment: /* glsl */ `
+  roughnessFactor = mix(0.8, roughnessFactor, smoothstep(0.08, 0.38, dot(normal, normalize(vViewPosition))));`,
     metalFragment: /* glsl */ `
   {
     float dors2 = smoothstep(0.006, 0.020, vF.y);

@@ -40,13 +40,15 @@ float tn(vec2 p) {
  * into narrow arches. Rings, fibre and pores each fade out below a pixel.
  */
 const WOOD_GLSL = /* glsl */ `
+// The widest a pixel may be on the wood: at a mitre the coordinates jump, and their slope with them.
+float woodPx = 1e6;
 vec4 wood(vec2 q, float plankW, float plankL, float rings, vec3 a, vec3 b) {
   float pi = floor(q.x / plankW);
   float off = th(vec2(pi, 7.0)) * plankL;
   float pj = floor((q.y + off) / plankL);
   vec2 g = vec2(q.x - pi * plankW, q.y + off - pj * plankL);
   float seed = th(vec2(pi, pj));
-  float fx = fwidth(q.x) + fwidth(q.y) * 0.05;
+  float fx = min(fwidth(q.x) + fwidth(q.y) * 0.05, woodPx);
   float drift = tn(vec2(g.x * 0.06 + seed * 40.0, g.y * 0.02)) - 0.5;
   float wob = tn(vec2(g.x * 0.22 + seed * 17.0, g.y * 0.06)) - 0.5;
   float bx = g.x / plankW - 0.5;
@@ -225,7 +227,7 @@ varying vec2 vUv;
 varying vec3 vCol;
 void main() {
   float r2 = dot(vUv, vUv);
-  gl_FragColor = vec4(vec3(1.0 - vCol.x * exp(-r2 * 5.0)), 1.0);
+  gl_FragColor = vec4(vec3(1.0 - vCol.x * exp(-r2 * 3.4) * smoothstep(1.0, 0.5, r2)), 1.0);
 }
 `
 
@@ -578,11 +580,12 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   float sideRail = step(abs(vTL.z), abs(vTL.x));
   float across = sideRail > 0.5 ? abs(vTL.x) - ${HW.toFixed(1)} + vTL.y : abs(vTL.z) - ${HD.toFixed(1)} + vTL.y;
   vec2 rail = vec2(across + 3.0 + (sideRail > 0.5 ? 40.0 : 80.0) + (vTL.x + vTL.z > 0.0 ? 200.0 : 0.0), sideRail > 0.5 ? vTL.z : vTL.x);
+  woodPx = length(fwidth(vTL));
   vec4 wd = onFloor > 0.5
     ? wood(vTL.xz + vec2(${(HW + 26 / 3 * 3).toFixed(1)}, 0.0), ${(26 / 3).toFixed(4)}, 400.0, 1.5, vec3(0.66, 0.44, 0.22), vec3(0.50, 0.29, 0.125))
     : wood(rail, 40.0, 400.0, 2.0, vec3(0.50, 0.26, 0.105), vec3(0.33, 0.145, 0.05));
-  float mitre = abs(abs(vTL.x) - abs(vTL.z)) * 0.7071;
-  wd.rgb *= 1.0 - (1.0 - onFloor) * 0.38 * (1.0 - smoothstep(0.02, 0.05 + fwidth(mitre) * 1.3, mitre));
+  float mitred = (abs(vTL.x) - abs(vTL.z)) * 0.7071, mitre = abs(mitred);
+  wd.rgb *= 1.0 - (1.0 - onFloor) * 0.38 * (1.0 - smoothstep(0.02, 0.05 + fwidth(mitred) * 1.3, mitre));
   vec3 an = abs(vTN);
   // Wear: the floor is a touch paler and duller where marbles have run for years.
   float worn = onFloor * (1.0 - smoothstep(4.0, 12.0, length(vTL.xz)));
@@ -740,6 +743,8 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
   steel.castShadow = true
   steel.receiveShadow = true
   steel.frustumCulled = false
+  // Shadows drawn from the near side of each ball, or the light creeps in under it where it touches the wood.
+  for (const m of [glassMat, swirlMat, steelMat]) m.shadowSide = THREE.FrontSide
   scene.add(glass, swirl, steel)
 
   {
@@ -995,10 +1000,10 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
     }
     // Pools sit right under each ball and fade as it hops.
     marbles.forEach((mb, i) => {
-      const s = mb.r * 1.05
+      const s = mb.r * 1.4
       mLocal.compose(pv.set(mb.x, FLOOR + 0.015, mb.z), qq.identity(), sv.set(s, 1, s))
       pools.setMatrixAt(i, mLocal)
-      aPool.setXYZ(i, 0.6 * Math.exp(-mb.y / (mb.r * 0.6)), 0, 0)
+      aPool.setXYZ(i, (mb.kind === "eye" || mb.kind === "tint" ? 0.62 : 0.85) * Math.exp(-mb.y / (mb.r * 0.6)), 0, 0)
     })
     // The sun focused by each glass ball lands around where the ray through
     // its centre meets the floor, in front of it, away from the sun. Its

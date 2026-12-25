@@ -45,15 +45,15 @@ void main() {
   // Medullary flecks, faint and rare.
   float fleck = smoothstep(0.86, 0.97, vnoiseP(vec2(a * 30.0, l * 55.0), vec2(30.0 * uBoards, 55.0 * segs))) * 0.5;
   float tone = 0.93 + 0.14 * sd + 0.1 * (fbmP(vec2(a * 3.0, l * 0.7) + sd * 11.0, vec2(3.0 * uBoards, 0.7 * segs)) - 0.5);
-  vec3 c = mix(uLight, uDark, late * 0.50 + pores * 0.22) * tone;
+  vec3 c = mix(uLight, uDark, late * 0.50 + pores * 0.12) * tone;
   c = mix(c, uLight * 1.12, fleck * 0.4);
   // Seams: a dark hairline where boards meet, rounded edges.
   float seamA = smoothstep(0.0, 0.006, a) * smoothstep(1.0, 0.994, a);
-  float seamL = smoothstep(0.0, 0.0012 * uBoards, lt) * smoothstep(1.0, 1.0 - 0.0012 * uBoards, lt);
+  float seamL = smoothstep(0.0, 0.0018 * segs, lt) * smoothstep(1.0, 1.0 - 0.0018 * segs, lt);
   float seamB = mix(1.0, seamL, step(0.5, uLen));
   float seam = seamA * seamB;
   c *= mix(0.62, 1.0, seamA) * mix(0.86, 1.0, seamB);
-  float height = 0.55 + late * 0.05 - pores * 0.10 - (1.0 - seamA) * 0.5 - (1.0 - seamB) * 0.15;
+  float height = 0.55 + late * 0.05 - pores * 0.05 - (1.0 - seamA) * 0.5 - (1.0 - seamB) * 0.15;
   // Wax over oak: satin where it is worn, a little glossier on the late wood.
   float rough = 0.48 + 0.12 * (fbmP(vec2(a * 4.0, l * 2.0) + 3.0, vec2(4.0 * uBoards, 2.0 * segs)) - 0.5) - late * 0.06 + pores * 0.18 + (1.0 - seam) * 0.3;
   if (uMode == 2) { gl_FragColor = vec4(height, clamp(rough, 0.05, 1.0), 0.0, 1.0); }
@@ -198,7 +198,7 @@ export function bakeAll(renderer: THREE.WebGLRenderer) {
     }),
     plaster: pair(renderer, PLASTER, [1024, 1024], {
       uLight: col(0.66, 0.585, 0.455),
-      uDark: col(0.47, 0.395, 0.285),
+      uDark: col(0.57, 0.495, 0.375),
     }),
     cloth: pair(renderer, CLOTH, [512, 512], {}),
     pages: pair(renderer, PAGES, [256, 512], {}),
