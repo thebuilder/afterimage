@@ -21,6 +21,9 @@ struct View {
 }
 @group(0) @binding(0) var<uniform> view: View;
 
+/// How far a sheet stands over the next, as the shift of its shadow.
+const GAP = 0.021;
+
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
   let f = fract(p);
@@ -116,37 +119,54 @@ fn paper(u: f32) -> vec3f {
   var col = mix(vec3f(dot(paper(u), vec3f(0.3, 0.55, 0.15))) * vec3f(0.9, 0.93, 1.0), paper(u), view.cfg.y);
   col *= 0.97 + 0.06 * hash21(vec2f(k * 7.1 + 3.0, 19.0));
 
-  // Shadow from the sheets above, cast away from the light: is the next
-  // sheet up present a little way toward the light?
-  var shade = 0.0;
-  for (var j = 1; j <= 3; j++) {
-    let kj = k + f32(j);
+  // Shade from the sheets above. A sheet j levels up throws its edge j gaps
+  // away from the light, and softer the higher it stands, so a cliff of many
+  // sheets lays a deep, stepped shadow and a single step a crisp one.
+  var open = 1.0;
+  for (var j = 1; j <= 5; j++) {
+    let fj = f32(j);
+    let kj = k + fj;
     if (kj > n) { break; }
-    for (var s = 1; s <= 3; s++) {
-      let off = light * (0.0045 * f32(s) * f32(j));
-      let m = h0 + dot(g, tilt * kj + off) - level(kj);
-      shade += smoothstep(-0.004, 0.004, m) * (0.34 / f32(j));
-    }
+    let hj = land(x + tilt * kj + light * GAP * fj);
+    let blur = gl * (0.0016 + 0.0068 * fj);
+    open *= 1.0 - smoothstep(-blur, blur, hj - level(kj)) * (0.60 - 0.055 * fj);
   }
-  col *= 1.0 - 0.34 * min(shade, 1.4) / 1.4;
+  // Close under an edge hardly any of the room reaches the paper.
+  let gapTo = max(level(k + 1.0) - h0 - dot(g, tilt * (k + 1.0)), 0.0) / gl;
+  let tuck = select(0.0, exp(-gapTo * 95.0), k < n);
+  let sunlit = mix(vec3f(0.40, 0.42, 0.50), vec3f(1.0), open) * (1.0 - 0.24 * tuck);
 
-  // The cut edge: distance to this sheet's contour, and which way it faces.
+  // Each sheet has sagged a little between its supports, and curls up toward
+  // its cut edge: the side that leans to the light is paler.
+  let dist = margin / gl;
+  let out = -g / gl;
+  let facing = dot(out, light) / max(length(light), 1e-4);
+  let sag = vnoise(x * 2.6 + k * 9.0) - vnoise(x * 2.6 + light * 0.10 + k * 9.0);
+  var lit = 1.0 + 0.55 * sag;
   if (k > 0.0) {
-    let dist = margin / gl;
-    // Downhill points out of the sheet, across its edge.
-    let out = -g / gl;
-    let facing = dot(out, -light);
-    let rim = 1.0 - smoothstep(0.4 * px, 2.2 * px, dist);
-    col *= 1.0 + rim * (0.25 * max(facing, 0.0) - 0.14 * max(-facing, 0.0));
-    // A hairline where one sheet ends over the next.
-    col *= 1.0 - 0.18 * (1.0 - smoothstep(0.0, 0.9 * px, dist));
+    lit += 0.16 * facing * exp(-dist * 38.0);
+  }
+  // Cold pressed card: a tooth that the raking light finds, and long fibres.
+  let q = mat2x2f(0.829, 0.559, -0.559, 0.829) * x + k * vec2f(3.1, 1.7);
+  let fine = clamp(1.6 - px * 620.0, 0.25, 1.0) * view.cfg.z;
+  let r = mat2x2f(0.921, -0.390, 0.390, 0.921) * q;
+  let tooth = vnoise(q * 390.0) - vnoise(q * 390.0 + vec2f(-0.45, 0.55)) + vnoise(r * 250.0) - vnoise(r * 250.0 + vec2f(-0.3, 0.6));
+  let fib = vnoise(q * vec2f(210.0, 60.0)) * 0.5 + vnoise(q * vec2f(36.0, 150.0)) * 0.5;
+  lit += (0.060 * tooth + 0.055 * (fib - 0.5)) * fine;
+  col = col * sunlit * lit * vec3f(1.10, 1.07, 1.0);
+
+  // The cut itself: white card through and through, bright on the lit side
+  // and a dark line on the other.
+  if (k > 0.0) {
+    let rim = 1.0 - smoothstep(0.6 * px, 0.6 * px + 0.0016, dist);
+    let core = mix(col * 0.72, mix(col, vec3f(1.0, 0.97, 0.91), 0.72) * mix(0.72, 1.0, open), smoothstep(-0.35, 0.55, facing));
+    col = mix(col, core, rim * 0.85);
   }
 
-  // Paper fibre and a soft vignette.
-  let fib = vnoise(x * vec2f(260.0, 90.0) + k * 13.0) * 0.6 + vnoise(x * 700.0) * 0.4;
-  col *= 1.0 + (fib - 0.5) * 0.06 * view.cfg.z;
+  // Lamp light falls off toward the far corner.
+  col *= mix(1.10, 0.74, smoothstep(0.1, 1.8, length(x - vec2f(0.15 * view.aspect, 1.1))));
   let ev = uv * (1.0 - uv);
-  col *= mix(0.8, 1.0, pow(clamp(ev.x * ev.y * 16.0, 0.0, 1.0), 0.3));
+  col *= mix(0.88, 1.0, pow(clamp(ev.x * ev.y * 16.0, 0.0, 1.0), 0.3));
   col += (hash21(uv * view.res + 3.1) - 0.5) / 255.0;
   return vec4f(col, 1.0);
 }
