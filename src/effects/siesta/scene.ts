@@ -189,8 +189,11 @@ void main() {
   vec3 c = uSky * mix(1.15, 0.8, p.y);
   float sway = sin(uTime * 0.4) * 0.01 + sin(uTime * 0.23 + 1.0) * 0.008;
   float tree = fbm(vec2(p.x * 3.0 + sway, p.y * 3.0) + 2.0);
-  float mass = smoothstep(0.42, 0.62, tree + (0.55 - p.y) * 0.9);
-  c = mix(c, uLeaf * (0.7 + 0.6 * fbm(p * 9.0 + sway * 3.0)), mass);
+  float mass = smoothstep(0.44, 0.60, tree + (0.60 - p.y) * 1.1);
+  float sunny = fbm(p * 11.0 + sway * 3.0);
+  c = mix(c, uLeaf * mix(vec3(0.45, 0.55, 0.5), vec3(1.5, 1.45, 1.1), smoothstep(0.3, 0.7, sunny)), mass);
+  // A far hedge and the lawn in front of it.
+  c = mix(c, uLeaf * vec3(1.25, 1.2, 0.8), smoothstep(0.30, 0.24, p.y + 0.03 * fbm(vec2(p.x * 6.0, 1.0))));
   gl_FragColor = vec4(c, 1.0);
 }
 `
@@ -498,7 +501,9 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     const pos = g.attributes.position
     const nrm = g.attributes.normal
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (Math.abs(nrm.getX(i)) > 0.5 ? pos.getZ(i) : pos.getX(i)) / 2.2, (Math.abs(nrm.getY(i)) > 0.5 ? pos.getZ(i) : pos.getY(i)) / 2.2)
-    const m = new THREE.Mesh(g, plasterMat)
+    // The reveal round the window sits in the light of the sky, also where the sun misses it.
+    const reveal = std({ map: tex.plaster.map, bumpMap: tex.plaster.data, bumpScale: 0.45, roughness: 0.95, emissive: new THREE.Color(0.17, 0.155, 0.135), emissiveMap: tex.plaster.map }, 0.18)
+    const m = new THREE.Mesh(g, [plasterMat, reveal])
     m.receiveShadow = true
     room.add(m)
   }
@@ -1011,7 +1016,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       g.beginPath()
       g.rect(x, y, w, h)
     }
-    wash(box(70, 70, 500, 400), "#d99a4e", 16, 7)
+    wash(box(70, 70, 500, 480), "#d99a4e", 16, 7)
     wash(() => { g.beginPath(); g.arc(395, 270, 84, 0, 7) }, "#c2472b", 18, 6)
     wash(() => { g.beginPath(); g.moveTo(70, 520); g.bezierCurveTo(190, 380, 300, 420, 400, 470); g.bezierCurveTo(470, 500, 520, 440, 570, 430); g.lineTo(570, 730); g.lineTo(70, 730); g.closePath() }, "#7c4a32", 16, 7)
     wash(() => { g.beginPath(); g.moveTo(70, 610); g.bezierCurveTo(220, 560, 330, 640, 570, 560); g.lineTo(570, 730); g.lineTo(70, 730); g.closePath() }, "#2f4057", 18, 6)
@@ -1223,7 +1228,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     sun.position.copy(sun.target.position).addScaledVector(sunDir, -6)
     sun.target.updateMatrixWorld()
     sun.updateMatrixWorld()
-    skyMat.uniforms.uSky.value.set(6.2, THREE.MathUtils.lerp(5.8, 4.6, k), THREE.MathUtils.lerp(5.3, 3.4, k))
+    skyMat.uniforms.uSky.value.set(3.1, THREE.MathUtils.lerp(3.0, 2.5, k), THREE.MathUtils.lerp(2.9, 1.9, k))
     renderer.shadowMap.needsUpdate = true
   }
 
@@ -1344,9 +1349,11 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       const envGain = 0.35 + 0.65 * open
 
       scene.traverse((o) => {
-        const mat = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined
-        if (mat && "envMapIntensity" in mat && mat.userData.envBase === undefined) mat.userData.envBase = mat.envMapIntensity
-        if (mat && mat.userData.envBase !== undefined) mat.envMapIntensity = mat.userData.envBase * envGain
+        const all = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined
+        for (const mat of Array.isArray(all) ? all : all ? [all] : []) {
+          if ("envMapIntensity" in mat && mat.userData.envBase === undefined) mat.userData.envBase = mat.envMapIntensity
+          if (mat.userData.envBase !== undefined) mat.envMapIntensity = mat.userData.envBase * envGain
+        }
       })
 
       // A slow look round as the pointer moves.
@@ -1357,7 +1364,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       const aspect = w / h
       const tall = 1 - THREE.MathUtils.smoothstep(aspect, 0.6, 1.2)
       camPos.set(-1.6 + par.x * 0.22 + tall * 0.6, 1.4 - par.y * 0.07, 4.15 - tall * 0.15)
-      camLook.set(0.08 + tall * -0.23, 0.66 + tall * 0.14, 0.6)
+      camLook.set(0.08 + tall * 0.02, 0.73 + tall * 0.07, 0.6)
       camera.position.copy(camPos)
       camera.lookAt(camLook)
       camera.updateMatrixWorld()
@@ -1393,7 +1400,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       blurMat.uniforms.uDir.value.set(0, 1 / bloomA.height)
       pass(blurMat, bloomA)
 
-      finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 0.42 * haze)
+      finalMat.uniforms.uShaftCol.value.copy(sunCol).multiplyScalar(sun.intensity * 0.42 * haze * (1 - 0.55 * THREE.MathUtils.smoothstep(open, 0.35, 0.95)))
       finalMat.uniforms.uExposure.value = 1.0
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)

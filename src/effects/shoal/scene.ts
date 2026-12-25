@@ -5,6 +5,7 @@ import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
 import { SURF, WATER_GLSL } from "./glsl"
 import { MAX_FISH, MAX_FOOD, createSchool } from "./school"
+import { softShadow } from "../three/shadow"
 
 /**
  * Shoal. Sunlit shallows over a sandy reef: a bait ball of fourteen hundred
@@ -66,7 +67,7 @@ void main() {
   // Snell: below the critical angle nothing gets out and the surface is a mirror.
   float c = max(dot(v, n), 0.0);
   float k = 1.0 - 1.77 * (1.0 - c * c);
-  float soft = 0.05 + lost * 1.6;
+  float soft = 0.16 + lost * 1.7;
   float T = smoothstep(-soft, 0.34 + soft, k);
   vec3 rr = reflect(v, -n);
   // The mirror shows the lit floor and the blue between.
@@ -76,7 +77,10 @@ void main() {
   vec3 sa = normalize(-uSun * vec3(0.7, 1.0, 0.7));
   float sd = max(dot(r, sa), 0.0);
   sky += vec3(1.0, 0.97, 0.88) * (pow(sd, 260.0) * 60.0 / (1.0 + lost * 22.0) + pow(sd, 22.0) * 2.6);
-  vec3 col = mix(tir, sky * 1.5 * (0.6 + 0.4 * uLight), T);
+  // Even the mirrored part is lit from above, in long soft folds that follow the waves.
+  float fold = clamp(0.5 + 0.9 * dot(g, normalize(vec2(0.4, -1.0))), 0.0, 1.0);
+  tir += vec3(0.010, 0.105, 0.135) * fold * fold * (0.6 + 0.4 * uLight);
+  vec3 col = mix(tir, sky * 0.86 * (0.6 + 0.4 * uLight), T);
   gl_FragColor = vec4(col, 1.0);
 }
 `
@@ -164,6 +168,7 @@ void main() {
   vec3 sigma = vec3(0.092, 0.038, 0.031);
   vec3 tr = exp(-dist * sigma);
   c = c * tr + waterCol(rd) * (1.0 - exp(-dist * 0.055 - dist * dist * 0.0006));
+  dist = min(dist, 74.0);
   c *= exp(-dist * dist * 0.0002);
   vec3 s = texture2D(tShaft, vUv).rgb * 0.4;
   s += texture2D(tShaft, vUv + uShaftTexel * vec2(2.5, 1.0)).rgb * 0.15;
@@ -216,30 +221,36 @@ uniform vec3 uCol;
 varying float vB;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
-  if (dot(q, q) > 1.0) discard;
-  gl_FragColor = vec4(uCol * vB, 1.0);
+  float cover = 1.0 - smoothstep(0.25, 1.0, length(q));
+  if (cover < 0.05) discard;
+  gl_FragColor = vec4(uCol * vB, cover);
 }
 `
 
 const FOOD_VERT = /* glsl */ `
 attribute float aAge;
 uniform float uPx;
-varying float vA;
+varying float vA; varying float vSeed;
 void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vA = aAge;
-  gl_PointSize = clamp(0.055 * uPx / -mv.z, 2.0, 8.0);
+  gl_PointSize = clamp((0.075 + 0.045 * sin(position.x * 91.0)) * uPx / -mv.z, 2.5, 15.0);
+  vSeed = position.x * 37.0;
   gl_Position = projectionMatrix * mv;
 }
 `
 
 const FOOD_FRAG = /* glsl */ `
-varying float vA;
+varying float vA; varying float vSeed;
 void main() {
   vec2 q = gl_PointCoord * 2.0 - 1.0;
-  if (dot(q, q) > 1.0) discard;
+  // A torn crumb, turning as it sinks.
+  float a = atan(q.y, q.x) + vA * 1.7 + vSeed;
+  float edge = 0.62 + 0.16 * sin(a * 2.0) + 0.10 * sin(a * 5.0 + vSeed);
+  float cover = 1.0 - smoothstep(edge - 0.18, edge + 0.12, length(q));
+  if (cover < 0.02) discard;
   float tw = 0.8 + 0.4 * sin(vA * 9.0);
-  gl_FragColor = vec4(vec3(1.5, 0.62, 0.22) * tw, 1.0);
+  gl_FragColor = vec4(vec3(1.7, 0.80, 0.34) * tw * (0.75 + 0.5 * q.y * -1.0), cover);
 }
 `
 
@@ -393,7 +404,7 @@ function fishGeometry() {
     for (let j = 0; j < seg; j++) {
       const a = i * seg + j
       const b = i * seg + ((j + 1) % seg)
-      idx.push(a, a + seg, b, b, a + seg, b + seg)
+      idx.push(a, b, a + seg, b, b + seg, a + seg)
     }
   const body = new THREE.BufferGeometry()
   body.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
@@ -593,7 +604,7 @@ void main() {
   sc.far = 40
   sun.shadow.bias = -0.0008
   sun.shadow.normalBias = 0.03
-  sun.shadow.radius = 3
+  sun.shadow.radius = 1.8
   scene.add(sun, sun.target)
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.1, 0.42, 0.5), new THREE.Color(0.02, 0.05, 0.05), 0.2)
   scene.add(hemi)
@@ -637,6 +648,7 @@ void main() {
     normal = normalize((viewMatrix * vec4(nW, 0.0)).xyz);
   }`,
   })
+  softShadow(sandMat)
   const sand = new THREE.Mesh(sandGeo, sandMat)
   sand.receiveShadow = true
   scene.add(sand)
@@ -863,7 +875,7 @@ float maze(vec3 p) {
       const hgt = 0.28 + r() * 0.35 + r() * 2.4 * Math.max(0, patchN - 0.48)
       e.set((r() - 0.5) * 0.3, r() * 6.28, (r() - 0.5) * 0.3)
       q.setFromEuler(e)
-      m.compose(new THREE.Vector3(x, floorY(x, z) - 0.05, z), q, new THREE.Vector3(0.8 + r() * 0.6, hgt, hgt))
+      m.compose(new THREE.Vector3(x, floorY(x, z) - 0.14, z), q, new THREE.Vector3(0.8 + r() * 0.6, hgt, hgt))
       grass.setMatrixAt(k++, m)
     }
     grass.count = k
@@ -895,10 +907,12 @@ float maze(vec3 p) {
     fragmentHead: /* glsl */ `centroid varying vec3 vF;\nvarying float vFlash;\nvarying float vPart;`,
     colorFragment: /* glsl */ `
   float finK = step(0.5, vPart);
+  // The far wall of a body, seen through the seam of its keel, would glitter.
+  if (!gl_FrontFacing && vPart < 0.5) discard;
   float ff = length(fwidth(vF.yz));
   float dors = smoothstep(0.006, 0.020, vF.y);
   // Steel-blue back, a green shimmer where it meets the silver, a white belly.
-  vec3 col = mix(vec3(0.80, 0.86, 0.90), vec3(0.030, 0.095, 0.150), dors);
+  vec3 col = mix(vec3(0.74, 0.80, 0.84), vec3(0.016, 0.052, 0.085), dors);
   col = mix(col, vec3(0.55, 0.74, 0.78), exp(-pow((vF.y - 0.009) / 0.005, 2.0)) * 0.4);
   col = mix(col, vec3(1.0), smoothstep(-0.018, -0.034, vF.y) * 0.6);
   // Scales in offset rows, and the row of dark spots a sardine wears.
@@ -926,13 +940,16 @@ float maze(vec3 p) {
   }`,
     afterMaps: /* glsl */ `
   #ifdef USE_ENVMAP
-  radiance *= (1.0 + vFlash * 2.5) * mix(1.15, 1.0, smoothstep(0.006, 0.020, vF.y));
+  // Silver is a mirror: mostly it shows dark water, and now and then the sun.
+  float lum = max(radiance.r, max(radiance.g, radiance.b));
+  radiance *= mix(0.42, 1.9, smoothstep(0.12, 0.9, lum));
+  radiance *= 1.0 + vFlash * 2.5;
   #endif`,
   })
   const fish = new THREE.InstancedMesh(fishGeo, fishMat, MAX_FISH)
   fish.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
   fish.castShadow = true
-  fish.receiveShadow = false
+  fish.receiveShadow = true
   fish.frustumCulled = false
   scene.add(fish)
 
@@ -944,7 +961,7 @@ float maze(vec3 p) {
   foodAge.setUsage(THREE.DynamicDrawUsage)
   foodGeo.setAttribute("position", foodPos)
   foodGeo.setAttribute("aAge", foodAge)
-  const foodMat = new THREE.ShaderMaterial({ vertexShader: FOOD_VERT, fragmentShader: FOOD_FRAG, uniforms: { uPx: { value: 900 } } })
+  const foodMat = new THREE.ShaderMaterial({ vertexShader: FOOD_VERT, fragmentShader: FOOD_FRAG, uniforms: { uPx: { value: 900 } }, alphaToCoverage: true })
   const foodPts = new THREE.Points(foodGeo, foodMat)
   foodPts.frustumCulled = false
   scene.add(foodPts)
@@ -968,6 +985,7 @@ float maze(vec3 p) {
     vertexShader: SNOW_VERT,
     fragmentShader: SNOW_FRAG,
     uniforms: { uTime: shared.uTime, uPx: { value: 900 }, uCam: { value: new THREE.Vector3() }, uCol: { value: new THREE.Color(0.35, 0.6, 0.6) } },
+    alphaToCoverage: true,
   })
   const snow = new THREE.Points(snowGeo, snowMat)
   snow.frustumCulled = false

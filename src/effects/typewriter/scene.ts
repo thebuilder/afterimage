@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { softShadow } from "../three/shadow"
 import { smoothOut } from "../three/smooth"
 import { createTypewriterSound } from "./sound"
 
@@ -165,13 +166,14 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   lamp.shadow.bias = -0.0004
   lamp.shadow.normalBias = 0.03
+  lamp.shadow.radius = 1.9
   lamp.position.set(-38, 62, 26)
   lamp.target.position.set(2, 0, 0)
   scene.add(lamp, lamp.target)
   const win = new THREE.DirectionalLight(new THREE.Color(0.65, 0.78, 1.0), 0.9)
   win.position.set(50, 30, -20)
   scene.add(win)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.5, 0.6), new THREE.Color(0.08, 0.1, 0.07), 0.25))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.45, 0.5, 0.6), new THREE.Color(0.08, 0.1, 0.07), 0.6))
 
   // ---- The desk: walnut, with a green leather blotter in brass corners.
   const deskMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.45, envMap: env, envMapIntensity: 0.4, clearcoat: 0.4, clearcoatRoughness: 0.3 })
@@ -214,6 +216,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   diffuseColor.rgb *= c * (1.0 - pore * 0.35);`
       )
   }
+  softShadow(deskMat, 7)
   const desk = new THREE.Mesh(new THREE.PlaneGeometry(400, 300), deskMat)
   desk.rotation.x = -Math.PI / 2
   desk.position.y = -0.4
@@ -250,6 +253,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   diffuseColor.rgb *= c;`
       )
   }
+  softShadow(leatherMat, 7)
   const blotter = new THREE.Mesh(new RoundedBoxGeometry(BLOT_W, 0.4, BLOT_D, 2, 0.15), leatherMat)
   blotter.position.set(MX, -0.2, 1)
   blotter.receiveShadow = true
@@ -557,10 +561,11 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     floor.receiveShadow = true
     machine.add(floor)
   }
-  const barGeo = new THREE.BoxGeometry(0.11, 1, 0.3)
+  const barMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.34, 0.35, 0.37), metalness: 1, roughness: 0.42, envMap: env, envMapIntensity: 0.55 })
+  const barGeo = new THREE.BoxGeometry(0.085, 1, 0.3)
   barGeo.translate(0, 0.5, 0)
   geos.push(barGeo)
-  const bars = new THREE.InstancedMesh(barGeo, steel, KEYS.length)
+  const bars = new THREE.InstancedMesh(barGeo, barMat, KEYS.length)
   bars.castShadow = true
   const slugGeo = new THREE.BoxGeometry(0.3, 0.42, 0.22)
   geos.push(slugGeo)
@@ -615,15 +620,16 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   // Half black, half red. It waits under the line and jumps up to meet each letter.
   const ribbon = new THREE.Group()
   machine.add(ribbon)
+  let liftRibbon = (_: number) => {}
   {
     const zR = STRIKE.z + 0.34
     const pts: [number, number, number][] = [
-      [-8.9, 9.05, -4.2],
+      [-9.3, 9.05, -4.2],
       [-4.4, 10.2, zR + 0.9],
       [-1.5, STRIKE.y - 1.15, zR],
       [1.5, STRIKE.y - 1.15, zR],
       [4.4, 10.2, zR + 0.9],
-      [8.9, 9.05, -4.2],
+      [9.4, 9.05, -4.2],
     ]
     const pos: number[] = []
     const col: number[] = []
@@ -645,7 +651,17 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     geos.push(g)
     const band = new THREE.Mesh(g, inked)
     band.castShadow = true
-    ribbon.add(band)
+    machine.add(band)
+    // Only the middle jumps; both ends stay wound on their spools.
+    const rest = Float32Array.from(pos)
+    liftRibbon = (y) => {
+      const p = g.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < pts.length; i++) {
+        const k = [0, 0.55, 1, 1, 0.55, 0][i]
+        for (let j = 0; j < 4; j++) p.setY(i * 4 + j, rest[(i * 4 + j) * 3 + 1] + y * k)
+      }
+      p.needsUpdate = true
+    }
     // The vibrator: a small steel fork that carries it.
     for (const s of [-1, 1]) rbox(0.16, 1.5, 0.1, 0.04, chrome, s * 0.62, STRIKE.y - 1.2, zR + 0.06, ribbon)
     rbox(1.4, 0.16, 0.1, 0.04, chrome, 0, STRIKE.y - 1.95, zR + 0.06, ribbon)
@@ -787,7 +803,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       return { y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, ty: (b.y - a.y) / l, tz: (b.z - a.z) / l }
     }
     {
-      const p = at(dStrike + LH * 3.62)
+      const p = at(dStrike + LH * 5.45)
       const y = p.y - p.tz * 0.2, z = p.z + p.ty * 0.2
       const bail = cyl(0.11, 24.6, chrome, 16)
       bail.rotation.z = Math.PI / 2
@@ -990,8 +1006,8 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     // stands closer and higher, over the keys and the line being typed.
     const tanV = Math.tan(THREE.MathUtils.degToRad(15))
     tall = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.2)
-    camTarget.set(MX - 2.5 * (1 - tall) + 0.6 * tall, 9, -1 + tall * 1)
-    camDist = Math.max(20.4 / tanV, (23 - 7 * tall) / (tanV * camera.aspect))
+    camTarget.set(MX - 2.5 * (1 - tall) + 0.4 * tall, 7.6 + tall * 1.4, -0.6 + tall * 7)
+    camDist = Math.max(20.4 / tanV, (23.5 - 3.6 * tall) / (tanV * camera.aspect))
   }
 
   function placeKeys() {
@@ -1156,6 +1172,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       // The current line sits at the printing point; earlier lines ride up the sheet.
       // The ribbon drops back after each letter, so the line being typed is in plain view.
       ribbon.position.y = 1.15 * Math.min(1, struck * 1.6)
+      liftRibbon(ribbon.position.y)
       paperTex.offset.set(0, 1 - lineY(feed) / SHEET_CM - dStrike / SHEET_CM + 0.14 / SHEET_CM)
       placeKeys()
 

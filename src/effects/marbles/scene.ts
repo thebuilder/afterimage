@@ -162,7 +162,8 @@ vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w 
 void slice(int s, out vec3 l, out vec4 p) {
   vec2 uv = vP / uExt[s] * 0.5 + 0.5;
   if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) { l = vec3(0.0); p = vec4(0.0); return; }
-  l = texture(tLight, vec3(uv, float(s))).rgb;
+  vec2 far = abs(uv * 2.0 - 1.0);
+  l = texture(tLight, vec3(uv, float(s))).rgb * (1.0 - smoothstep(0.6, 0.98, max(far.x, far.y)));
   p = texture(tPath, vec3(uv, float(s)));
 }
 // Inside a petal's span, and which side of the nearest petal: the vanes are
@@ -202,7 +203,7 @@ void main() {
     }
     // A ray through a vane comes out faint and in its colour. Where the rays
     // come from all over the glass (near focus) the vanes only dim the light.
-    vec3 through = mix(vec3(1.0), vVane * 0.4, hit);
+    vec3 through = mix(vec3(1.0), vVane * 0.6 + 0.2, hit * 0.45);
     vis = mix(mix(vec3(0.62), vVane, 0.12), through, p.w);
   }
   gl_FragColor = vec4(e * vCol * vis * uGain, 1.0);
@@ -256,40 +257,95 @@ function rng(seed: number) {
   }
 }
 
-/** Four twisted petals through the axis: the coloured vane of a cat's eye, inside a unit sphere. */
-function vaneGeometry(): THREE.BufferGeometry {
-  const pos: number[] = []
-  const idx: number[] = []
-  const petals = 4
-  const ns = 18
-  const nt = 6
-  for (let p = 0; p < petals; p++) {
-    const base = pos.length / 3
-    const a0 = (p / petals) * Math.PI * 2
-    for (let i = 0; i <= ns; i++) {
-      const s = i / ns
-      const y = (s * 2 - 1) * 0.84
-      const R = 0.7 * Math.sqrt(Math.max(0, 1 - (y / 0.86) ** 2)) * (0.75 + 0.25 * Math.sin(s * Math.PI))
-      const a = a0 + y * 1.6
-      for (let j = 0; j <= nt; j++) {
-        const t = j / nt
-        // Petals thin toward their edge and curl a little, like a pulled ribbon of colour.
-        const ca = a + t * t * 0.35
-        pos.push(Math.cos(ca) * R * t, y, Math.sin(ca) * R * t)
-      }
-    }
-    for (let i = 0; i < ns; i++)
-      for (let j = 0; j < nt; j++) {
-        const k = base + i * (nt + 1) + j
-        idx.push(k, k + nt + 1, k + 1, k + 1, k + nt + 1, k + nt + 2)
-      }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3))
-  g.setIndex(idx)
-  g.computeVertexNormals()
-  return g
+/** Inside a glass ball of radius one: the vane of a cat's eye, four petals twisted round the axis. */
+const BALL_GLSL = /* glsl */ `
+varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varying vec3 vCen; flat varying mat3 vRot; flat varying vec4 vVane; flat varying float vLit;
+// Distance to the nearest petal; how far out along it, and which one.
+float vaneAt(vec3 q, out float t, out float ang) {
+  float y = clamp(q.y, -0.84, 0.84);
+  float rm = 0.68 * sqrt(max(1.0 - (y / 0.86) * (y / 0.86), 0.0)) * (0.72 + 0.28 * cos(y * 1.87));
+  float rho = length(q.xz);
+  t = rho / max(rm, 0.02);
+  ang = atan(q.z, q.x) - q.y * 1.6 - t * t * 0.35;
+  float across = rho * abs(sin(2.0 * ang)) * 0.5 - 0.05 * (1.12 - min(t, 1.0));
+  return max(max(across, rho - rm), abs(q.y) - 0.84);
 }
+`
+const BALL_FRAG = /* glsl */ `
+{
+  vec3 nB = normalize(vBall);
+  vec3 rd = normalize(vBall - vEye);
+  vec3 d1 = refract(rd, nB, 0.66);
+  float chord = max(-2.0 * dot(nB, d1), 0.0);
+  vec3 ex = nB + d1 * chord;
+  vec3 tint = diffuseColor.rgb;
+
+  // The petals, met by walking along the ray.
+  float seen = 0.0; vec3 petals = vec3(0.0); float upTo = chord;
+  if (vVane.w > 0.5) {
+    float s = 0.02, near = 1.0, t, ang;
+    for (int i = 0; i < 34; i++) {
+      float d = vaneAt(nB + d1 * s, t, ang);
+      near = min(near, d);
+      if (d < 0.006) { upTo = s; break; }
+      s += max(d * 0.62, 0.012);
+      if (s > chord) break;
+    }
+    seen = 1.0 - smoothstep(0.006, 0.03, near);
+    if (seen > 0.0) {
+      vec3 q = nB + d1 * min(s, chord);
+      float t1, a1; vec2 e = vec2(0.012, 0.0);
+      float d0 = vaneAt(q, t, ang);
+      vec3 g = normalize(vec3(vaneAt(q + e.xyy, t1, a1), vaneAt(q + e.yxy, t1, a1), vaneAt(q + e.yyx, t1, a1)) - d0 + 1e-5);
+      // One colour, or that and white by turns, or that and its lighter self.
+      float turn_ = step(0.0, sin(ang + 0.785) * sin(ang - 0.785));
+      vec3 other = vVane.w < 1.5 ? vVane.rgb : vVane.w < 2.5 ? vec3(0.86, 0.84, 0.78) : mix(vVane.rgb, vec3(0.95, 0.78, 0.30), 0.6);
+      vec3 base = mix(vVane.rgb, other, turn_);
+      base *= 0.82 + 0.3 * sin(q.y * 23.0 + t * 9.0 + ang) * 0.5;
+      float face = abs(dot(g, vSunB));
+      petals = base * (uSunCol * vLit * (0.45 + 1.15 * face) + vec3(0.16, 0.15, 0.15));
+    }
+  }
+
+  // Out at the back.
+  float rB = length(vRot[0]);
+  vec3 d2 = refract(d1, -ex, 1.5);
+  vec3 wE = vCen + vRot * ex;
+  vec3 wD = normalize(vRot * (dot(d2, d2) > 0.0 ? d2 : d1));
+  vec3 room = mix(vec3(0.07, 0.05, 0.035), vec3(0.24, 0.225, 0.21), smoothstep(-0.2, 0.9, wD.y));
+  vec3 bg = room;
+  if (wD.y < 0.0) {
+    float tF = min((vCen.y - rB - wE.y) / min(wD.y, -0.02), 9.0);
+    vec3 h = wE + wD * max(tF, 0.0);
+    vec4 c = projectionMatrix * viewMatrix * vec4(h, 1.0);
+    vec3 wood = getTransmissionSample(c.xy / c.w * 0.5 + 0.5, 0.12, 1.5).rgb;
+    // The ball lights the wood it stands on: the sun it gathers lands on the far side of its foot.
+    vec2 spot = h.xz - (vCen.xz - uSunDir.xz * (rB / max(uSunDir.y, 0.2)) * 0.9);
+    wood = wood * 1.25 + uSunCol * vLit * vec3(0.62, 0.44, 0.26) * (0.35 * exp(-dot(spot, spot) / (rB * rB * 1.6)) + 1.6 * exp(-dot(spot, spot) / (rB * rB * 0.12)));
+    bg = mix(room, wood, smoothstep(0.0, 0.18, -wD.y));
+  }
+  vec3 deep = pow(max(tint, vec3(0.02)), vec3(1.75 * chord));
+  vec3 thru = bg * deep;
+  // Sun gathered inside, glowing on the side away from the window.
+  float gather = pow(max(dot(ex, -vSunB), 0.0), 7.0);
+  thru += uSunCol * vLit * pow(max(tint, vec3(0.02)), vec3(1.0)) * (1.15 * gather + 0.16 * pow(max(dot(ex, -vSunB), 0.0), 2.0)) * (vVane.w > 0.5 ? 0.35 : 1.0);
+  // A few seeds of air and a faint stir in the melt.
+  if (vVane.w < 0.5) {
+    vec3 mid = nB + d1 * chord * 0.5;
+    thru *= 0.86 + 0.28 * sin(mid.x * 5.0 + 3.0 * sin(mid.y * 4.0 + vCen.x) + vCen.z) * sin(mid.z * 4.0 + vCen.x);
+    for (int i = 0; i < 5; i++) {
+      vec3 b = 0.62 * sin(vec3(1.7, 2.9, 4.3) * (float(i) + 1.0) + vCen.y * 0.0 + float(i * i));
+      float off = length(cross(b - nB, d1)), r = 0.028 + 0.012 * float(i % 3);
+      thru *= 1.0 - 0.35 * smoothstep(r, r * 0.8, off) * smoothstep(r * 0.4, r * 0.75, off);
+      thru += uSunCol * vLit * tint * 0.7 * smoothstep(r * 0.45, 0.0, off);
+    }
+  }
+  thru = mix(thru, petals * pow(max(tint, vec3(0.02)), vec3(upTo)), seen);
+  // Looking along the skin of the ball the glass goes dark.
+  thru *= mix(0.35, 1.0, smoothstep(0.0, 0.7, chord));
+  totalDiffuse = thru;
+}
+`
 
 /** Opaque swirl marbles: eight designs, one row each, wrapped round the sphere. */
 const SWIRLS: { base: string; bands: string[]; turns: number; amp: number; width: number }[] = [
@@ -416,7 +472,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
   sun.shadow.bias = -0.0003
   sun.shadow.normalBias = 0.04
-  sun.shadow.radius = 1.6
+  sun.shadow.radius = 1.05
   sun.position.copy(L).multiplyScalar(220)
   sun.target.position.set(0, 0, 0)
   scene.add(sun, sun.target)
@@ -469,7 +525,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   const trayInv = { value: new THREE.Matrix4() }
 
   // ---- Table: dark oiled oak boards.
-  const tableMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, envMap: env, envMapIntensity: 0.25, clearcoat: 0.12, clearcoatRoughness: 0.4 })
+  const tableMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.5, envMap: env, envMapIntensity: 0.25, specularIntensity: 0.35 })
   tableMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vTW;")
@@ -523,7 +579,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     ? wood(vTL.xz + vec2(${(HW + 26 / 3 * 3).toFixed(1)}, 0.0), ${(26 / 3).toFixed(4)}, 400.0, 1.5, vec3(0.66, 0.44, 0.22), vec3(0.50, 0.29, 0.125))
     : wood(rail, 40.0, 400.0, 2.0, vec3(0.50, 0.26, 0.105), vec3(0.33, 0.145, 0.05));
   float mitre = abs(abs(vTL.x) - abs(vTL.z)) * 0.7071;
-  wd.rgb *= 1.0 - (1.0 - onFloor) * 0.55 * (1.0 - smoothstep(0.02, 0.05 + fwidth(mitre) * 1.3, mitre));
+  wd.rgb *= 1.0 - (1.0 - onFloor) * 0.38 * (1.0 - smoothstep(0.02, 0.05 + fwidth(mitre) * 1.3, mitre));
   vec3 an = abs(vTN);
   // Wear: the floor is a touch paler and duller where marbles have run for years.
   float worn = onFloor * (1.0 - smoothstep(4.0, 12.0, length(vTL.xz)));
@@ -627,16 +683,40 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     envMap: env,
     envMapIntensity: 1.2,
     specularIntensity: 1,
-    attenuationColor: new THREE.Color(0.9, 0.97, 0.92),
-    attenuationDistance: 6,
   })
-  const glass = new THREE.InstancedMesh(sphere, glassMat, counts.eye + counts.tint)
+  // A solid glass ball, followed ray by ray: in through the front, past the
+  // twisted petals of colour, and out at the back onto the wood or the room.
+  glassMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uSunDir = { value: L }
+    sh.uniforms.uSunCol = { value: SUN_COL }
+    sh.vertexShader = sh.vertexShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+attribute vec4 aVane; attribute float aLit;
+uniform vec3 uSunDir;
+varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varying vec3 vCen; flat varying mat3 vRot; flat varying vec4 vVane; flat varying float vLit;`
+      )
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+  vBall = position; vRot = mat3(instanceMatrix); vCen = instanceMatrix[3].xyz; vVane = aVane; vLit = aLit;
+  mat3 toBall = transpose(vRot) / dot(vRot[0], vRot[0]);
+  vEye = toBall * (cameraPosition - vCen); vSunB = normalize(toBall * uSunDir);`
+      )
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>\nuniform vec3 uSunDir; uniform vec3 uSunCol;\n${BALL_GLSL}`)
+      .replace("#include <transmission_fragment>", BALL_FRAG)
+  }
+  const ballGeo = sphere.clone()
+  const nBall = counts.eye + counts.tint
+  const aVane = new THREE.InstancedBufferAttribute(new Float32Array(nBall * 4), 4)
+  const aLit = new THREE.InstancedBufferAttribute(new Float32Array(nBall).fill(1), 1)
+  ballGeo.setAttribute("aVane", aVane)
+  ballGeo.setAttribute("aLit", aLit)
+  const glass = new THREE.InstancedMesh(ballGeo, glassMat, nBall)
   glass.castShadow = true
   glass.frustumCulled = false
-  const vaneGeo = vaneGeometry()
-  const vaneMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, side: THREE.DoubleSide, envMap: env, envMapIntensity: 0.6 })
-  const vanes = new THREE.InstancedMesh(vaneGeo, vaneMat, counts.eye)
-  vanes.frustumCulled = false
   const atlas = swirlAtlas()
   const swirlMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: atlas, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.04, envMap: env, envMapIntensity: 1.0 })
   const aRow = new THREE.InstancedBufferAttribute(new Float32Array(counts.swirl), 1)
@@ -657,7 +737,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   steel.castShadow = true
   steel.receiveShadow = true
   steel.frustumCulled = false
-  scene.add(glass, vanes, swirl, steel)
+  scene.add(glass, swirl, steel)
 
   {
     const c = new THREE.Color()
@@ -665,13 +745,12 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       if (mb.kind === "eye" || mb.kind === "tint") glass.setColorAt(mb.kind === "eye" ? mb.slot : counts.eye + mb.slot, mb.tint)
       if (mb.kind === "eye") {
         c.set(VANE_COLS[Math.floor(rand() * VANE_COLS.length)]).convertSRGBToLinear()
-        vanes.setColorAt(mb.slot, c)
+        aVane.setXYZW(mb.slot, c.r, c.g, c.b, 1 + Math.floor(rand() * 3))
         mb.vane = c.clone()
       }
       if (mb.kind === "swirl") aRow.array[mb.slot] = mb.slot % SWIRLS.length
     }
     glass.instanceColor!.needsUpdate = true
-    vanes.instanceColor!.needsUpdate = true
     aRow.needsUpdate = true
   }
   // The glass's own tints also colour what it throws on the wood.
@@ -906,10 +985,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const cy = FLOOR + mb.r + mb.y
       mLocal.compose(pv.set(mb.x, cy, mb.z), mb.q, sv.setScalar(mb.r))
       m4.multiplyMatrices(tray.matrixWorld, mLocal)
-      if (mb.kind === "eye") {
-        glass.setMatrixAt(mb.slot, m4)
-        vanes.setMatrixAt(mb.slot, m4)
-      } else if (mb.kind === "tint") glass.setMatrixAt(counts.eye + mb.slot, m4)
+      if (mb.kind === "eye") glass.setMatrixAt(mb.slot, m4)
+      else if (mb.kind === "tint") glass.setMatrixAt(counts.eye + mb.slot, m4)
       else if (mb.kind === "swirl") swirl.setMatrixAt(mb.slot, m4)
       else steel.setMatrixAt(mb.slot, m4)
     }
@@ -946,6 +1023,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       // Light that reaches the ball between the window's bars, through glass of its tint.
       pw.set(mb.x, FLOOR + hgt, mb.z).applyMatrix4(tray.matrixWorld)
       const lit = windowLight(pw, mb.r)
+      aLit.setX(slot, lit)
       aCaus.setXYZ(slot, mb.tint.r * SUN_COL.r * lit, mb.tint.g * SUN_COL.g * lit, mb.tint.b * SUN_COL.b * lit)
       aCausInfo.setXYZW(slot, si + sf, ex, ez, mb.kind === "eye" ? 1 : 0)
       // From the traced frame (sun along +z) into the marble's own frame, for its vanes.
@@ -953,9 +1031,10 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       aCausQ.setXYZW(slot, qc.x, qc.y, qc.z, qc.w)
       gi++
     }
-    for (const im of [glass, vanes, swirl, steel, pools, caustics]) im.instanceMatrix.needsUpdate = true
+    for (const im of [glass, swirl, steel, pools, caustics]) im.instanceMatrix.needsUpdate = true
     aPool.needsUpdate = true
     aCaus.needsUpdate = gi > 0
+    aLit.needsUpdate = gi > 0
     aCausInfo.needsUpdate = gi > 0
     aCausQ.needsUpdate = gi > 0
   }
@@ -1003,8 +1082,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         tz = THREE.MathUtils.clamp(hit.z / (HD * 1.1), -1, 1)
       }
       // Idle: rocked gently by an unseen hand, so the marbles slosh back and forth.
-      const ix = Math.sin(t * 0.55) * 0.30 + Math.sin(t * 0.23 + 2.0) * 0.08
-      const iz = Math.sin(t * 0.41 + 1.3) * 0.26 + Math.sin(t * 0.17) * 0.08
+      const ix = Math.sin(t * 0.86) * 0.15 + Math.sin(t * 0.31 + 2.0) * 0.02
+      const iz = Math.sin(t * 0.67 + 1.3) * 0.12 + Math.sin(t * 0.23) * 0.02
       tx = THREE.MathUtils.lerp(tx, ix, idle)
       tz = THREE.MathUtils.lerp(tz, iz, idle)
       const len = Math.hypot(tx, tz)
