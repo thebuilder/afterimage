@@ -123,7 +123,9 @@ import cradleScene from "./cradle/scene.wgsl"
 import { createMobile } from "./mobile/pipeline"
 import mobileScene from "./mobile/scene.wgsl"
 import { createLancet } from "./lancet/pipeline"
+import lancetBake from "./lancet/bake.wgsl"
 import lancetScene from "./lancet/scene.wgsl"
+import lancetSoften from "./lancet/soften.wgsl"
 import { createSwell } from "./swell/pipeline"
 import swellScene from "./swell/scene.wgsl"
 import { createPenrose } from "./penrose/pipeline"
@@ -2122,7 +2124,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     explanation: [
       { title: "Lead the glass", body: "Each window is built from borders, medallions and small cut pieces, every piece with its own colour, thickness and streaks." },
       { title: "Ask where the sun is", body: "Every point on the floor, the pillar and in the air looks back toward the sun and takes the colour of the glass in the way." },
-      { title: "Carve the stone", body: "Clustered shafts, capitals and mouldings frame the windows, and the marble is polished enough to hold them upside down." },
+      { title: "Carve the stone", body: "Clustered shafts, capitals and mouldings frame the windows. The marble is worn to a satin, so nothing lies on it but the coloured light." },
     ],
     rationale: {
       idea: "A dark chapel at the moment the sun finds the window.",
@@ -2136,7 +2138,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       insight: "Floor, pillar and dust need no light of their own: from each point, ask which piece of glass stands between it and the sun.",
       pipeline: [
         "cpu · sun on springs, clouds from slow waves, parting while held",
-        "single pass · chapel wall with mouldings, stained glass, projected colour on floor and pillar, dust beams, mirrored marble; then an edge filter",
+        "the light through the glass drawn once at four softnesses · chapel wall with mouldings, stained glass, projected colour on floor and pillar, dust beams, satin marble; then an edge filter",
       ],
       techniques: [
         "projective light",
@@ -2154,7 +2156,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("haze", "Haze", 0, 1.5, 0.01, 0.6),
       ctl("clouds", "Clouds", 0, 1, 0.01, 0.4),
     ],
-    create: (setup) => createLancet(setup, { scene: lancetScene }),
+    create: (setup) => createLancet(setup, { scene: lancetScene, bake: lancetBake, soften: lancetSoften }),
   },
   {
     id: "swell",

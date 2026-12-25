@@ -99,7 +99,11 @@ export function multipassSpecs(gpu, tgt) {
     },
     lancet: async () => {
       const { createLancet } = await import(path.join(root, "src/effects/lancet/pipeline.ts"))
-      return createLancet({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/lancet/scene.wgsl") })
+      return createLancet({ gpu, target: tgt, quality: 1 }, {
+        scene: await load("src/effects/lancet/scene.wgsl"),
+        bake: await load("src/effects/lancet/bake.wgsl"),
+        soften: await load("src/effects/lancet/soften.wgsl"),
+      })
     },
     swell: async () => {
       const { createSwell } = await import(path.join(root, "src/effects/swell/pipeline.ts"))
