@@ -5,7 +5,7 @@
 // it keeps going, and past the oldest move it reads the tray as it was baked.
 // The local stretch of the map is carried along, which gives each edge an
 // exact antialiased width however thin the combing has drawn it.
-import { ground, paint, tnoise } from "./tray.wgsl";
+import { ground, paint, thash, tnoise } from "./tray.wgsl";
 
 
 struct Params {
@@ -117,10 +117,16 @@ fn baked(p: vec2f) -> vec3f {
       let R = sstep(0.0, 1.0, (C.x - t) / C.y);
       if (R.x <= 0.0) { continue; }
       let sp = B.y;
-      let ang = 6.2831853 * (s / sp - C.z);
+      // The tines are set by hand, so their spacing breathes, and none is
+      // pushed quite as deep as the next. Whatever the profile across the
+      // comb, the pull is a shear and keeps the paint's area.
+      let row = s / sp - C.z;
+      let way = row + 0.15 * sin(row * 1.93 + C.z * 40.0);
+      let ang = 6.2831853 * way;
+      let push = 0.62 + 0.62 * thash(vec2f(floor(way + 0.5), C.z * 91.0 + 3.0));
       let bump = 0.5 + 0.5 * cos(ang);
-      let E = pow(bump, B.z);
-      let dE = B.z * pow(bump, B.z - 1.0) * (-0.5 * sin(ang)) * (6.2831853 / sp);
+      let E = push * pow(bump, B.z);
+      let dE = push * B.z * pow(bump, B.z - 1.0) * (-0.5 * sin(ang)) * (6.2831853 / sp) * (1.0 + 0.15 * 1.93 * cos(row * 1.93 + C.z * 40.0));
       let Z = B.x;
       p -= u * (Z * R.x * E);
       J = shear(u, u * (-Z * R.y / C.y * E) + nrm * (Z * R.x * dE)) * J;

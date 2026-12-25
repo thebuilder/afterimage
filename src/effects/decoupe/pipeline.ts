@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface DecoupeSources {
@@ -94,6 +95,7 @@ function limb(x: number, y: number, ax: number, ay: number, bx: number, by: numb
 
 export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
+  const edges = smoothEdges(setup)
   let seed = 7331
   const rnd = () => {
     seed = (seed * 16807) % 2147483647
@@ -182,7 +184,7 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
 
   // Signed distance to a piece's outline, without the ragged edge.
   function dist(p: Piece, x: number, y: number): number {
-    const s = p.size * p.scale * (1 + 0.05 * p.lift)
+    const s = p.size * p.scale * (1 + 0.085 * p.lift)
     const dx = x - p.x
     const dy = y - p.y
     const a = p.turn + p.tilt
@@ -204,7 +206,7 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
       const y0 = -0.72 + (i + 0.5 + 0.18 * sg) * gap
       const wave = 0.5 + 0.5 * Math.sin(i * 2.4 + sg * 1.7 + p.seed * 37)
       const long = (0.3 + 0.42 * Math.sin(Math.PI * Math.min(1, Math.max(0, (y0 + 0.95) / 1.75)))) * (0.72 + 0.4 * wave)
-      d = Math.min(d, limb(px, qy, 0, y0, sg * long, y0 + long * (0.5 + 0.25 * wave), p.reach * 0.72, p.reach * (0.95 + 0.25 * wave)))
+      d = Math.min(d, limb(px, qy, 0, y0, sg * long, y0 + long * (0.5 + 0.25 * wave), p.reach * 0.6, p.reach * (0.8 + 0.22 * wave)))
     }
     return d * s
   }
@@ -312,7 +314,7 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
     const h = dt / STEPS
     for (const p of pieces) {
       const handLift = hand && hand.p === p ? Math.sin(Math.PI * Math.min(1, (t - hand.t0) / 2.2)) * 0.8 : 0
-      const want = p === held ? 1 : p === over && !pressed ? 0.18 : handLift
+      const want = p === held ? 1 : p === over && !pressed ? 0.42 : handLift
       const swing = p === held ? Math.max(-0.35, Math.min(0.35, -vx * 0.25)) : 0
       for (let s = 0; s < STEPS; s++) {
         ;[p.lift, p.liftV] = spring(p.lift, p.liftV, want, p === held ? 120 : 70, p === held ? 16 : 9, h)
@@ -359,8 +361,9 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
         k,
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
   }
 
-  return { render }
+  return { render, resize: edges.resize, dispose: edges.dispose }
 }

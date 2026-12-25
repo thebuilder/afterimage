@@ -33,19 +33,21 @@ interface Plate {
   facing: number // angle of the plate's plane to its arm
 }
 
-// Red, black, yellow, blue, white, red, black: enamel on sheet steel.
+// Red, black, yellow, blue, orange, red, black: enamel on sheet steel.
 const PLATES: Plate[] = [
-  { a: 0.21, b: 0.14, warp: 0.22, turn: 0.25, color: [0.55, 0.05, 0.03], gloss: 0.6, facing: 0.15 },
-  { a: 0.16, b: 0.11, warp: -0.18, turn: -0.4, color: [0.025, 0.025, 0.028], gloss: 0.9, facing: 1.2 },
-  { a: 0.13, b: 0.1, warp: 0.1, turn: 0.6, color: [0.78, 0.52, 0.05], gloss: 0.5, facing: -0.5 },
-  { a: 0.115, b: 0.085, warp: -0.25, turn: 0.1, color: [0.05, 0.12, 0.42], gloss: 0.6, facing: 0.9 },
-  { a: 0.1, b: 0.075, warp: 0.2, turn: -0.3, color: [0.82, 0.8, 0.76], gloss: 0.5, facing: -1.0 },
-  { a: 0.08, b: 0.065, warp: -0.15, turn: 0.5, color: [0.55, 0.05, 0.03], gloss: 0.6, facing: 0.4 },
-  { a: 0.07, b: 0.055, warp: 0.2, turn: -0.2, color: [0.025, 0.025, 0.028], gloss: 0.9, facing: -0.7 },
+  { a: 0.265, b: 0.175, warp: 0.22, turn: 0.25, color: [0.55, 0.05, 0.03], gloss: 0.6, facing: 0.15 },
+  { a: 0.205, b: 0.135, warp: -0.18, turn: -0.4, color: [0.025, 0.025, 0.028], gloss: 0.9, facing: 1.2 },
+  { a: 0.165, b: 0.12, warp: 0.1, turn: 0.6, color: [0.78, 0.52, 0.05], gloss: 0.5, facing: -0.5 },
+  { a: 0.145, b: 0.10, warp: -0.25, turn: 0.1, color: [0.05, 0.12, 0.42], gloss: 0.6, facing: 0.9 },
+  { a: 0.12, b: 0.085, warp: 0.2, turn: -0.3, color: [0.82, 0.24, 0.02], gloss: 0.5, facing: -1.0 },
+  { a: 0.10, b: 0.075, warp: -0.15, turn: 0.5, color: [0.55, 0.05, 0.03], gloss: 0.6, facing: 0.4 },
+  { a: 0.085, b: 0.062, warp: 0.2, turn: -0.2, color: [0.025, 0.025, 0.028], gloss: 0.9, facing: -0.7 },
 ]
-const BARS = [0.98, 0.8, 0.66, 0.55, 0.45, 0.36]
+const BARS = [1.22, 0.98, 0.80, 0.66, 0.54, 0.42]
 const ARMS = BARS.length
-const TOP_Y = 1.12
+const TOP_Y = 1.3
+/** How far an arm's ends hang below its pivot: bent wire sags at the tips. */
+const SAG = 0.032
 
 interface Arm {
   /** Lever to the plate end and to the far end. */
@@ -68,7 +70,7 @@ function build(): Arm[] {
     const L = BARS[k]
     const la = (L * mB) / (mA + mB)
     const lb = L - la
-    const drop = k === ARMS - 1 ? 0 : 2 * PLATES[k].b + 0.075
+    const drop = k === ARMS - 1 ? 0 : 1.55 * PLATES[k].b + 0.05
     arms[k] = { la, lb, drop, mass: mA + mB, inertia: mA * la * la + mB * lb * lb + belowI * 0.5 }
     below = mA + mB
     belowI = arms[k].inertia
@@ -88,12 +90,12 @@ function camera(aspect: number, lean: [number, number]): Camera {
     const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
     return t * t * (3 - 2 * t)
   }
-  const look: V3 = [0, 0.3, 0]
+  const look: V3 = [0, 0.42, 0]
   const eye: V3 = [lean[0] * 0.35, 0.42 + lean[1] * 0.15, 3.4]
   // Wide screens hang the piece right of centre, leaving the left wall for the
   // headline; tall ones pull back and keep it under the top.
-  const focal = Math.min(1.75, Math.max(0.9, aspect * 1.55))
-  return { eye, look, focal, shift: [-0.24 * s(1.0, 1.6, aspect), 0.04 * (1 - s(0.8, 1.2, aspect))] }
+  const focal = Math.min(1.62, Math.max(0.8, aspect * 1.45))
+  return { eye, look, focal, shift: [-0.23 * s(1.0, 1.6, aspect), 0.02 * (1 - s(0.8, 1.2, aspect))] }
 }
 
 const norm = (a: V3): V3 => {
@@ -131,30 +133,33 @@ export function createMobile(setup: EffectSetup, src: MobileSources): EffectInst
   function layout() {
     const pivots: V3[] = []
     const plates: { c: V3; facing: number }[] = []
-    const wires: [V3, V3][] = []
+    const wires: [V3, V3, number][] = []
     let p: V3 = [0.0, TOP_Y, 0]
     // The hanger from the ceiling.
-    wires.push([[0, 3, 0], p])
+    wires.push([[0, 3, 0], p, 0.0026])
     for (let k = 0; k < ARMS; k++) {
       const a = arms[k]
       const d: V3 = [Math.cos(phi[k]), 0, Math.sin(phi[k])]
       pivots.push(p)
-      const A: V3 = [p[0] + d[0] * a.la, p[1], p[2] + d[2] * a.la]
-      const B: V3 = [p[0] - d[0] * a.lb, p[1], p[2] - d[2] * a.lb]
-      // The bar arches a little over its pivot, as bent wire does.
-      const mid: V3 = [p[0], p[1] + 0.012, p[2]]
-      wires.push([A, mid], [mid, B])
+      const along = (s: number, down: number): V3 => [p[0] + d[0] * s, p[1] - down, p[2] + d[2] * s]
+      const A = along(a.la, SAG)
+      const B = along(-a.lb, SAG)
+      // The bar arches over its pivot, as bent wire does.
+      const inA = along(a.la * 0.5, SAG * 0.24)
+      const inB = along(-a.lb * 0.5, SAG * 0.24)
+      const bar = 0.0062 - k * 0.0005
+      wires.push([A, inA, bar], [inA, inB, bar], [inB, B, bar])
       const hang = (end: V3, i: number, facing: number) => {
         const pl = PLATES[i]
         const c: V3 = [end[0], end[1] - pl.b * 0.92 - 0.015, end[2]]
         plates[i] = { c, facing }
-        wires.push([end, [c[0], c[1] + pl.b * 0.8, c[2]]])
+        wires.push([end, [c[0], c[1] + pl.b * 0.62, c[2]], 0.0026])
       }
       hang(A, k, phi[k] + PLATES[k].facing)
       if (k === ARMS - 1) hang(B, k + 1, phi[k] + PLATES[k + 1].facing)
       else {
         const next: V3 = [B[0], B[1] - a.drop, B[2]]
-        wires.push([B, next])
+        wires.push([B, next, 0.0026])
         p = next
       }
     }
@@ -259,7 +264,7 @@ export function createMobile(setup: EffectSetup, src: MobileSources): EffectInst
       paint.push([p.color[0], p.color[1], p.color[2], p.gloss])
     })
     const wire: V4[] = []
-    for (const [a, b] of L.wires) wire.push([a[0], a[1], a[2], 0], [b[0], b[1], b[2], 0])
+    for (const [a, b, r] of L.wires) wire.push([a[0], a[1], a[2], r], [b[0], b[1], b[2], r < 0.003 ? 1 : 0])
     const wires = L.wires.length
     while (wire.length < 64) wire.push([0, 0, 0, 0])
 

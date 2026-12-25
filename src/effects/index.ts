@@ -105,6 +105,7 @@ import { createEbru } from "./ebru/pipeline"
 import ebruMarble from "./ebru/marble.wgsl"
 import ebruPresent from "./ebru/present.wgsl"
 import { createFocus } from "./focus/pipeline"
+import focusGlow from "./focus/glow.wgsl"
 import focusLens from "./focus/lens.wgsl"
 import focusStill from "./focus/still.wgsl"
 import { createKoi } from "./koi/pipeline"
@@ -1856,7 +1857,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("aperture", "Aperture", 0.3, 1.6, 0.01, 1),
       ctl("exposure", "Exposure", 0.4, 2, 0.01, 1),
     ],
-    create: (setup) => createFocus(setup, { still: focusStill, lens: focusLens }),
+    create: (setup) => createFocus(setup, { still: focusStill, lens: focusLens, glow: focusGlow }),
   },
   {
     id: "koi",

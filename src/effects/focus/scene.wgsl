@@ -21,7 +21,7 @@ export const Z_END = 700.0;
 /** Blocks: a cross street at the start of every block. */
 export const BLOCK = 92.0;
 export const GAP = 17.0;
-export const PARAPET_Y = 0.17;
+export const PARAPET_Y = 0.115;
 export const D_PARAPET = 1.3;
 export const D_SKYLINE = 0.0009;
 
@@ -212,7 +212,9 @@ export fn bokeh(l: Lens, o0: vec2f, at: vec2f, r0: f32, front: f32, stretch: f32
   if (cov <= 0.0) { return 0.0; }
   let k = m / re;
   let rim = smoothstep(0.62, 1.0, k);
-  let profile = 0.85 + 0.4 * rim + 0.025 * sin(k * 26.0);
+  var profile = 0.85 + 0.4 * rim;
+  // Dragged out by the wet road a light has no edge left, only a core.
+  if (stretch > 1.0) { profile = 2.0 * pow(max(1.0 - k * k, 0.0), 1.5); }
   return cov * profile / (3.1416 * pow(max(re, 0.0035), 1.3) * stretch);
 }
 

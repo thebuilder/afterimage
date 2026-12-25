@@ -4,7 +4,7 @@
 // the string lights swaying across the balcony. Then a film-like shoulder
 // and the lens's vignette.
 import { hash21 } from "../../shaders/common.wgsl";
-import { Lens, coc, project, pointLight, rowRange, aboveParapet, pools, F, H0, CAM_H, BLOCK, KERB_L, KERB_R, Z_END } from "./scene.wgsl";
+import { Lens, PARAPET_Y, D_PARAPET, coc, project, pointLight, rowRange, aboveParapet, pools, F, H0, CAM_H, BLOCK, KERB_L, KERB_R, Z_END } from "./scene.wgsl";
 
 struct Params {
   res: vec2f,
@@ -20,6 +20,7 @@ struct Params {
 @group(0) @binding(0) var still: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> params: Params;
+@group(0) @binding(3) var glow: texture_2d<f32>;
 
 /// A car in a lane slot: where it is and what it is.
 struct Car {
@@ -135,7 +136,7 @@ fn carBody(l: Lens, q: vec2f, c: Car) -> vec4f {
   let r = coc(l, 1.0 / zC);
   // The car's centre on screen, and how its axes project there.
   let cs = F * vec2f(c.x, yB - CAM_H) / zC;
-  let reachS = F * (0.6 * c.L + c.W + c.hc) / c.z * 0.5 + r + 2.0 * l.px;
+  let reachS = F * (0.6 * c.L + c.W + c.hc) / c.z * 0.8 + r + 2.0 * l.px;
   if (abs(q.x - cs.x) > reachS || abs(q.y - cs.y) > reachS) { return vec4f(0.0); }
   let jx = vec2f(F / zC, 0.0);
   let jy = vec2f(0.0, F / zC);
@@ -376,15 +377,21 @@ fn stringY(i: i32, x: f32) -> f32 {
 }
 
 /// String lights across the balcony, in screen space since they hang so close.
-fn bulbs(l: Lens, p: vec2f) -> vec3f {
+fn bulbs(l: Lens, p: vec2f) -> vec4f {
   var sum = vec3f(0.0);
+  var wires = 1.0;
   for (var s = 0; s < 2; s++) {
     let S = params.str[s];
     let e = params.ends[s];
     let r = l.A * abs(S.y - l.focus);
     let reach = r + 0.03;
     let sway = 0.006 * sin(l.time * 0.7 + S.w);
-    if (abs(p.y - stringY(s, p.x) - sway) > reach + 0.03) { continue; }
+    let off = p.y - stringY(s, p.x) - sway;
+    if (abs(off) > reach + 0.03) { continue; }
+    // The flex itself, thinned by the disc it is spread over.
+    let wire = 0.0016 * S.y;
+    let soft = max(r, l.px);
+    wires *= 1.0 - 0.92 * min(1.0, 2.0 * wire / (wire + soft)) * smoothstep(wire + soft, max(wire - soft, 0.0), abs(off));
     let sp = S.z;
     let k0 = max(0.0, floor((p.x - reach - e.x) / sp));
     let k1 = min(floor((e.z - e.x) / sp), floor((p.x + reach - e.x) / sp) + 1.0);
@@ -392,7 +399,31 @@ fn bulbs(l: Lens, p: vec2f) -> vec3f {
       let bx = e.x + k * sp;
       let at = vec2f(bx, stringY(s, bx) + 0.006 * sin(l.time * 0.7 + S.w + k * 0.3) - 0.009);
       let h = hash21(vec2f(k, f32(s) + 70.0));
-      sum += pointLight(l, p, at, S.y, 0.8 + 0.4 * h, mix(vec3f(1.0, 0.6, 0.26), vec3f(1.0, 0.75, 0.45), h), 0.0075 * S.y, 1.0, 1.0);
+      sum += pointLight(l, p, at, S.y, (0.8 + 0.4 * h) * (1.0 + 26.0 * r), mix(vec3f(1.0, 0.56, 0.20), vec3f(1.0, 0.70, 0.36), h), 0.0075 * S.y, 1.0, 1.0);
+    }
+  }
+  return vec4f(sum, wires);
+}
+
+/// Rain standing on the balcony's coping: beads that each hold a spark of
+/// the lights overhead, opening into small discs as the focus leaves them.
+fn beads(l: Lens, p: vec2f) -> vec3f {
+  let r = min(coc(l, D_PARAPET), 0.03);
+  if (p.y > PARAPET_Y + r) { return vec3f(0.0); }
+  var sum = vec3f(0.0);
+  let cell = vec2f(0.034, 0.030);
+  let c0 = floor(p / cell);
+  let R = i32(ceil((r + 0.004) / 0.030));
+  for (var j = -R; j <= R; j++) {
+    for (var i = -R; i <= R; i++) {
+      let c = c0 + vec2f(f32(i), f32(j));
+      let h = hash21(c + 131.0);
+      if (h > 0.42) { continue; }
+      let at = (c + vec2f(hash21(c + 17.0), hash21(c + 29.0))) * cell;
+      if (at.y > PARAPET_Y - 0.012 || at.y < 0.0) { continue; }
+      let e = 0.10 + 0.5 * pow(hash21(c + 61.0), 4.0);
+      let twinkle = 0.85 + 0.15 * sin(l.time * 0.9 + h * 90.0);
+      sum += pointLight(l, p, at, D_PARAPET, e * twinkle, mix(vec3f(1.0, 0.62, 0.34), vec3f(0.75, 0.80, 1.0), step(0.32, h)), 0.0010, 1.0, 0.03);
     }
   }
   return sum;
@@ -422,7 +453,11 @@ fn bulbs(l: Lens, p: vec2f) -> vec3f {
   let body = tf.body * above;
   col = col * (1.0 - body.a) + body.rgb;
   col += (carLights(l, p, false) + signals(l, p, false)) * above;
-  col += bulbs(l, p);
+  // What every lens does with bright points at night: a veil of their light.
+  col += textureSampleLevel(glow, samp, uv, 0.0).rgb * mix(0.35, 1.0, above);
+  col += beads(l, p);
+  let lit = bulbs(l, p);
+  col = col * lit.w + lit.rgb;
 
   col *= params.exposure;
   col = 1.0 - exp(-col * 1.6);

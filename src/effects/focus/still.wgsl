@@ -94,10 +94,32 @@ fn masonry(l: Lens, s: i32, h: vec4f) -> vec3f {
   let cornice = clamp((y - (bd.x - 0.7)) / fy + 0.5, 0.0, 1.0);
   let underLip = clamp((y - (bd.x - 1.4)) / fy + 0.5, 0.0, 1.0) * (1.0 - cornice);
 
+  // Weather: soot in broad patches, runs of it down the wall, and close up
+  // the courses of the masonry, each brick fired a little differently.
+  let zw = z + f32(s) * 37.0;
+  let soot = 0.72 + 0.42 * vnoise(vec2f(zw * 0.23, y * 0.16)) + 0.18 * (vnoise(vec2f(zw * 2.3, y * 0.21)) - 0.5);
+  var course = 1.0;
+  if (mat < 1.5 || mat > 2.5) {
+    let ch = select(0.52, 0.22, mat < 0.5);
+    let row = floor(y / ch);
+    let along = select(z, xa, h.y > 0.5) / (ch * 2.6) + 0.5 * fract(row * 0.5) * 2.0;
+    let near = 1.0 - smoothstep(0.25, 0.75, fy / ch);
+    let joint = pulse(y / ch, 0.0, 0.90, fy / ch) * pulse(along, 0.0, 0.96, max(fz, fy) / (ch * 2.6));
+    course = mix(1.0, (0.80 + 0.40 * hash21(vec2f(floor(along), row + 7.0))) * mix(0.72, 1.0, joint), near);
+  }
+  let aged = soot * course;
+
+  if (h.y > 0.5 && mat > 1.5 && mat < 2.5) {
+    // The tower's flank is glass as well, and holds the evening sky.
+    let pane = hash21(vec2f(floor(xa / 1.6), floor(y / STOREY) + 40.0)) - 0.5;
+    var g = dusk(vec2f(0.5 + 0.3 * pane, 0.05 + 0.32 * clamp((y - 6.0) / 60.0, 0.0, 1.0) + 0.05 * pane)) * 0.55;
+    g *= mix(0.55, 1.0, pulse(y / STOREY, 0.04, 0.84, fy / STOREY)) * mix(0.6, 1.0, pulse(xa / 1.6, 0.04, 0.96, fy / 1.6));
+    return g + base * 0.25 * warm;
+  }
   if (h.y > 0.5) {
     // A blank side wall facing down the street, where the nearer neighbour
     // stops short: party-wall brick in shade, lit only near the ground.
-    var c = base * vec3f(1.0, 0.92, 0.85) * 0.62 * warm;
+    var c = base * vec3f(1.0, 0.92, 0.85) * 0.75 * warm * aged;
     c = mix(c, base * 1.8 * lightAmt * warm, cornice);
     return c * (1.0 - 0.5 * underLip);
   }
@@ -107,7 +129,7 @@ fn masonry(l: Lens, s: i32, h: vec4f) -> vec3f {
   let u = zl / cw;
   let fu = fz / cw;
   let L = windowGrid(mat);
-  var c = base * lightAmt * warm;
+  var c = base * lightAmt * warm * select(aged, 1.0, mat > 1.5 && mat < 2.5);
 
   // Where one building meets the next: a joint in shadow and a pilaster.
   let inner = pulse(zl / SEG, 0.02, 0.98, fz / SEG);
@@ -217,9 +239,18 @@ fn posts(l: Lens, q: vec2f, behind: f32) -> Post {
 fn surface(l: Lens, p: vec2f) -> Surf {
   let q = p - l.centre;
   if (p.y < PARAPET_Y) {
-    let edge = exp(-(PARAPET_Y - p.y) * 60.0);
-    let grain = 0.8 + 0.4 * hash21(floor(p * 220.0));
-    return Surf((vec3f(0.020, 0.026, 0.050) + vec3f(0.10, 0.09, 0.13) * edge) * grain, D_PARAPET, 4);
+    // The coping of the balcony, wet from the same rain: worn stone that
+    // holds the glow over the avenue and, higher up, the blue of the sky.
+    let v = (PARAPET_Y - p.y) / PARAPET_Y;
+    let across = (p.x - l.centre.x) / 0.62;
+    let worn = vnoise(p * vec2f(9.0, 34.0)) * 0.6 + vnoise(p * vec2f(31.0, 90.0) + 7.0) * 0.4;
+    let film = smoothstep(0.30, 0.62, worn);
+    let glow = vec3f(0.62, 0.27, 0.13) * exp(-across * across) * (0.25 + 0.75 * exp(-v * 2.6));
+    var c = vec3f(0.030, 0.030, 0.036) * (0.7 + 0.6 * worn);
+    c += (glow + vec3f(0.050, 0.060, 0.120) * (0.35 + 0.65 * v)) * mix(0.16, 0.46, film);
+    // The rounded far arris turns up to the light.
+    c += vec3f(0.20, 0.13, 0.11) * exp(-pow((v - 0.05) / 0.045, 2.0)) * (0.5 + 0.5 * exp(-across * across));
+    return Surf(c, D_PARAPET, 4);
   }
   var out = Surf(sky(q), D_SKYLINE, 0);
   if (q.y < 0.0) {
@@ -314,6 +345,60 @@ fn colIndex(z: f32) -> f32 {
   return b * 20.0 + clamp(floor((z - b * BLOCK - GAP) / (SEG / COLS)), 0.0, 19.0);
 }
 
+/// What stands in a lit window, o running -1 to 1 across it: a lamp
+/// somewhere in the room, curtains or a blind, the bars of the sash, now and
+/// then somebody. Shops have shelves and a counter, offices strip lights.
+fn inside(o: vec2f, h: f32, shop: bool, glassy: bool) -> vec3f {
+  let h1 = fract(h * 17.31);
+  let h2 = fract(h * 53.17);
+  let h3 = fract(h * 91.73);
+  let lampAt = vec2f(mix(-0.7, 0.7, h1), mix(-0.2, 0.75, h2));
+  let ld = (o - lampAt) * vec2f(0.8, 1.1);
+  var lum = 0.30 + 1.15 * exp(-dot(ld, ld) * 1.7);
+  var hue = vec3f(1.0);
+  if (shop) {
+    // Shelves of goods against a bright back wall.
+    let shelf = floor((o.y + 1.0) * 2.6);
+    let item = floor((o.x + 1.0) * 7.0 + shelf * 0.37);
+    let tall = fract((o.y + 1.0) * 2.6);
+    let g = hash21(vec2f(item + h * 90.0, shelf));
+    let goods = step(tall, 0.25 + 0.6 * g) * step(o.y, 0.45);
+    lum = 0.75 + 0.55 * smoothstep(-0.4, 0.9, o.y);
+    lum *= mix(1.0, 0.22 + 0.5 * fract(g * 7.0), goods);
+    hue = mix(hue, 0.6 + 0.8 * vec3f(fract(g * 13.0), fract(g * 29.0), fract(g * 43.0)), goods * 0.5);
+    lum *= mix(0.35, 1.0, smoothstep(0.015, 0.05, abs(abs(o.x) - 0.33)));
+    lum *= smoothstep(-1.0, -0.82, o.y) * 0.8 + 0.2;
+  } else if (glassy) {
+    lum = 0.42 + 0.35 * smoothstep(-0.6, 0.9, o.y);
+    lum += 1.0 * smoothstep(0.05, 0.02, abs(o.y - 0.66 - 0.05 * o.x)) * step(0.12, fract(o.x * 1.6 + h1));
+    lum *= mix(0.35, 1.0, smoothstep(-0.55, -0.45, o.y + 0.12 * step(0.5, fract(o.x * 2.1 + h2))));
+    lum *= mix(0.4, 1.0, smoothstep(0.02, 0.05, abs(o.x)));
+  } else {
+    if (h3 < 0.5) {
+      // Curtains drawn part of the way, lit through.
+      let open = 0.30 + 0.5 * h1;
+      let cloth = smoothstep(open - 0.03, open + 0.03, abs(o.x + 0.2 * (h2 - 0.5)));
+      let fold = 0.62 + 0.22 * sin(o.x * 34.0 + h * 40.0);
+      lum = mix(lum, 0.62 * fold, cloth);
+      hue = mix(hue, vec3f(1.0, 0.72 + 0.2 * h2, 0.55 + 0.2 * h1), cloth);
+    } else if (h3 < 0.75) {
+      // A blind, let down to a different height in every flat.
+      let drop = mix(-0.5, 0.7, h1);
+      let down = smoothstep(drop - 0.02, drop + 0.02, o.y);
+      lum = mix(lum, 0.70 + 0.12 * o.y, down);
+    } else if (h3 < 0.88) {
+      // Somebody at the window.
+      let at = vec2f(mix(-0.4, 0.4, h2), -0.15);
+      let head = length((o - at - vec2f(0.0, 0.18)) * vec2f(1.0, 1.25)) - 0.17;
+      let body = max(length((o - at + vec2f(0.0, 0.85)) * vec2f(1.0, 0.55)) - 0.42, o.y - at.y);
+      lum *= mix(0.12, 1.0, smoothstep(-0.02, 0.05, min(head, body)));
+    }
+    let bars = min(abs(o.x) * 0.7, abs(o.y - 0.08));
+    lum *= mix(0.18, 1.0, smoothstep(0.018, 0.05, bars));
+  }
+  return hue * lum;
+}
+
 /// The lit windows and shopfronts on one side that can reach the pixel, each
 /// on its own building's facade, and none that a nearer building hides.
 fn facadeLights(l: Lens, p: vec2f, side: i32) -> vec3f {
@@ -373,9 +458,18 @@ fn facadeLights(l: Lens, p: vec2f, side: i32) -> vec3f {
         if (glassy) { tint = mix(tint, vec3f(0.8, 0.92, 1.0), 0.6); e *= 0.8; }
       }
       if (bd.y > 0.0 && hiddenOnSide(side, xa, yw, zc)) { continue; }
-      let at = project(l, vec3f(xs * xa, yw, zc));
-      let hs = vec2f(F * xa * half.x / (zc * zc), F * half.y / zc);
-      sum += areaLight(l, p, at, hs, 1.0 / zc, e, tint, maxR);
+      // The window keeps the wall's perspective: its edges run to the
+      // vanishing point, so they are placed at the pixel's own depth.
+      let xNear = F * xa / (zc - half.x);
+      let xFar = F * xa / (zc + half.x);
+      let zp = F * xa / clamp(q.x * xs, xFar, xNear);
+      let at = l.centre + vec2f(xs * 0.5 * (xNear + xFar), F * (yw - CAM_H) / zp);
+      let hs = vec2f(0.5 * (xNear - xFar), F * half.y / zp);
+      let o = (p - at) / hs;
+      let crisp = (1.0 - smoothstep(0.10, 0.45, coc(l, 1.0 / zc) / min(hs.x, hs.y))) * smoothstep(2.0, 6.0, min(hs.x, hs.y) / l.px);
+      var room = vec3f(1.0);
+      if (crisp > 0.0) { room = mix(room, inside(o, hash21(vec2f(g + 5.0, j + f32(side) * 13.0)), j < 0.0, glassy), crisp); }
+      sum += areaLight(l, p, at, hs, 1.0 / zc, e, tint * room, maxR);
     }
   }
   return sum;

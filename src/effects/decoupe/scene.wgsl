@@ -28,7 +28,7 @@ fn pigment(i: i32) -> vec3f {
     vec3f(0.035, 0.24, 0.105),   // 4 leaf
     vec3f(0.018, 0.018, 0.022),  // 5 black
     vec3f(0.84, 0.25, 0.030),    // 6 orange
-    vec3f(0.86, 0.83, 0.76),     // 7 white
+    vec3f(0.90, 0.875, 0.81),    // 7 white
     vec3f(0.29, 0.50, 0.66),     // 8 sky
     vec3f(0.52, 0.36, 0.60),     // 9 lilac
     vec3f(0.40, 0.55, 0.33),     // 10 sage
@@ -68,13 +68,14 @@ fn weed(q: vec2f, n: f32, body: f32, fat: f32, seed: f32) -> f32 {
   let gap = 1.45 / n;
   // Fingers rise as they leave the stem, so look lower down for their roots.
   let at = floor((p.y - 0.62 * abs(p.x) + 0.72) / gap);
-  for (var j = -1; j <= 1; j++) {
-    let i = clamp(at + f32(j), 0.0, n - 1.0);
+  for (var j = -2; j <= 2; j++) {
+    let i = at + f32(j);
+    if (i < 0.0 || i > n - 0.5) { continue; }
     let y = -0.72 + (i + 0.5 + 0.18 * sg) * gap;
     let wave = 0.5 + 0.5 * sin(i * 2.4 + sg * 1.7 + seed * 37.0);
     let long = (0.30 + 0.42 * sin(3.14159 * clamp((y + 0.95) / 1.75, 0.0, 1.0))) * (0.72 + 0.4 * wave);
     let tip = vec2f(sg * long, y + long * (0.50 + 0.25 * wave));
-    d = round2(d, limb(p, vec2f(0.0, y), tip, fat * 0.72, fat * (0.95 + 0.25 * wave)), 0.09);
+    d = round2(d, limb(p, vec2f(0.0, y), tip, fat * 0.60, fat * (0.80 + 0.22 * wave)), 0.05);
   }
   return d;
 }
@@ -94,12 +95,12 @@ fn piece(x: vec2f, i: i32) -> f32 {
   let A = view.a[i];
   let B = view.b[i];
   let C = view.c[i];
-  let size = max(A.z * C.z * (1.0 + 0.05 * C.x), 1e-4);
+  let size = max(A.z * C.z * (1.0 + 0.085 * C.x), 1e-4);
   let d = x - A.xy;
   let cs = cos(A.w);
   let sn = sin(A.w);
   let q = vec2f(cs * d.x + sn * d.y, -sn * d.x + cs * d.y) / size;
-  let rag = (vnoise(q * 5.0 + C.y * 50.0) - 0.5) * 0.045 + (vnoise(q * 17.0 + C.y * 90.0) - 0.5) * 0.012;
+  let rag = (vnoise(q * 5.0 + C.y * 50.0) - 0.5) * 0.034 + (vnoise(q * 15.0 + C.y * 90.0) - 0.5) * 0.007;
   if (B.x < 0.5) { return (weed(q, B.y, B.z, C.w, C.y) - rag) * size; }
   return (bloom(q, B.y, B.z, C.w, C.y) - rag) * size;
 }
@@ -153,18 +154,11 @@ fn thrown(sd: f32, blur: f32) -> f32 {
   let toSun = normalize(vec2f(-0.62, 0.78));
   let umbra = vec3f(0.72, 0.68, 0.58);
 
-  // The wall sheet: cream paper, with pencil lines struck to place the rest.
+  // The wall sheet: cream paper.
   var col = pigment(13);
   let fib = vnoise(x * vec2f(26.0, 210.0)) * 0.5 + vnoise(x * vec2f(230.0, 34.0)) * 0.5;
   col *= 1.0 + grain * (0.075 * (fib - 0.5) + 0.07 * (vnoise(x * 460.0) - 0.5));
   col *= 0.985 + 0.04 * vnoise(x * 2.4 + 5.0);
-  for (var i = 0; i < 3; i++) {
-    let a = 1.571 * f32(i & 1) + 0.012 * f32(i * 5 - 4);
-    let l = dot(x - vec2f(0.21 + 0.13 * f32(i), 0.13 + 0.23 * f32(i)), vec2f(cos(a), sin(a)));
-    let lead = smoothstep(max(px, 0.0011), 0.0, abs(l + 0.002 * (vnoise(x * 7.0) - 0.5)));
-    col *= 1.0 - 0.17 * lead * smoothstep(0.25, 0.7, vnoise(x * 90.0) * 0.5 + vnoise(x * 6.0) * 0.5);
-  }
-
   // Big sheets.
   let ns = i32(view.cfg.w);
   for (var i = 0; i < 9; i++) {
@@ -200,13 +194,13 @@ fn thrown(sd: f32, blur: f32) -> f32 {
     if (C.z < 0.01) { continue; }
     let A = view.a[i];
     let lift = C.x;
-    let off = 0.075 * lift;
+    let off = 0.105 * lift;
     let far = A.z * C.z * 1.22 + 0.03;
     let away = x - A.xy;
     if (length(away) > far + off + 0.03) { continue; }
     let up = 0.0026 + 0.0085 * pow(vnoise(x * 6.5 + C.y * 43.0), 2.0);
     let ds = piece(x + toSun * (up * 1.6 + off), i);
-    let near = thrown(ds, up * 0.9 + 0.030 * lift) * (0.56 - 0.22 * lift);
+    let near = thrown(ds, up * 0.9 + 0.040 * lift) * (0.60 - 0.20 * lift);
     let wide = thrown(ds + 0.004, 0.024 + 0.04 * lift) * 0.16;
     col *= 1.0 - umbra * min(sh * (near + wide), 1.0);
 
@@ -219,11 +213,11 @@ fn thrown(sd: f32, blur: f32) -> f32 {
       var p = painted(own, i32(view.b[i].w), C.y, grain);
       let buckle = vnoise(own * 6.0 + C.y * 21.0) - vnoise((own + vec2f(cs * toSun.x + sn * toSun.y, -sn * toSun.x + cs * toSun.y) * 0.03) * 6.0 + C.y * 21.0);
       p *= 1.0 + 0.30 * buckle;
-      if (d > -0.014) {
+      if (d > -0.0075) {
         let e = 0.0025;
         let g = normalize(vec2f(piece(x + vec2f(e, 0.0), i) - d, piece(x + vec2f(0.0, e), i) - d) + vec2f(1e-6, 0.0));
         let face = dot(g, toSun);
-        p *= 1.0 - (0.20 + 0.15 * lift) * face * smoothstep(-0.014, 0.0, d);
+        p *= 1.0 - (0.20 + 0.15 * lift) * face * smoothstep(-0.0075, 0.0, d);
         let core = smoothstep(-max(1.6 * px, 0.0016), -0.2 * px, d);
         p = mix(p, vec3f(0.88, 0.85, 0.79) * (0.60 + 0.45 * face), core * (0.35 + 0.45 * max(face, 0.0)));
       }
@@ -234,7 +228,7 @@ fn thrown(sd: f32, blur: f32) -> f32 {
 
   // Daylight from the upper left, falling off across the wall.
   let fall = length(x - vec2f(0.12 * view.aspect, 1.12));
-  col *= mix(vec3f(1.16, 1.12, 1.04), vec3f(0.76, 0.79, 0.86), smoothstep(0.1, 1.9, fall));
+  col *= mix(vec3f(1.16, 1.12, 1.04), vec3f(0.84, 0.85, 0.88), smoothstep(0.1, 1.9, fall));
   col = pow(clamp(col, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
   return vec4f(col + dither(uv, view.res), 1.0);
 }
