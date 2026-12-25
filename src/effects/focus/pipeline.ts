@@ -1,5 +1,6 @@
 import { effect, sampler, target as offscreen } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
@@ -118,6 +119,7 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
   const glow = offscreen(gpu, { size: sixth(size), format: "rgba16float" })
   const glowFx = effect(gpu, src.glow, { set: { samp: linear } })
   let drawn = ""
+  const edges = smoothEdges(setup)
 
   // Opens on the near bulbs, then racks to the city.
   let focus = D_NEAR
@@ -191,9 +193,11 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
           str,
         },
       })
-      frame.pass(tgt, fx)
+      frame.pass(edges.flat, fx)
+      edges.draw(frame, tgt)
     },
     resize(width, height) {
+      edges.resize(width, height)
       const next = dims(width, height)
       if (next[0] === size[0] && next[1] === size[1]) return
       size = next
@@ -203,6 +207,7 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
       drawn = ""
     },
     dispose() {
+      edges.dispose()
       release(still, rough, glow)
     },
   }

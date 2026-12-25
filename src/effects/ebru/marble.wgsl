@@ -66,12 +66,14 @@ fn baked(p: vec2f) -> vec3f {
       let d = length(v);
       let vh = v / max(d, 1e-7);
       let L = max(length(transpose(J) * vh), 1e-7);
-      let cov = clamp(0.5 + (r - d) / L, 0.0, 1.0);
+      // Its rim is never a true circle: the paint creeps out a little unevenly.
+      let rim = r * (1.0 - 0.05 * tnoise(vh * 1.6 + B.x) - 0.02 * tnoise(vh * 5.0 + B.x * 2.0));
+      let cov = clamp(0.5 + (rim - d) / L, 0.0, 1.0);
       if (cov > 0.0) {
         // Pigment grain in the drop's own space, so combing streaks it.
         let loc = v / r;
         let fine = clamp(1.6 - L * 18.0 / r, 0.0, 1.0);
-        let g = (tnoise(loc * 9.0 + B.x) - 0.5) * 0.14 * fine + (tnoise(loc * 2.2 + B.x * 1.7) - 0.5) * 0.1;
+        let g = (tnoise(loc * 31.0 + B.x) - 0.5) * 0.07 * fine + (tnoise(vec2f(loc.x * 0.8 - loc.y * 0.6, loc.x * 0.6 + loc.y * 0.8) * 3.1 + B.x * 1.7) - 0.5) * 0.10;
         col += w * cov * paint(A.w) * (1.0 + g);
         w *= 1.0 - cov;
         if (w < 0.004) { break; }
@@ -141,7 +143,17 @@ fn baked(p: vec2f) -> vec3f {
       // Where the moves squeeze the baked tray, average over the pixel's footprint.
       let foot = max(length(J[0]), length(J[1]));
       if (foot > 1.5 * params.baseTexel) {
-        under = 0.25 * (baked(p + 0.25 * (J[0] + J[1])) + baked(p + 0.25 * (J[0] - J[1])) + baked(p - 0.25 * (J[0] - J[1])) + baked(p - 0.25 * (J[0] + J[1])));
+        // The more paint a pixel holds, the more of it has to be asked.
+        let many = i32(clamp(ceil(foot / params.baseTexel), 2.0, 12.0));
+        let long = select(J[1], J[0], length(J[0]) > length(J[1]));
+        let short_ = select(J[0], J[1], length(J[0]) > length(J[1]));
+        under = vec3f(0.0);
+        for (var k = 0; k < many; k++) {
+          let u = (f32(k) + 0.5) / f32(many) - 0.5;
+          let v = fract(f32(k) * 0.618) - 0.5;
+          under += baked(p + long * u * 1.3 + short_ * v);
+        }
+        under /= f32(many);
       } else {
         under = baked(p);
       }

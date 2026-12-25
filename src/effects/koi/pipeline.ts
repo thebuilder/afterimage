@@ -1,5 +1,6 @@
 import { effect, pingPong, sampler } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
@@ -76,6 +77,7 @@ interface Food {
 
 export function createKoi(setup: EffectSetup, src: KoiSources): EffectInstance {
   const { gpu, target } = setup
+  const edges = smoothEdges(setup)
   const simDims = (w: number, h: number): [number, number] => {
     const s = SIM_EDGE / Math.max(w, h, 1)
     return [Math.max(8, Math.round(w * s)), Math.max(8, Math.round(h * s))]
@@ -430,12 +432,14 @@ export function createKoi(setup: EffectSetup, src: KoiSources): EffectInstance {
         food: foodArr,
       },
     })
-    frame.pass(tgt, pondFx)
+    frame.pass(edges.flat, pondFx)
+    edges.draw(frame, tgt)
   }
 
   return {
     render,
     resize(width, height) {
+      edges.resize(width, height)
       const next = simDims(width, height)
       if (next[0] === simSize[0] && next[1] === simSize[1]) return
       simSize = next
@@ -444,6 +448,7 @@ export function createKoi(setup: EffectSetup, src: KoiSources): EffectInstance {
       needInit = true
     },
     dispose() {
+      edges.dispose()
       release(state.read, state.write)
     },
   }

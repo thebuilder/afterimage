@@ -36,11 +36,11 @@ export fn ground(p: vec2f) -> vec3f {
   }
   let gap = f2 - f1;
   let h = thash(own + 5.0);
-  let deep = mix(vec3f(0.036, 0.052, 0.098), vec3f(0.050, 0.092, 0.122), h);
+  let deep = mix(vec3f(0.034, 0.056, 0.128), vec3f(0.044, 0.092, 0.142), h);
   let ink = mix(deep, vec3f(0.092, 0.120, 0.165), smoothstep(0.30, 0.08, gap) * 0.75);
-  let vein = vec3f(0.018, 0.022, 0.034);
+  let vein = vec3f(0.022, 0.030, 0.052);
   let c = mix(vein, ink, smoothstep(0.030, 0.085, gap));
-  return c * (0.80 + 0.40 * tnoise(p * 2.6 + 1.0));
+  return c * (1.35 + 0.75 * tnoise(p * 2.6 + 1.0));
 }
 
 /// Six earth and mineral paints, in the order the hand picks them up.

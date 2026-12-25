@@ -30,7 +30,7 @@ struct View {
 
 const SUNC = vec3f(1.0, 0.77, 0.52);
 const SKYC = vec3f(0.36, 0.52, 0.86);
-const TWIG_Y = 0.010;
+const TWIG_Y = 0.004;
 
 /// Depth of the snow as seen: what is left after digging, plus the ridge of
 /// pushed snow beside a trench, where the blurred dug-out amount exceeds
@@ -38,7 +38,7 @@ const TWIG_Y = 0.010;
 fn deepAt(p: vec2f) -> f32 {
   let v = textureSampleLevel(state, samp, toUv(p), 0.0);
   let dug = max(v.g - v.r, 0.0);
-  return v.r + 0.62 * max(v.b - dug, 0.0);
+  return v.r + 0.95 * max(v.b - dug, 0.0);
 }
 fn heightAt(p: vec2f) -> f32 {
   if (p.y < AREA.y) { return -1.0; }
@@ -433,7 +433,7 @@ fn raySeg(ro: vec3f, rd: vec3f, a: vec3f, b: vec3f) -> vec3f {
     let q = ro + rd * (tca - half2);
     let n = normalize(q - bc.xyz);
     let h0 = ghash(vec2f(f32(i), 3.0));
-    let skin = mix(vec3f(0.62, 0.012, 0.010), vec3f(0.80, 0.055, 0.012), h0);
+    let skin = mix(vec3f(0.30, 0.004, 0.012), vec3f(0.86, 0.085, 0.012), h0);
     let ndl = max(dot(n, L), 0.0);
     let glowR = pow(max(dot(rd, L), 0.0), 2.0) * 0.35;
     // Ripeness and bloom vary over the skin; light bleeds a little past its edge.

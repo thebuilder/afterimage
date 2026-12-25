@@ -149,11 +149,14 @@ fn skin(variety: f32, s: f32, u: f32, seed: f32, L: f32, W: f32) -> vec3f {
   let white = vec3f(0.93, 0.9, 0.84);
   let red = vec3f(0.8, 0.16, 0.06);
   let black = vec3f(0.045, 0.045, 0.05);
-  let q = vec2f(s * 6.5, u * 1.5) + seed;
-  let n = vnoise(q) * 0.62 + vnoise(q * 2.3 + 4.0) * 0.38;
+  // The field is turned between octaves, so no blot shows the grid it is cut from.
+  let o = vec2f(s * 6.5, u * 1.5) + seed;
+  let q = o + 0.55 * vec2f(vnoise(o * 1.7 + 31.0), vnoise(o * 1.7 + 47.0));
+  let q2 = vec2f(q.x * 0.8 - q.y * 0.6, q.x * 0.6 + q.y * 0.8) * 2.3;
+  let n = vnoise(q) * 0.62 + vnoise(q2 + 4.0) * 0.38;
   let edge = clamp(px / W * 1.2, 0.02, 0.2);
   let blot = smoothstep(0.5 - edge, 0.5 + edge, n) * smoothstep(0.03, 0.08, s);
-  let spots = smoothstep(0.74, 0.79, vnoise(vec2f(s * 16.0, u * 4.0) + seed * 1.7)) * step(0.22, s);
+  let spots = smoothstep(0.66 - edge * 0.6, 0.66 + edge * 0.6, vnoise(vec2f(q2.x, q2.y) * 1.05 + seed * 1.7) * 0.75 + 0.25 * vnoise(q2 * 2.6)) * step(0.22, s);
   let v = i32(variety + 0.5);
   switch v {
     case 1: { return mix(mix(white, red, blot), black, spots * (1.0 - blot * 0.4)); }
@@ -278,7 +281,7 @@ fn drawFish(f: i32, p0: vec2f, slope: vec2f, under: vec3f, sun: f32) -> vec3f {
       let on = clamp(e1 / soft + 0.5, 0.0, 1.0) * smoothstep(-px, px, lat + px * 0.5);
       c *= 1.0 - 0.42 * smoothstep(W * 0.13, 0.0, -e1) * step(0.0, lat) * (1.0 - on);
       let spines = 1.0 - 0.28 * smoothstep(0.35, 1.0, cos((s * L + lat * 0.8) / (W * 0.13) * 6.28)) * smoothstep(3.0, 6.0, W * 0.13 / px);
-      c = mix(c, (c * 0.55 + vec3f(0.36, 0.33, 0.29)) * spines, on * 0.72);
+      c = mix(c, (c * 0.80 + vec3f(0.17, 0.155, 0.135)) * spines, on * 0.62);
     }
     // Eyes sit wide on the sides of the head, half round the edge of it.
     let ep = vec2f((s - 0.085) * L, abs(lat) - bodyHalf(0.085, W) * 0.84);
@@ -317,15 +320,17 @@ const PETALS = 9.0;
 
 /// One ring of pointed petals: distance outside the nearest one, how far
 /// along it from the heart, how far across it (-1 to 1).
-fn petal(q: vec2f, r: f32, shift: f32) -> vec3f {
+fn petal(q: vec2f, r0: f32, shift: f32) -> vec3f {
   let seg = 6.2831853 / PETALS;
   let a = atan2(q.y, q.x) / seg + shift;
   let th = (fract(a) - 0.5) * seg;
+  // No two petals reach quite as far.
+  let r = r0 * (0.86 + 0.16 * hash21(vec2f(floor(a) % PETALS, floor(r0 * 900.0) + shift * 7.0)));
   let l = length(q);
   let v = vec2f(cos(th), sin(th)) * l;
   let k = clamp(v.x / r, 0.0, 1.0);
   // Narrow at the root, fullest past the middle, then a point.
-  let half_ = r * 0.27 * sqrt(max(sin(pow(k, 1.25) * 3.14159), 0.0)) + r * 0.004;
+  let half_ = r * 0.27 * pow(max(sin(pow(k, 1.05) * 3.14159), 0.0), 0.80) + r * 0.004;
   return vec3f(max(abs(v.y) - half_, v.x - r), k, v.y / half_);
 }
 

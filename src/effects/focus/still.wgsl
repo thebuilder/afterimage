@@ -152,7 +152,13 @@ fn masonry(l: Lens, s: i32, h: vec4f) -> vec3f {
   let roof = 1.0 - clamp((y - (bd.x - 1.6)) / fy + 0.5, 0.0, 1.0);
   let wu = pulse(u, L.x, L.y, fu);
   let wv = pulse(v, L.z, L.w, fv);
-  let win = wu * wv * roof * inner;
+  // The glass sits a hand's depth behind the wall, so along the street the
+  // far side of every opening shows, and from above its sill.
+  let deep = recess(h.x, xa, y);
+  let u2 = u + deep.x / cw;
+  let v2 = v + deep.y / STOREY;
+  let open_ = wu * wv * roof * inner;
+  let win = open_ * pulse(u2, L.x, L.y, fu) * pulse(v2, L.z, L.w, fv);
 
   if (mat > 1.5 && mat < 2.5) {
     // Curtain wall: glass reflecting the city glow, dark spandrels, mullions.
@@ -169,13 +175,17 @@ fn masonry(l: Lens, s: i32, h: vec4f) -> vec3f {
   // light, sills below, and the glass itself faintly reflecting the street.
   let band = pulse(v, 0.94, 1.0, fv) * (1.0 - step(2.5, mat));
   c *= 1.0 + 0.6 * band;
-  let jamb = pulse(u, L.y - 0.05, L.y, fu) * wv;
-  let reveal = pulse(u, L.x, L.x + 0.04, fu) * wv + pulse(v, L.w - 0.05, L.w, fv) * wu;
   let sill = pulse(u, L.x - 0.03, L.y + 0.03, fu) * pulse(v, L.z - 0.045, L.z, fv);
-  let glassC = mix(vec3f(0.014, 0.020, 0.040), vec3f(0.055, 0.075, 0.150), hash21(vec2f(floor(u) + sg.x, floor(v)))) + vec3f(0.05, 0.032, 0.018) * up;
-  c = mix(c, glassC, win * 0.92);
-  c = mix(c, base * 0.35 * lightAmt, reveal * roof * 0.8);
-  c = mix(c, base * 1.6 * lightAmt * warm, jamb * roof * 0.7);
+  // Dark panes hold the opposite roofs and the sky over them; a painted sash
+  // divides each.
+  let own = hash21(vec2f(floor(u) + sg.x, floor(v)));
+  let a = (fract(v2) - L.z) / (L.w - L.z);
+  let b = (fract(u2) - L.x) / (L.y - L.x);
+  let skyline_ = 0.42 + 0.25 * vnoise(vec2f(u2 * 1.7 + own * 9.0, 4.0)) - 0.012 * (y - 14.0);
+  let glassC = mix(vec3f(0.016, 0.018, 0.028) + vec3f(0.05, 0.032, 0.018) * up, vec3f(0.070, 0.095, 0.185) * (0.6 + 0.8 * own), smoothstep(skyline_ - 0.03, skyline_ + 0.03, a));
+  let bars = clamp(pulse(b, 0.47, 0.53, fu * 2.5) + pulse(a, 0.51, 0.56, fv * 1.9) + 1.0 - pulse(b, 0.05, 0.95, fu * 2.5) * pulse(a, 0.04, 0.96, fv * 1.9), 0.0, 1.0);
+  c = mix(c, base * (warm * 0.62 + vec3f(0.02)), open_ - win);
+  c = mix(c, mix(glassC, vec3f(0.17, 0.155, 0.135) * warm * 0.8, bars * (1.0 - smoothstep(0.02, 0.06, fu))), win);
   c = mix(c, base * 2.0 * lightAmt * warm, sill * roof);
   c = mix(c, base * 2.2 * lightAmt * warm, cornice);
   return c * (1.0 - 0.55 * underLip);
@@ -191,6 +201,13 @@ fn mirrored(side: i32, h: vec4f) -> vec3f {
   if (j < 0.0) { return shopColour(g, f32(side)) * step(r, 0.72) * 0.60; }
   let glassy = bd.z > 1.5 && bd.z < 2.5;
   return windowColour(hash21(vec2f(g + f32(side) * 31.0, j))) * step(r, litShare(h.x, glassy)) * step(h.w, bd.x - 2.0) * 0.30;
+}
+
+/// How far a sight line moves along the street and up while it crosses the
+/// depth of a window's opening. Far down the avenue walls are seen so nearly
+/// edge on that it would fill the opening, so it stops short of that.
+fn recess(z: f32, xa: f32, y: f32) -> vec2f {
+  return vec2f(min(0.20 * z / xa, 0.42), clamp(0.20 * (y - CAM_H) / xa, -0.5, 0.5));
 }
 
 struct Post {
@@ -401,7 +418,7 @@ fn inside(o: vec2f, h: f32, shop: bool, glassy: bool) -> vec3f {
 
 /// The lit windows and shopfronts on one side that can reach the pixel, each
 /// on its own building's facade, and none that a nearer building hides.
-fn facadeLights(l: Lens, p: vec2f, side: i32) -> vec3f {
+fn facadeLights(l: Lens, p: vec2f, side: i32, front: Surf) -> vec3f {
   let W = lineOf(side);
   let xs = select(1.0, -1.0, side == 0);
   let q = p - l.centre;
@@ -466,11 +483,24 @@ fn facadeLights(l: Lens, p: vec2f, side: i32) -> vec3f {
       let zp = F * xa / clamp(q.x * xs, xFar, xNear);
       let at = l.centre + vec2f(xs * 0.5 * (xNear + xFar), F * (yw - CAM_H) / zp);
       let hs = vec2f(0.5 * (xNear - xFar), F * half.y / zp);
-      let o = (p - at) / hs;
-      let crisp = (1.0 - smoothstep(0.10, 0.45, coc(l, 1.0 / zc) / min(hs.x, hs.y))) * smoothstep(2.0, 6.0, min(hs.x, hs.y) / l.px);
+      var o = (p - at) / hs;
+      // In focus, what stands nearer than the window covers it exactly.
+      let near = coc(l, 1.0 / zc);
+      let hid = select(0.0, 1.0, front.d * (zc - half.x) > 1.03) * (1.0 - smoothstep(0.003, 0.014, near));
+      if (hid >= 1.0) { continue; }
+      let crisp = (1.0 - smoothstep(0.10, 0.45, near / min(hs.x, hs.y))) * smoothstep(2.0, 6.0, min(hs.x, hs.y) / l.px);
       var room = vec3f(1.0);
+      var seen = 1.0 - hid;
+      if (crisp > 0.0 && j >= 0.0 && !glassy) {
+        // Set back in the wall: its far jamb and its sill cut into the light.
+        let deep = recess(zp, xa, CAM_H + q.y * zp / F) / half;
+        o += vec2f(-xs * deep.x, deep.y);
+        let soft = l.px / hs;
+        let cut = clamp((1.0 - abs(o)) / soft + 0.5, vec2f(0.0), vec2f(1.0));
+        seen *= mix(1.0, cut.x * cut.y, crisp);
+      }
       if (crisp > 0.0) { room = mix(room, inside(o, hash21(vec2f(g + 5.0, j + f32(side) * 13.0)), j < 0.0, glassy), crisp); }
-      sum += areaLight(l, p, at, hs, 1.0 / zc, e, tint * room, maxR);
+      sum += areaLight(l, p, at, hs, 1.0 / zc, e, tint * room, maxR) * seen;
     }
   }
   return sum;
@@ -555,7 +585,7 @@ fn skyline(l: Lens, p: vec2f) -> vec3f {
     vRoad /= 7.0;
   }
 
-  var street = facadeLights(l, p, 0) * vL + facadeLights(l, p, 1) * vR;
+  var street = facadeLights(l, p, 0, s0) * vL + facadeLights(l, p, 1, s0) * vR;
   street += lamps(l, p, false);
   street += skyline(l, p) * vSky;
   // The wet road mirrors the lamps.

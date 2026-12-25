@@ -1,6 +1,7 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
+import { smoothEdges } from "../edges.ts"
 import { createDeckSound } from "./sound.ts"
 
 export interface VinylSources {
@@ -27,10 +28,10 @@ function layout(aspect: number): { C: V2; R: number; P: V2 } {
     const C: V2 = [aspect * 0.5 + 0.06, 0.5]
     return { C, R, P: [C[0] + R * 1.22, C[1] + R * 0.72] }
   }
-  // A narrow screen crops the record on the left, so the arm and its pivot
-  // stay whole on the right.
-  const R = aspect * 0.52
-  const C: V2 = [aspect * 0.32, 0.56]
+  // A narrow screen brings the record right to its left edge, so the arm and
+  // its pivot stay whole on the right.
+  const R = aspect * 0.455
+  const C: V2 = [aspect * 0.425, 0.54]
   return { C, R, P: [C[0] + R * 1.08, C[1] + R * 0.86] }
 }
 
@@ -48,6 +49,7 @@ function hardware(aspect: number, C: V2, R: number, P: V2) {
 export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstance {
   const { gpu } = setup
   const fx = effect(gpu, src.deck)
+  const edges = smoothEdges(setup)
 
   let angle = 0
   let omega = 0
@@ -193,7 +195,8 @@ export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstan
         touch: [hand[0], hand[1], grip, 0],
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
 
     const muted = (inputs.controls.muted ?? 0) > 0.5
     // Turning the toggle on is a press too, so it may start the sound.
@@ -202,5 +205,12 @@ export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstan
     sound.update(armed && !muted ? (inputs.controls.volume ?? 0.6) : 0, omega / ((-100 / 3) * 2 * Math.PI / 60), drag)
   }
 
-  return { render, dispose: () => sound.dispose() }
+  return {
+    render,
+    resize: edges.resize,
+    dispose: () => {
+      sound.dispose()
+      edges.dispose()
+    },
+  }
 }

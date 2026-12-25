@@ -7,7 +7,7 @@
 // ridge comes from a diffusion, never from per-frame stamps, so however the
 // strokes cross or double back it stays smooth. New snow slowly fills every
 // mark back in.
-import { gnoise, laidSnow, toTable } from "./table.wgsl";
+import { AREA, gnoise, laidSnow, toTable } from "./table.wgsl";
 
 struct Dig {
   seg: vec4f,     // the fingertip's centre last frame and this frame
@@ -55,12 +55,15 @@ struct Dig {
     let ab = dig.seg.zw - a;
     let tt = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-10), 0.0, 1.0);
     // Snow breaks in crumbs, so the walls wander and chip.
-    let chip = (gnoise(p * 95.0) - 0.5) * 0.30 + (gnoise(p * 330.0 + 7.0) - 0.5) * 0.26;
+    let chip = (gnoise(p * 42.0 + 3.0) - 0.5) * 0.36 + (gnoise(p * 120.0) - 0.5) * 0.26 + (gnoise(p * 330.0 + 7.0) - 0.5) * 0.22;
     let k = length(p - a - ab * tt) / rf + chip * smoothstep(0.1, 0.7, length(p - a - ab * tt) / rf);
-    if (k < 1.0) {
-      // The trench: down to a thin film at the middle, round walls.
-      let wall = smoothstep(0.25, 1.0, k);
-      d = min(d, mix(0.03 + 0.10 * smoothstep(0.62, 0.85, gnoise(p * 210.0 + 3.0)), max(fresh, 0.3), wall * wall));
+    if (k < 1.45) {
+      // The trench: down to a thin film at the middle, and walls that slope as
+      // loose snow does, in crumbling steps rather than cut clean.
+      let wall = smoothstep(0.18, 1.45, k + 0.16 * (gnoise(p * 75.0 + 20.0) - 0.5));
+      // It never runs out over the table's far edge.
+      let whole = smoothstep(0.115, 0.055, p.y - AREA.y);
+      d = min(d, mix(0.03 + 0.10 * smoothstep(0.62, 0.85, gnoise(p * 210.0 + 3.0)), max(fresh, 0.3), max(wall, whole)));
     }
   }
   let dug = clamp(fresh - d, 0.0, 1.0);

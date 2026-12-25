@@ -155,20 +155,20 @@ fn fbm(p: vec2f) -> f32 {
 fn walnut(p: vec2f, eye: vec2f) -> vec3f {
   let w = vec2f(fbm(p * vec2f(0.9, 2.2) + 2.0), fbm(p * vec2f(0.7, 1.7) + 9.0)) - 0.5;
   let c = vec2f((p.x - 1.95) * 0.21 + w.y * 0.05, p.y - 0.40 + 0.13 * w.x);
-  let rings = length(vec2f(max(c.x + 0.62, 0.0), c.y * 1.25)) * 21.0 + 2.6 * (fbm(p * vec2f(0.8, 3.4) + 5.0) - 0.5) + 0.7 * (vnoise(p * vec2f(3.0, 14.0)) - 0.5);
+  let rings = length(vec2f(max(c.x + 0.62, 0.0), c.y * 1.25)) * 44.0 + 3.6 * (fbm(p * vec2f(0.8, 3.4) + 5.0) - 0.5) + 0.8 * (vnoise(p * vec2f(3.0, 14.0)) - 0.5);
   let k = fract(rings);
   let yr = hash21(vec2f(floor(rings), 7.0));
-  let wide = px * 21.0 * 1.4;
+  let wide = px * 44.0 * 1.4;
   let late = smoothstep(0.35, 0.95, k) * smoothstep(1.0, 1.0 - max(0.05, wide), k);
   // Fibres, fine and long, run through all of it.
   let fibre = vnoise(vec2f(p.x * 5.0, (p.y + 0.02 * w.x) * 260.0)) * 0.6 + vnoise(vec2f(p.x * 11.0, (p.y + 0.02 * w.x) * 620.0)) * 0.4;
-  var col = mix(vec3f(0.40, 0.205, 0.092), vec3f(0.155, 0.066, 0.028), late * (0.62 + 0.38 * yr));
+  var col = mix(vec3f(0.40, 0.205, 0.092), vec3f(0.155, 0.066, 0.028), late * (0.30 + 0.50 * yr) * (0.75 + 0.5 * fbm(p * vec2f(2.0, 6.0) + 12.0)));
   col *= 0.80 + 0.40 * fibre;
   col *= mix(vec3f(0.74, 0.70, 0.72), vec3f(1.16, 1.06, 0.96), smoothstep(0.25, 0.75, fbm(p * vec2f(0.6, 1.5) + 4.0)));
   // Pores: short dark dashes, gathered in the spring wood.
-  let pg = vec2f(p.x * 34.0, (p.y + 0.02 * w.x) * 430.0);
-  let pore = smoothstep(0.80, 0.92, vnoise(pg)) * (1.0 - late) * smoothstep(1.6, 0.6, px * 430.0);
-  col *= 1.0 - pore * 0.45;
+  let pg = vec2f(p.x * 62.0, (p.y + 0.02 * w.x) * 520.0);
+  let pore = smoothstep(0.80, 0.92, vnoise(pg)) * (1.0 - late) * smoothstep(1.6, 0.6, px * 520.0);
+  col *= 1.0 - pore * 0.30;
   // Curl across the grain, brighter where it tips toward the eye.
   let curl = vnoise(vec2f(p.x * 13.0 + 2.0 * w.x + eye.x * 0.8, p.y * 2.4 + eye.y));
   return col * (0.90 + 0.22 * curl);
@@ -500,7 +500,12 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
       let tl = length(p - view.touch.xy) / (R * 0.055);
       let ts = length(p - view.touch.xy - (p - view.lamp.xy) * 0.05) / (R * 0.085);
       rc *= 1.0 - 0.80 * view.touch.z * smoothstep(1.3, 0.25, ts);
-      rc += vec3f(0.060, 0.052, 0.045) * view.touch.z * smoothstep(2.6, 0.8, tl) * (0.6 + 0.4 * sin(tl * 26.0)) * lampAt(p, Z_RECORD).w;
+      rc += vec3f(0.060, 0.052, 0.045) * view.touch.z * smoothstep(2.2, 0.4, tl) * lampAt(p, Z_RECORD).w;
+      // The disc gives a little under the finger, so the grooves there throw
+      // the lamp back in a small bow of their own.
+      let bow = p - view.touch.xy;
+      let tilt = dot(normalize(bow + vec2f(1e-6)), normalize(view.lamp.xy - view.touch.xy));
+      rc += LAMP_COL * 0.34 * view.touch.z * pow(max(tilt, 0.0), 5.0) * exp(-pow((tl - 1.75) / 0.55, 2.0)) * lampAt(p, Z_RECORD).w;
     }
     col = mix(col, rc, cover(r - R));
   }
@@ -575,7 +580,7 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
   let st = segDist(p, P, J);
   let tr = R * mix(0.030, 0.021, st.y);
   let dT = st.x - tr;
-  col = mix(col, metal(vec3f(0.95, 0.95, 0.97), capNormal(p, P, J, tr), p, Z_ARM, 900.0), cover(dT));
+  col = mix(col, metal(vec3f(0.95, 0.95, 0.97), capNormal(p, P, J, tr), p, Z_ARM, 60.0), cover(dT));
   // The cartridge under the headshell, the headshell, and the finger lift.
   let cart = boxDist(p, N - hd * R * 0.04, hd, vec2f(R * 0.065, R * 0.04), R * 0.008);
   let co = p - (N - hd * R * 0.04);
