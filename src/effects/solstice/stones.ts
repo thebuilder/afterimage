@@ -161,9 +161,11 @@ void main() {
   float snowy = smoothstep(0.30, 0.55, vSnow + (n3(vL * 5.0) - 0.5) * 0.5);
   // Dry snow blown into the hollows on the windward side.
   vec3 wind = normalize(vec3(0.75, 0.15, -0.65));
-  float caught = smoothstep(0.10, 0.75, dot(N, wind)) * smoothstep(0.56, 0.70, n3(vL * vec3(1.7, 2.6, 1.7) + 7.0) * 0.50 + n3(vL * 5.3) * 0.28 + n3(vL * 17.0) * 0.22);
+  // Turned out of true, so its edge never runs along the grid of the noise.
+  vec3 sl = mat3(0.80, 0.36, -0.48, -0.60, 0.48, -0.64, 0.0, 0.80, 0.60) * (vL + 0.10 * (vec3(n3(vL * 7.0), n3(vL * 7.0 + 9.0), n3(vL * 7.0 + 5.0)) - 0.5));
+  float caught = smoothstep(0.10, 0.75, dot(N, wind)) * smoothstep(0.545, 0.665, n3(sl * vec3(1.7, 2.6, 1.7) + 7.0) * 0.42 + n3(sl.zxy * 5.3 + 2.0) * 0.26 + n3(sl.yzx * 14.0) * 0.17 + n3(vL * 41.0) * 0.15);
   float drifted = smoothstep(0.55, 0.0, vP.y - uGround - 0.32 * n3(vL * 2.0)) * smoothstep(0.30, 0.70, n3(vL * 4.0) * 0.6 + n3(vL * 13.0) * 0.4 + 0.15);
-  snowy = max(snowy, max(caught * 0.75, drifted * 0.8));
+  snowy = max(snowy, max(caught * 0.88, drifted * 0.8));
   N = normalize(N - g * mix(1.0, 0.12, snowy) * smoothstep(0.10, 0.02, fp));
 
   // Sarsen: grey silica, warm where it is fresh and dark where it stays damp.

@@ -256,7 +256,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       const da = Math.atan2(Math.sin(a - GATE_AZ), Math.cos(a - GATE_AZ))
       if (Math.abs(da) < 0.30) continue // the gate's place
       const dc = Math.atan2(Math.sin(a - camAz), Math.cos(a - camAz))
-      if (Math.abs(dc) < 0.55) continue // the entrance facing the camera
+      if (Math.abs(dc) < 0.8) continue // the entrance facing the camera
       const p = at(a + (rnd() - 0.5) * 0.05, RING_R + (rnd() - 0.5) * 0.7)
       const kind = rnd()
       const w = 1.7 + rnd() * 0.8
@@ -274,10 +274,6 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     const al = at(GATE_AZ + 1.3, 3.4)
     setStone(stoneGeometry(3.9, 0.85, 1.3, 300, { taper: 0.02, rough: 0.8, slab: true }), al.x, moor(al.x, al.y) + 0.22, al.y, -GATE_AZ + 0.35, 0.02, 0.03)
     heaps.push({ x: al.x, z: al.y, r: 2.1, h: 0.22 })
-    // An outlier close by the camera, off the line, leaning: the near frame of the picture.
-    const p = at(camAz - 0.55, 14.6)
-    standing(p.x, p.y, -camAz + 0.55, 2.1, 4.2, 1.5, 412, { taper: 0.3, rough: 1.15 }, 0)
-    stones[stones.length - 1].rotation.z = 0.10
   }
   U.uGround.value = moor(9, 9)
 
@@ -315,7 +311,7 @@ void main() {
   float thin = smoothstep(0.46, 0.70, sfbm(p * 0.028)) * smoothstep(40.0, 130.0, length(p)) * smoothstep(0.36, 0.60, sfbm(p * vec2(0.35, 0.35)));
   vec3 alb = mix(vec3(0.84, 0.865, 0.905), vec3(0.20, 0.155, 0.10), thin * 0.62);
   vec2 boot = prints(p);
-  alb *= 1.0 - boot.x * vec3(0.30, 0.24, 0.15);
+  alb *= 1.0 - boot.x * vec3(0.16, 0.12, 0.06);
 
   float sh = sunlit(vP, n0);
   float nl = dot(N, uKey);
@@ -391,7 +387,7 @@ void main() {
       const face = rnd() * Math.PI
       const point = (k: number, side: number) => {
         const t = k / P
-        const wd = 0.0065 * (1 - t * t) * side
+        const wd = 0.0048 * (1 - t * t) * side
         const out2 = lean * t * t
         verts.push(ox + Math.cos(a) * out2 + Math.cos(face) * wd, hgt * (t - 0.25 * lean * t * t), oz + Math.sin(a) * out2 + Math.sin(face) * wd)
         tip.push(t)
@@ -432,8 +428,8 @@ void main() {
   vec3 V = normalize(uCam - vP);
   float sh = sunlit(vP, vec3(0.0, 1.0, 0.0));
   float mu = max(dot(-V, uKey), 0.0);
-  vec3 alb = mix(vec3(0.23, 0.150, 0.070), vec3(0.44, 0.30, 0.15), vT * 0.7 + 0.3 * vH);
-  vec3 c = alb * (uKeyCol * sh * (0.15 + 0.28 * pow(mu, 6.0)) + around(vec3(0.0, 0.4, 0.0)) * (0.45 + 0.55 * vT));
+  vec3 alb = mix(vec3(0.20, 0.150, 0.095), vec3(0.47, 0.38, 0.25), vT * 0.7 + 0.3 * vH);
+  vec3 c = alb * (uKeyCol * sh * (0.13 + 0.17 * pow(mu, 6.0)) + around(vec3(0.0, 0.4, 0.0)) * (0.45 + 0.55 * vT));
   // Rime on the tips.
   c = mix(c, vec3(0.85) * (uKeyCol * sh * 0.5 + uUp), smoothstep(0.72, 1.0, vT) * 0.45);
   gl_FragColor = vec4(hazed(c, vP), 1.0);
@@ -804,8 +800,8 @@ void main() {
       shadeCam.updateMatrixWorld()
       U.uShade.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(shadeCam.projectionMatrix).multiply(shadeCam.matrixWorldInverse)
       // Exposure opens up as the light goes, like an eye.
-      const target = (0.70 + 0.04 * lowSun) * day + 2.6 * twi * (1 - day) + 7 * night * (1 - twi)
-      finalMat.uniforms.uExposure.value += (Math.max(target, 0.6) - finalMat.uniforms.uExposure.value) * (1 - Math.exp(-dt * 2))
+      const target = (0.57 + 0.17 * lowSun) * day + 2.6 * twi * (1 - day) + 7 * night * (1 - twi)
+      finalMat.uniforms.uExposure.value += (Math.max(target, 0.54) - finalMat.uniforms.uExposure.value) * (1 - Math.exp(-dt * 2))
 
       // Camera: a slow breathing sway, leaning a little toward the hand.
       const sx = live ? (inputs.mouse[0] - 0.5) * 2 : Math.sin(t * 0.07) * 0.4

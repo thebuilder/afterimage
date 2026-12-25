@@ -38,7 +38,7 @@ vec3 skyCol(vec3 d) {
   c = mix(c, vec3(0.44, 0.42, 0.60), low * exp(-t * 7.0) * (1.0 - toward) * 0.55);
   c *= mix(1.0, 0.72, low * smoothstep(0.05, 0.6, t));
   // Light spilling round the sun.
-  c += uSunCol * (pow(mu, 380.0) * 0.55 + pow(mu, 42.0) * (0.16 + 0.42 * low) + pow(mu, 7.0) * 0.13 * low);
+  c += uSunCol * (pow(mu, 5200.0) * 2.6 + pow(mu, 620.0) * 0.85 + pow(mu, 48.0) * (0.10 + 0.40 * low) + pow(mu, 7.0) * 0.11 * low);
   c *= uDay * 0.72;
   // Twilight: earth shadow and the pink belt opposite, a glow left where the sun went.
   vec3 tw = mix(vec3(0.20, 0.23, 0.40), vec3(0.035, 0.065, 0.18), pow(t, 0.5));
@@ -144,13 +144,13 @@ void main() {
     vec2 sd = normalize(uSun.xz) * 0.10;
     float lit = clamp(0.5 + (f - flocks(pf + sd)) * 1.6, 0.0, 1.0);
     vec3 grey = skyCol(normalize(vec3(d.x, 0.35, d.z))) * 0.75 + vec3(0.06, 0.065, 0.10) * uDay;
-    vec3 sunny = uSunCol * uDay * (0.42 + 1.1 * pow(mu, 8.0) + 1.6 * pow(mu, 60.0));
+    vec3 sunny = uSunCol * uDay * (0.36 + 0.9 * pow(mu, 8.0) + 1.5 * pow(mu, 60.0));
     c = mix(c, grey * 0.8 + sunny * mix(0.75, 1.0, low), w * 0.52);
     c = mix(c, grey * mix(0.75, 1.0, lit) + sunny * (0.18 + 0.95 * lit), f * 0.72);
   }
   // The sun's disc, a little larger than life, darker at its rim.
   float r = acos(clamp(dot(d, uSun), -1.0, 1.0)) / radians(0.52);
-  float disc = smoothstep(1.03, 0.95, r) * (0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0)));
+  float disc = smoothstep(1.10, 0.72, r) * (0.55 + 0.45 * sqrt(max(1.0 - r * r, 0.0)));
   c += uSunCol * disc * 11.0 * smoothstep(-0.01, 0.004, d.y);
   // The moon by night, a pale disc with faint maria and a halo.
   {
@@ -190,7 +190,12 @@ float drift(vec2 p) {
   float ridge = (1.0 - abs(2.0 * a - 1.0));
   return (ridge * ridge * 0.050 + b * 0.016) * where + sn(p * 0.22 + 11.0) * 0.16 + sn(p * 0.7) * 0.035;
 }
-float crumbs(vec2 p) { return sn(p * 9.0) * 0.0050 + sn(p * 23.0) * 0.0026 + sn(p * 61.0) * 0.0011; }
+// Each size of grain lies turned from the last, so no weave shows.
+float crumbs(vec2 p) {
+  vec2 a = mat2(0.83, 0.56, -0.56, 0.83) * p, b = mat2(0.34, -0.94, 0.94, 0.34) * p, c = mat2(-0.61, 0.79, -0.79, -0.61) * p;
+  a += 0.10 * vec2(sn(b * 5.0), sn(b * 5.0 + 7.0));
+  return (sn(a * 6.5) + sn(b * 8.1 + 3.0)) * 0.0026 + (sn(b * 19.0) + sn(c * 24.0)) * 0.0013 + (sn(c * 53.0) + sn(a * 67.0)) * 0.0006;
+}
 /// The mark of a boot, sole and heel, with the snow heaved up round it.
 vec2 prints(vec2 p) {
   vec2 a = uPath.xy; vec2 dir = normalize(uPath.zw); vec2 nrm = vec2(-dir.y, dir.x);
@@ -212,5 +217,5 @@ vec2 prints(vec2 p) {
   }
   return vec2(inn, rim);
 }
-float snowH(vec2 p) { vec2 b = prints(p); return drift(p) + crumbs(p) - b.x * 0.085 + b.y * 0.022; }
+float snowH(vec2 p) { vec2 b = prints(p); return drift(p) + crumbs(p) - b.x * 0.115 + b.y * 0.026; }
 `
