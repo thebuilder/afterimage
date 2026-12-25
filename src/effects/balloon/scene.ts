@@ -309,11 +309,11 @@ void main() {
   }
   stoneS *= 1.0 - stoneK;
   vec3 rn = mix(vec3(rgt.x, 0.0, rgt.y), mix(vec3(rgx, 0.0), vec3(0.0, rgz.y, rgz.x), wx), steep);
-  N = normalize(N - rn * 0.34);
+  N = normalize(N - rn * 0.48);
   N = normalize(mix(N, stoneN, stoneK * 0.75));
 
   vec3 tuff = beds(vW, pxy);
-  tuff *= 1.0 - 0.50 * groove + 0.16 * (tn(vW.xz * 0.08) - 0.5) + 0.12 * grit + 0.75 * rough;
+  tuff *= 1.0 - 0.50 * groove + 0.16 * (tn(vW.xz * 0.08) - 0.5) + 0.12 * grit + 1.1 * rough;
   // Rills hold shade and a little moisture; ribs between them are paler.
   tuff *= mix(1.0, 0.76 + 0.4 * rill, fade1 * rl);
   tuff = mix(tuff, tuff * vec3(0.55, 0.5, 0.52), streak * 0.6);
