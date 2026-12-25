@@ -256,24 +256,24 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   scene.add(blotter)
 
   // ---- Materials of the machine.
-  const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.36, 0.022, 0.018), roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.09, envMap: env, envMapIntensity: 0.9 })
+  const enamel = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.36, 0.022, 0.018), roughness: 0.42, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.13, envMap: env, envMapIntensity: 0.9 })
   enamel.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vMP;")
       .replace("#include <project_vertex>", "#include <project_vertex>\n  vMP = (modelMatrix * vec4(transformed, 1.0)).xyz;")
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>\nvarying vec3 vMP;\n${NOISE_GLSL}
-float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2.3 + 7.0); }`)
+float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0.5 + 7.0); }`)
       .replace(
         "#include <clearcoat_normal_fragment_maps>",
         `#include <clearcoat_normal_fragment_maps>
   {
     // Stove enamel sprayed on steel: never quite flat, so a straight light wavers in it.
-    vec3 e = vec3(0.05, 0.0, 0.0);
+    vec3 e = vec3(0.12, 0.0, 0.0);
     float k = peel(vMP);
     vec3 g = vec3(peel(vMP + e.xyy), peel(vMP + e.yxy), peel(vMP + e.yyx)) - k;
     float fade = 1.0 - smoothstep(0.05, 0.25, length(fwidth(vMP)));
-    clearcoatNormal = normalize(clearcoatNormal - (viewMatrix * vec4(g, 0.0)).xyz * 0.16 * fade);
+    clearcoatNormal = normalize(clearcoatNormal - (viewMatrix * vec4(g, 0.0)).xyz * 0.09 * fade);
   }`
       )
       .replace(
@@ -735,7 +735,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     const lever = new THREE.Mesh(tg, chrome)
     lever.castShadow = true
     carriage.add(lever)
-    const paddle = rbox(1.0, 0.22, 2.2, 0.1, chrome, -16.5, PLATEN_Y + 1.7, PLATEN_Z + 7.1, carriage)
+    const paddle = rbox(1.0, 0.42, 2.3, 0.2, steel, -16.5, PLATEN_Y + 1.7, PLATEN_Z + 7.1, carriage)
     paddle.rotation.set(0.2, 0.28, 0)
     paddle.name = "lever"
     lever.name = "lever"
@@ -992,6 +992,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
   const v3 = new THREE.Vector3()
   const one = new THREE.Vector3(1, 1, 1)
   const camTarget = new THREE.Vector3(MX - 2.5, 9, -1)
+  let follow = 0
   let camDist = 80
   let tall = 0
 
@@ -1016,13 +1017,13 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
     const tanV = Math.tan(THREE.MathUtils.degToRad(15))
     tall = 1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.2)
     camTarget.set(MX - 2.5 * (1 - tall) + 0.4 * tall, 7.6 + tall * 1.4, -0.6 + tall * 7)
-    camDist = Math.max(20.4 / tanV, (23.5 - 2.5 * tall) / (tanV * camera.aspect))
+    camDist = Math.max(20.4 / tanV, 23.5 / (tanV * camera.aspect))
   }
 
   function placeKeys() {
     for (let k = 0; k < NCAP; k++) {
       const p = keyPos[k]
-      const down = keyDown[k] * 0.55
+      const down = keyDown[k] * 0.8
       m4.compose(v3.set(p.x, p.y - down, p.z), q.identity(), one)
       caps.setMatrixAt(k, m4)
       m4.compose(v3.set(p.x, p.y - down - 0.06, p.z), q.identity(), one)
@@ -1085,7 +1086,10 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       const az = THREE.MathUtils.degToRad(16 - tall * 7 + sway.x * 4)
       const el = THREE.MathUtils.degToRad(35 + tall * 10 - sway.y * 3)
       camera.position.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(camDist).add(camTarget)
-      camera.lookAt(camTarget)
+      // On a phone the view slides along with the carriage, so neither end leaves the screen.
+      follow += (carX * 0.42 * tall - follow) * (1 - Math.exp(-dt * 2.5))
+      camera.position.x += follow
+      camera.lookAt(v3.set(camTarget.x + follow, camTarget.y, camTarget.z))
       camera.updateMatrixWorld()
 
       // A press on a key types it; on the space bar, a space; on the lever, a return.
@@ -1180,7 +1184,7 @@ float peel(vec3 p) { return tn(p.xz * 5.0 + p.y * 3.1) + tn(p.xy * 5.0 + p.z * 2
       feed += (feedTarget - feed) * (1 - Math.exp(-dt * 14))
       // The current line sits at the printing point; earlier lines ride up the sheet.
       // The ribbon drops back after each letter, so the line being typed is in plain view.
-      ribbon.position.y = 1.15 * Math.min(1, struck * 1.6)
+      ribbon.position.y = 1.15 * THREE.MathUtils.smoothstep(struck, 0.45, 0.9)
       liftRibbon(ribbon.position.y)
       paperTex.offset.set(0, 1 - lineY(feed) / SHEET_CM - dStrike / SHEET_CM + 0.14 / SHEET_CM)
       placeKeys()

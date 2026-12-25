@@ -1101,7 +1101,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   sun.shadow.radius = 3
   scene.add(sun)
   scene.add(sun.target)
-  const sky2 = new THREE.HemisphereLight(0x8a9cad, 0x7a5636, 0.36)
+  const sky2 = new THREE.HemisphereLight(0x9aa9b6, 0x7a5636, 0.58)
   scene.add(sky2)
   // Skylight through the blind: a soft area light the size of the window,
   // as bright as the slats are open.
@@ -1115,7 +1115,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
   const bounce = new THREE.PointLight(0xffb37a, 0, 5, 1.6)
   scene.add(bounce)
   // And what the walls behind us send back, so nothing turned away from the window is black.
-  const back = new THREE.PointLight(0xffd9b0, 0.9, 6, 1.4)
+  const back = new THREE.PointLight(0xffd9b0, 1.5, 6, 1.4)
   back.position.set(1.5, 1.5, 3.1)
   scene.add(back)
   // The sunlit desk top bounces warm light up the wall behind it and onto
