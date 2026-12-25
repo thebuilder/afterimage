@@ -41,7 +41,7 @@ fn room(r: vec3f, rough: f32) -> vec3f {
   let bar = 0.018;
   let bars = 1.0 - (1.0 - smoothstep(bar, bar + e * 1.4, abs(q.x))) * (1.0 - rough * 2.0) -
     (1.0 - smoothstep(bar, bar + e * 1.4, abs(abs(q.y) - 0.18))) * (1.0 - rough * 2.0);
-  let sky = mix(vec3f(3.1, 3.3, 3.6), vec3f(4.6, 4.3, 3.8), smoothstep(-0.5, 0.5, q.y));
+  let sky = mix(vec3f(2.6, 2.9, 3.4), vec3f(6.6, 6.0, 5.0), smoothstep(-0.5, 0.5, q.y + 0.35 * q.x));
   var c = mix(vec3f(0.085, 0.070, 0.058), vec3f(0.16, 0.17, 0.19), smoothstep(-0.6, 0.9, dot(r, vec3f(-0.6, 0.55, 0.5))));
   c += vec3f(0.34, 0.20, 0.11) * smoothstep(0.35, 0.95, dot(r, normalize(vec3f(0.75, -0.55, 0.30))));
   c += vec3f(0.42, 0.45, 0.50) * exp(-max(length(q * vec2f(1.0, 0.75)) - 0.40, 0.0) * 3.5) * step(0.05, k);
@@ -66,14 +66,18 @@ fn gold(p: vec2f) -> vec2f {
   let at = vec2f(p.x / view.aspect, 1.0 - p.y) * size;
   let ip = vec2i(floor(at));
   var best = vec2f(0.0);
+  var sum = vec2f(0.0);
   for (var j = -3; j <= 3; j++) {
     for (var i = -3; i <= 3; i++) {
       let q = ip + vec2i(i, j);
       let c = textureLoad(state, clamp(q, vec2i(0), vec2i(size) - 1), 0);
-      let near = smoothstep(3.4, 0.8, length(vec2f(q) + 0.5 - at));
-      best = max(best, vec2f(c.r, c.b) * near);
+      let near = smoothstep(3.6, 1.2, length(vec2f(q) + 0.5 - at));
+      best.x = max(best.x, c.r * near);
+      // Heat is averaged along the seam, or each texel glows on its own.
+      sum += vec2f(c.b, 1.0) * near * step(0.02, c.r);
     }
   }
+  best.y = sum.x / max(sum.y, 0.2);
   return best;
 }
 
@@ -82,13 +86,17 @@ fn table(p: vec2f) -> vec4f {
   let across = p.y * 3.1 + 0.35;
   let board = floor(across);
   let f = fract(across);
-  let q = vec2f(p.x * 1.1 + board * 7.3, p.y * 9.0 + board * 3.1);
+  let q = vec2f(p.x * 0.55 + board * 7.3, p.y * 8.0 + board * 3.1);
   let bend = fbm(q * vec2f(0.8, 0.35)) * 3.2;
   let ring = 0.5 + 0.5 * sin((q.y * 0.9 + bend * 2.6 + vnoise(q * vec2f(1.8, 1.2))) * 5.0);
   let pore = vnoise(vec2f(p.x * 26.0 + board * 11.0, p.y * 420.0));
   var c = mix(vec3f(0.060, 0.030, 0.017), vec3f(0.155, 0.080, 0.043), ring * 0.55 + 0.45 * fbm(q * vec2f(0.6, 1.0)));
   c *= 0.75 + 0.45 * hash21(vec2f(board, 4.0));
-  c *= 0.88 + 0.20 * smoothstep(0.25, 0.75, pore);
+  // Growth lines draw close together, and the pores are short dark scratches.
+  let growth = 0.5 + 0.5 * sin((q.y * 0.9 + bend * 2.6) * 31.0 + vnoise(q * 3.0) * 4.0);
+  c *= 0.84 + 0.22 * growth * vnoise(q * vec2f(3.0, 2.0));
+  let scratch = smoothstep(0.66, 0.86, vnoise(vec2f(p.x * 34.0 + board * 3.0, p.y * 330.0))) * smoothstep(0.25, 0.6, vnoise(q * vec2f(2.0, 5.0)));
+  c *= (0.90 + 0.16 * smoothstep(0.25, 0.75, pore)) * (1.0 - 0.45 * scratch);
   let gap = smoothstep(0.010, 0.022, min(f, 1.0 - f));
   // Edge of each board is eased over; w carries its tilt.
   let ease = (smoothstep(0.040, 0.012, f) - smoothstep(0.040, 0.012, 1.0 - f)) * 0.5;
@@ -135,10 +143,12 @@ fn table(p: vec2f) -> vec4f {
 
     // Glaze: iron rust where it ran thin on the lip, dark streaks down the wall
     // breaking blue, and a deep pool of it in the well.
-    let streak = vnoise(vec2f(turn * 34.0 + vnoise(v * 9.0) * 2.0, s * 5.0)) * 0.6 + vnoise(vec2f(turn * 95.0, s * 9.0 + 3.0)) * 0.4;
+    let streak = vnoise(vec2f(turn * 34.0 + vnoise(v * 9.0) * 2.0, s * 5.0)) * 0.46 + vnoise(vec2f(turn * 95.0 + vnoise(v * 21.0) * 2.0, s * 7.0 + 3.0)) * 0.30 + vnoise(vec2f(turn * 260.0 + vnoise(v * 40.0) * 2.0, s * 12.0)) * 0.24;
     let run = smoothstep(0.98, 0.36, s + (streak - 0.5) * 0.34);
     let mottle = fbm(p * 7.0);
-    var glaze = mix(vec3f(0.235, 0.085, 0.028), vec3f(0.030, 0.026, 0.034), smoothstep(0.0, 0.24, run));
+    var glaze = mix(vec3f(0.235, 0.085, 0.028), vec3f(0.030, 0.026, 0.034), smoothstep(-0.02, 0.40, run));
+    // Where the two glazes met they went the colour of honey.
+    glaze += vec3f(0.150, 0.062, 0.010) * exp(-pow((run - 0.16) / 0.085, 2.0)) * (0.4 + 0.9 * streak);
     glaze = mix(glaze, vec3f(0.018, 0.085, 0.150), smoothstep(0.22, 0.72, run) * (0.30 + 0.95 * smoothstep(0.35, 0.75, streak)));
     glaze = mix(glaze, vec3f(0.020, 0.170, 0.215), smoothstep(0.72, 1.0, run) * (0.35 + 0.9 * mottle));
     // Oil spots: small silver crystals that floated up while it was hot.
@@ -171,7 +181,7 @@ fn table(p: vec2f) -> vec4f {
     if (br.d < wide * 4.0) {
       let g = gold(p);
       let full = smoothstep(0.02, 0.42, g.x);
-      let e = max(0.8 * px, 0.0006);
+      let e = max(1.6 * px, 0.0012);
       let grad = vec2f(fracture(p + vec2f(e, 0.0)).d - br.d, fracture(p + vec2f(0.0, e)).d - br.d);
       let dir = grad / max(length(grad), 1e-6);
       // Open: a black line with a chipped, pale lip that catches the window.
@@ -186,10 +196,10 @@ fn table(p: vec2f) -> vec4f {
       let x = clamp(br.d / w, 0.0, 1.0);
       let tall = sqrt(max(1.0 - x * x, 0.0));
       let hammered = vec2f(vnoise(p * 85.0) - 0.5, vnoise(p * 85.0 + 5.0) - 0.5) * 0.30;
-      let nG = normalize(vec3f(dir * x / max(tall, 0.30) * 0.95 - out * rise(s) * 0.55 + hammered, 1.0));
+      let nG = normalize(vec3f(dir * x / max(tall, 0.30) * 0.95 - out * rise(s) * 0.55 + hammered * 0.45, 1.0));
       let rG = reflect(-eye, nG);
       let tint = vec3f(1.0, 0.70, 0.29);
-      var metal = tint * (room(rG, 0.10) * 0.78 * view.shine * mix(0.40, 1.0, shade) + vec3f(0.16, 0.13, 0.10));
+      var metal = tint * (room(rG, clamp(0.10 + 0.95 * px / w, 0.10, 0.45)) * 0.78 * view.shine * mix(0.40, 1.0, shade) + vec3f(0.16, 0.13, 0.10));
       metal += tint * warm * (pow(max(dot(nG, half), 0.0), 40.0) * 1.5 + 0.03 / (hand2 + 0.05));
       metal *= 0.50 + 0.50 * tall;
       // Just poured, it glows and lies as smooth as water.

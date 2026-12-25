@@ -135,7 +135,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
   let s = Sun(normalize(vec3f(off, el, 1.0)), 1.0 - smoothstep(0.08, 0.36, el));
 
   // A press calls the swell up; letting go lets the sea lie down again.
-  let swell = params.swell * (1.0 + 0.55 * params.hand.y);
+  let swell = params.swell * (1.0 + 0.42 * params.hand.y);
 
   // Afloat: the camera rides the water below it.
   let track = vec2f(t * 0.22, t * 0.75);
@@ -180,17 +180,17 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     // The back of a crest seen edge-on does the same however near it is.
     let broad = waves(pos.xz, t, swell, 10, d * px * 2.0);
     let edgeOn = max((-rd.y + dot(broad.yz, rd.xz)) / sqrt(1.0 + dot(broad.yz, broad.yz)), 0.0);
-    let strip = d * px * clamp(0.22 / max(edgeOn, 0.010), 0.7, 22.0);
+    let strip = d * px * clamp(0.22 / max(edgeOn, 0.010), 0.7, 10.0);
     let w = waves(pos.xz, t, swell, 26, strip);
     let rough = w.w + 0.0012;
     // Cat's paws: the wind's own small ripples, only where you can see them.
-    let near = exp(-d * 0.10) * smoothstep(0.0, 0.20, edgeOn);
+    let near = exp(-d * 0.10) * (0.35 + 0.65 * smoothstep(0.0, 0.20, edgeOn));
     let gust = smoothstep(0.25, 0.62, vnoise(pos.xz * 0.45 + vec2f(5.0 - t * 0.25, 5.0)));
     let rp = pos.xz * 5.5 + vec2f(t * 0.9, t * 0.6);
     let sp = TURN * pos.xz * 17.0 - vec2f(t * 1.7, t * 1.1);
     let sq = TURN * sp * 2.6 + vec2f(t * 1.3, -t * 0.7);
     let paw = (vec2f(fbm(rp) - fbm(rp + vec2f(0.22, 0.0)), fbm(rp + 9.0) - fbm(rp + vec2f(9.0, 9.22))) * 2.6 +
-      vec2f(vnoise(sp) - vnoise(sp + vec2f(0.4, 0.0)), vnoise(sp + 4.0) - vnoise(sp + vec2f(4.0, 4.4))) * 0.60 +
+      vec2f(vnoise(sp) - vnoise(sp + vec2f(0.4, 0.0)), vnoise(sp + 4.0) - vnoise(sp + vec2f(4.0, 4.4))) * 0.95 +
       vec2f(vnoise(sq) - vnoise(sq + vec2f(0.4, 0.0)), vnoise(sq + 4.0) - vnoise(sq + vec2f(4.0, 4.4))) * 0.80 * exp(-d * 0.25)) *
       near * params.wind * (0.55 + 0.45 * gust);
     // Far water shows only the faces turned to you, so its slopes flatten out.
@@ -206,7 +206,7 @@ fn sky(rd: vec3f, s: Sun, t: f32) -> vec3f {
     // its colour from higher in the sky and meets the horizon a shade darker.
     let spread = sqrt(rough);
     var r = reflect(rd, n);
-    r.y = sqrt(r.y * r.y + 0.006 * near) + spread * 0.9;
+    r.y = sqrt(r.y * r.y + 0.045 * near) + spread * 0.9;
     r = normalize(r);
     let fres = 0.02 + 0.98 * pow(1.0 - clamp(dot(-rd, n), 0.0, 1.0), 4.2) / (1.0 + spread * 5.0);
 

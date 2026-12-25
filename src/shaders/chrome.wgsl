@@ -102,9 +102,10 @@ fn room(ro: vec3f, rd: vec3f, boxes: f32) -> vec3f {
 
 fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
   var d = near;
+  var h = 1.0;
   for (var i = 0; i < steps; i++) {
     let p = ro + rd * d;
-    let h = map(p, t);
+    h = map(p, t);
     // A pixel's own width counts as a hit, or the rims come out ragged.
     if (h < 0.0004 + 0.0008 * d) { return d + h; }
     d += h * 0.80;
@@ -113,6 +114,9 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
   // Skimming rays run out of steps before they reach the far pool.
   let flat = -ro.y / min(rd.y, -1e-4);
   if (rd.y < -0.002 && flat > 5.0 && near > 1.0) { return min(flat, FAR); }
+  // Out of steps while brushing along a surface counts as touching it, or
+  // reflections end in a torn edge.
+  if (near < 1.0 && h < 0.03 + 0.03 * d && d < 6.0 && ro.y + rd.y * d > 0.40) { return d; }
   return -1.0;
 }
 
@@ -166,7 +170,7 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
     // One bounce into the scene itself: drops mirror the pool, the pool mirrors
     // the drops. Where the ray escapes it sees the room.
     let start = pos + n * 0.02;
-    let d2 = march(start, r, t, 0.03, 30);
+    let d2 = march(start, r, t, 0.03, 40);
     // Only the open pool shows the room this wide, so its overhead light fades
     // toward the lens instead of being cut off by the edge of the frame.
     let open = 1.0 - smoothstep(0.90, 0.99, n.y) * smoothstep(-1.6 * away, -3.0 * away, pos.z);
@@ -185,7 +189,10 @@ fn march(ro: vec3f, rd: vec3f, t: f32, near: f32, steps: i32) -> f32 {
       let still = smoothstep(0.75, 0.15, p2.y) * smoothstep(0.80, 0.25, pos.y);
       seen = mix(seen, twice, smoothstep(0.06, 0.45, d2) * (1.0 - 0.9 * still));
     }
-    col = seen * tint;
+    // The pool is a shade darker than what it mirrors, so the drops in it read
+    // as reflections and not as more drops.
+    let deep = smoothstep(0.70, 0.97, n.y) * smoothstep(0.55, 0.10, pos.y);
+    col = seen * tint * (1.0 - 0.42 * deep * smoothstep(0.0, 0.3, select(0.0, d2, d2 > 0.0)));
     // The far pool dissolves into the glow on the wall.
     let haze = max(1.0 - exp(-max(d - 6.4 * away, 0.0) * 0.16), smoothstep(-0.11, -0.004, rd.y) * step(7.0 * away, d));
     col = mix(col, room(ro, rd, 0.0) * 0.55, haze);

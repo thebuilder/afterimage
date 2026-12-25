@@ -67,7 +67,9 @@ export fn fracture(p: vec2f) -> Break {
         let a = n + mg;
         let b = n + g;
         let keep = h21(a + b + 0.37) * 0.5 + h21(abs(a - b) + 1.9) * 0.5;
-        if (keep > 0.2) {
+        // Two shards that all but touch corners always parted, or a seam would
+        // stop just short of the next one.
+        if (keep > 0.2 || length(dr) > 1.12) {
           let e = dot(0.5 * (mr + r), normalize(dr));
           let k = clamp(0.5 + 0.5 * (ed - e) / 0.030, 0.0, 1.0);
           ed = mix(ed, e, k) - 0.030 * k * (1.0 - k);

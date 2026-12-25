@@ -62,10 +62,10 @@ fn starLayer(q: vec2f, seed: f32, rare: f32, t: f32) -> vec3f {
   if (h < rare) { return vec3f(0.0); }
   let at = 0.22 + 0.56 * vec2f(hash21(c + seed + 5.1), hash21(c + seed + 9.3));
   let k = fract(h * 91.7);
-  let mag = pow(k, 5.0);
+  let mag = pow(k, 7.0);
   let twinkle = 0.75 + 0.25 * sin(t * (1.0 + 3.0 * k) + h * 90.0);
   let d = length(fract(q) - at);
-  let core = smoothstep(0.085 + 0.055 * mag, 0.0, d);
+  let core = smoothstep(0.070 + 0.035 * mag, 0.0, d);
   return mix(vec3f(0.62, 0.76, 1.0), vec3f(1.0, 0.84, 0.66), fract(h * 37.0)) * core * core * (0.12 + 2.6 * mag) * twinkle;
 }
 
@@ -143,6 +143,10 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
   var z = 0.0;
   var last = 0.0;
   var hit = false;
+  // How closely the ray clears the nearest crest, in screen heights: a crest
+  // covers part of the pixels along its edge and throws a little spray.
+  var gap = 1.0;
+  var graze = 0.0;
   if (fall > -0.10) {
     z = select(1.2, max(min(0.9 / max(fall, 1e-3), 1.6), 0.6), fall > 0.0);
     last = z;
@@ -151,6 +155,7 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
       for (var k = 0; k < WAVES; k++) { h = max(h, profile(z - crests[k].z, crests[k].h, crests[k].brk)); }
       let over = 1.0 - fall * z - h;
       if (over < 0.0) { hit = true; break; }
+      if (h > 0.03 && over / z < gap) { gap = over / z; graze = z; }
       last = z;
       z += clamp(over * 0.55 / (0.9 + max(fall, 0.0)), z * 0.012, 1.2 + z * 0.10);
       if (z > 60.0) { break; }
@@ -173,6 +178,28 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
 
   var col = vec3f(0.0);
   var glow = 0.0;
+  var mist = 0.0;
+  if (graze > 0.0 && (!hit || z - graze > 0.45)) {
+    // Look for the true closest point between the steps of the march.
+    var st0 = graze * 0.05;
+    var at = 0;
+    for (var i = 0; i < 6; i++) {
+      for (var j = 0; j < 2; j++) {
+        let m = graze + st0 * select(-1.0, 1.0, j == 1);
+        var h = 0.0;
+        for (var k = 0; k < WAVES; k++) { h = max(h, profile(m - crests[k].z, crests[k].h, crests[k].brk)); }
+        let g = (1.0 - fall * m - h) / m;
+        if (h > 0.02 && g < gap) { gap = g; graze = m; }
+      }
+      st0 *= 0.62;
+    }
+    for (var k = 0; k < WAVES; k++) { if (abs(graze - crests[k].z) < 0.6) { at = k; mist = crests[k].brk * smoothstep(0.05, 0.3, crests[k].h); } }
+    let c = crests[at];
+    let g = max(gap, 0.0);
+    // Edge light first, then torn spray thrown up off the lip.
+    let spray = vnoise(vec2f(c.u * 46.0, p.y * 420.0 / graze + t * 5.0)) * vnoise(vec2f(c.u * 15.0, t * 2.0 - p.y * 90.0));
+    mist *= exp(-g / (1.1 * px)) * 1.15 + exp(-g * graze * 26.0) * (0.10 + 1.5 * smoothstep(0.22, 0.62, spray));
+  }
   if (!hit) {
     col = sky(across, -fall, t, 1.0);
   } else {
@@ -202,7 +229,9 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
 
     // Dry sand under starlight, then wet sand that holds the sky and the surf.
     let near = smoothstep(9.0, 1.5, z);
-    let grain = (hash21(floor(p * view.res.y * 0.7)) - 0.5) * near;
+    // Grains are laid on the ground, so they shrink away with it.
+    let grit = vec2f(x, z * 1.0) * 150.0;
+    let grain = ((vnoise(grit * 2.1) - 0.5) * 0.9 + (vnoise(TURN * grit) - 0.5) * 0.6) * smoothstep(2.6, 0.9, z);
     let lie = fbm(vec2f(x * 1.3, z * 2.6));
     let ribs = sin(z * 26.0 + x * 1.7 + fbm(vec2f(x, z) * 1.7) * 9.0) * smoothstep(0.35, 0.65, lie) * near;
     let wetness = clamp(smoothstep(0.05, 0.75, st.g) + 0.10, 0.0, 1.0);
@@ -229,7 +258,7 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
     let rd = normalize(vec3f(across, -fall, 1.0));
     let fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 4.0);
     let r = reflect(rd, n);
-    var sea = vec3f(0.0025, 0.0065, 0.0130) + sky(across + r.x * 0.3, max(r.y, 0.02) * 0.6, t, 0.0) * fres * 0.72;
+    var sea = vec3f(0.0025, 0.0065, 0.0130) + mix(sky(across + r.x * 0.3 + rip.y * 0.25, max(r.y, 0.02) * 0.6 + rip.x * 0.12, t, 0.0), vec3f(0.012, 0.022, 0.036), 0.45) * fres * 0.72;
 
     // The face stands up thin and lets a little of the glow through from inside.
     let lines = vnoise(vec2f(c.u * 9.0 + down * 1.5, down * 1.7 - t * 0.6)) * 0.6 + vnoise(vec2f(c.u * 23.0 + down * 2.0, down * 2.6 - t * 1.0)) * 0.4;
@@ -291,6 +320,7 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
     let v = textureSampleLevel(state, samp, q, 0.0);
     near4 += v.b + v.r * 0.5;
   }
+  glow += mist * (1.0 - smoothstep(0.0, 1.2, glow)) * 0.95;
   col += plankton(glow * 0.78) * view.glow;
   col += vec3f(0.006, 0.070, 0.190) * (halo * 0.42 + near4 / 8.0 * 0.30) * view.glow;
 

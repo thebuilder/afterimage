@@ -323,12 +323,12 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       interaction: "It behaves like something alive. Flesh flinches from your hand at once, and a press eats the ridges down to the bare floor, which the coral then grows back over from the edges.",
       headline: "The lower left, on the darker, redder lobe of the head.",
       nearest: "Ebru, the other pattern that forms in front of you. There you lay the paint down; here it grows by itself, and all you can do is take away.",
-      risks: "Fine detail everywhere fights type, so the ridges are large and the head falls into shade at the edges. Twelve small simulation steps per frame are cheap; the first second and a half runs more.",
+      risks: "Fine detail everywhere fights type, so the ridges are large and the head falls into shade at the edges. The simulation steps are small and cheap; the first second and a half runs more of them.",
     },
     technical: {
       insight: "Nobody drew the maze. It is what two chemicals do when one eats the other.",
       pipeline: [
-        "pass 1..12 · Gray-Scott step on a 450-cell rgba16float ping-pong, 44 per frame while it first grows",
+        "pass 1..12 · Gray-Scott step on a 640-cell rgba16float ping-pong, 40 per frame while it first grows",
         "last pass · cubic height, self-shadow, groove shade, caustics, wet skin",
       ],
       techniques: [
@@ -370,11 +370,11 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     rationale: {
       idea: "Ink dropped into clear water over a light table, with the real behaviour of water underneath it.",
-      firstSeconds: "Bright and quiet: drops of indigo, rose and saffron open like flowers on white, roll their edges under and drift into each other.",
+      firstSeconds: "Bright and quiet: jets of indigo, rose and saffron meet in lit water, fold into one another and break into curls.",
       interaction: "Your hand is in the water. It pushes a current, the current curls into pairs of eddies, and the ink you leave behind shows every one of them long after you stop.",
       headline: "The clear, bright water between the blooms.",
       nearest: "Ebru, the other colour on water. There paint lies on the surface and keeps its edges; here it is in the water, and it folds, thins and mixes.",
-      risks: "Three inks can end as mud, so they absorb light like real dyes and slowly thin out. Solving the pressure takes sixteen passes, which is why the water runs on a much smaller grid than the ink.",
+      risks: "Three inks can end as mud, so they absorb light like real dyes, the stronger one keeps its colour where two meet, and all of them slowly thin out. Solving the pressure takes sixteen passes, which is why the water runs on a much smaller grid than the ink.",
     },
     technical: {
       insight: "The water and the ink run on different grids: 320 cells for the motion, 1,180 for what you see.",
@@ -393,7 +393,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "split grids",
       ],
       notes:
-        "A small incompressible fluid solver. Each step looks backwards along the velocity to find what arrives at a cell, which stays stable at any speed, adds a force along the curl gradient to put back the eddies that this smears out, and then removes the part of the motion that would squeeze the water: the divergence is solved for a pressure with sixteen Jacobi steps, starting from last frame's answer, and its gradient is taken away. That projection is what makes a push roll up into a pair of eddies instead of just spreading. The inks are three amounts carried on a finer grid, and colour is the light left after passing through them, so where they overlap they darken the way dyes do.",
+        "A small incompressible fluid solver. Each step looks backwards along the velocity to find what arrives at a cell, which stays stable at any speed, adds a force along the curl gradient to put back the eddies that this smears out, and then removes the part of the motion that would squeeze the water: the divergence is solved for a pressure with sixteen Jacobi steps, starting from last frame's answer, and its gradient is taken away. That projection is what makes a push roll up into a pair of eddies instead of just spreading. Wherever there is ink the water is also stirred by small eddies of its own, which is what breaks a falling plume into curls. The inks are three amounts carried on a finer grid, and colour is the light left after passing through them, so where they overlap they darken the way dyes do.",
       source: "src/effects/ink",
     },
     accent: "#8f9bff",
@@ -507,7 +507,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
   {
     id: "chrome",
     wgsl: chromeWgsl,
-    renderScale: 0.85,
+    renderScale: 0.95,
     smooth: true,
     name: "Liquid Chrome",
     category: "Material",
@@ -525,7 +525,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       interaction: "The metal answers like a magnet is under your hand: a peak climbs toward it. A press strikes the pool, and the ring runs through every reflection in it.",
       headline: "The long calm stretch of pool in the lower left.",
       nearest: "Ferro, the other liquid that answers a magnet. Ferro is black and grows spikes; this is bright, round and all reflection.",
-      risks: "Metaballs are a familiar demo, so the room has to carry it: the softboxes have ribs, frames and real positions. It draws at 0.85 of the screen with its edges filtered, which keeps the march affordable.",
+      risks: "Metaballs are a familiar demo, so the room has to carry it: the softboxes have ribs, frames and real positions. It draws a little under full size with its edges filtered, which keeps the march affordable.",
     },
     technical: {
       insight: "The metal look comes from what the surface reflects, not from its colour.",
@@ -650,7 +650,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Fabric",
     tagline: "A sheet of shot silk gathers and shifts colour in the light.",
     summary:
-      "Several dyes are woven into one cloth, and the angle decides which you see. Move to draw the folds after your hand, hold to twist the cloth into a rosette round your grip.",
+      "Several dyes are woven into one cloth, and the angle decides which you see. Move to draw the folds after your hand, hold to catch the cloth under your finger and wind the folds round it.",
     explanation: [
       { title: "Fold", body: "Long folds run one way, then gather, split and die out." },
       { title: "Weave", body: "The threads carry several dyes, and the slope of the cloth picks between them." },
@@ -659,7 +659,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     rationale: {
       idea: "A sheet of shot silk lying in long folds, the kind that changes colour as it turns.",
       firstSeconds: "Soft and expensive: deep folds slide past with a bright band down each one, peacock blue going to violet, magenta and red where the cloth turns.",
-      interaction: "You handle it. The folds lean after your hand, and holding twists the sheet into a rosette of creases that lets go when you do.",
+      interaction: "You handle it. The folds lean after your hand, and holding catches the sheet and winds every fold that runs past round your finger, until you let go.",
       headline: "The lower left, where the folds are broad and the shine is held back.",
       nearest: "Dye House, the other silk. Those are whole panels hanging in a hall; this is the cloth itself, an arm's length away.",
       risks: "Oil-slick colour is a common trend and turns to sludge if every hue shows at once, so the dyes sit on one ramp and only the lean of the cloth moves along it. The weave fades out before it can shimmer.",
@@ -1448,27 +1448,27 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     category: "Botanical",
     tagline: "A field of tall grass at golden hour that you can run your hand through.",
     summary:
-      "Tall grass at golden hour, every blade outlined in gold and gusts rolling across the field. Trail the pointer through it and the blades part around your hand, then spring back in a wave.",
+      "Barley, poppies and long grass with the sun going down behind them, and gusts rolling across the field. Trail the pointer through it and the blades part around your hand, then spring back in a wave.",
     explanation: [
-      { title: "Plant the rows", body: "Six rows of grass, from short and dense near the horizon to tall and sparse up close. Each pixel only looks at the five blades nearest it in each row, picked by hashing which slot along the row it falls in." },
+      { title: "Plant the rows", body: "Six rows, from short and dense under the hills to a few stems right against the lens, out of focus. Each pixel only looks at the handful of blades nearest it in each row, picked by hashing which slot along the row it falls in." },
       { title: "Bend each blade", body: "A blade bends as a curve that leans more toward its tip. Its bend is the wind, a steady lean plus swells and gust fronts that roll across the field, plus whatever the hand has pushed it." },
       { title: "Remember the hand", body: "A strip of springs per row, 384 across, holds how far the grass there is pushed and how fast it is moving. The hand drags them the way it moves and parts them around it; each springs back with a little overshoot." },
-      { title: "Light from behind", body: "The sun is low and behind the grass, so blades are dark shapes with gold along their edges and tips, strongest near the sun, and distant rows fade into the warm haze." },
+      { title: "Light from behind", body: "The sun is low and behind the field, so the light comes through every leaf, husk and petal, strongest near the sun, and distant rows sink into warm haze." },
     ],
     rationale: {
       idea: "A field of tall grass at golden hour that you can run your hand through.",
-      firstSeconds: "Warm and quiet: dark grass against a low sun, gold light along every blade edge, gusts rolling across the field from left to right, and pollen drifting in the light.",
+      firstSeconds: "Warm and quiet: a low sun on the hills, light through every blade and ear of barley, a few poppies burning red, and gusts rolling across the field with seeds drifting in them.",
       interaction: "The pointer is a hand trailing through the grass. Blades it passes are dragged along and parted around it, then spring back and sway past upright, so a sweep leaves a wave travelling through the field behind you.",
       headline: "The clear evening sky over the left half. Down in the lower left the foreground grass is near-black shadow, so pale type reads cleanly over it too.",
       nearest: "Windwall, the other field of things that bend in the wind. Windwall is a rigid metal facade of hinged fins; here every blade is a soft curve that springs back on its own, lit from behind by a setting sun.",
-      risks: "Testing every blade at every pixel would be slow, so each pixel checks only the five nearest blades in each of six rows, about thirty cheap tests. Per-blade physics would be heavy, so the hand's effect lives in a tiny 384 by 6 strip of springs. Flat silhouettes can look like clip art, so blades carry gold rims where the sun comes through and distant rows dissolve into haze.",
+      risks: "Testing every blade at every pixel would be slow, so each pixel checks only the nearest few in each of six rows. Per-blade physics would be heavy, so the hand's effect lives in a tiny 384 by 6 strip of springs. Flat silhouettes can look like clip art, so leaves taper and glow, ears are built husk by husk, and the nearest stems are thrown out of focus.",
     },
     technical: {
       insight: "Grass only needs physics where a hand has been, and a strip of springs per row, sampled at each blade's root, gives every blade a memory of the hand for the cost of a texture lookup.",
       pipeline: [
         "cpu · pointer position and smoothed velocity in screen heights; sun placed low and right of centre",
         "fragment × 2 · spring strips, 384 by 6 rgba16float ping-pong: bend and velocity per column and row, driven by the hand's velocity and a parting push where the hand is among that row's blades",
-        "fragment · golden-hour sky and sun; six rows back to front, each testing five hashed blades with wind plus spring bend, quadratic lean, slope-corrected width and oat heads; backlit gold rims, haze, pollen; filmic tonemap",
+        "fragment · golden-hour sky, lit cloud and wooded hills; six rows back to front, each testing its nearest hashed stems with wind plus spring bend and quadratic lean: tapered leaves, ears of barley, poppies; light through them, haze, lens blur on the front row, drifting seeds; filmic tonemap",
       ],
       techniques: [
         "procedural grass",
@@ -1479,7 +1479,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "spatial hashing",
       ],
       notes:
-        "Rows are defined once in a shared WGSL module: ground height, blade height, spacing and width all grow from back to front. For each row a pixel finds its slot along the row and tests that slot and two either side; each blade's root jitter, height, stiffness and whether it carries a seed head come from hashes of its slot and row. The bend is the wind at the root, a steady lean plus two travelling swells and a gust front that sweeps the field every few seconds, scaled per blade, plus the spring value at the root read from the strip texture. The blade's centreline leans by bend times height times the square of the distance up the blade, and the pixel's horizontal distance to it is divided by the slope's length so bent blades keep their width. Coverage is antialiased over a pixel. The strips are stepped twice a frame as damped springs with low damping; the hand applies a force proportional to its horizontal velocity plus a push away from its own x, weighted by a Gaussian in x and by whether its height falls between that row's roots and tips. Shading takes a hazy colour for distant rows and near black up close, plus gold weighted toward edges and tips and toward the sun.",
+        "Rows are defined once in a shared WGSL module: ground height, blade height, spacing and width all grow from back to front. For each row a pixel walks back down the bend to the slot its blade would be rooted in and tests the slots around it; each stem's root jitter, height, droop and whether it carries an ear or a poppy come from hashes of its slot and row. No blade may lean further than the slots its neighbours search, or it would be cut off in mid air. The bend is the wind at the root, a steady lean plus two travelling swells and a gust front that sweeps the field every few seconds, plus the spring value at the root read from the strip texture and smoothed along the row. The blade's centreline leans by bend times height times the square of the distance up the blade, and the pixel's horizontal distance to it is divided by the slope's length so bent blades keep their width. Coverage is antialiased over a pixel. The strips are stepped twice a frame as damped springs with low damping; the hand applies a force proportional to its horizontal velocity plus a push away from its own x, weighted by a Gaussian in x and by whether its height falls between that row's roots and tips. Shading is light coming through: each leaf runs from green at the foot to straw at the tip and brightens toward the sun, with one half a step lighter than the other. An ear is up to sixteen husks in two ranks, each bright at its thin rim, with a bristle.",
       source: "src/effects/meadow",
     },
     accent: "#e0a24a",
@@ -1501,24 +1501,24 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     explanation: [
       { title: "Stand on the beach", body: "The camera stands a step up the sand looking out to sea, so every pixel below the horizon maps to a point on the ground, from the sand at your feet to the far water." },
       { title: "Roll the waves in", body: "Three waves cycle in turn. Each crest travels in, rises and breaks, then runs up the sand as swash at exactly the speed it arrived, slows to a stop and drains back, so the motion never jumps." },
-      { title: "Stand the faces up", body: "A breaking wave is drawn as a face rising off the sea: a glowing lip on top, whitewater pouring down it as the wave collapses, and its back hiding the water behind it. The face shrinks and fades into the swash as it comes ashore." },
+      { title: "Stand the faces up", body: "Each view ray is walked along the ground until it runs into a wave, so a breaker is a real ridge that hides the sea behind it, with a ragged glowing lip and light pouring down its face. It sinks into the swash as it comes ashore." },
       { title: "Remember the light", body: "A small texture holds how brightly the water glows, how wet the sand is, and the pointer's own trail. Each frame the glow fades, rides up and down with the swash, and is topped up wherever a wave breaks or the pointer moves." },
       { title: "Make it sparkle", body: "The glow is drawn as a soft haze plus single points of light: a fine grid of plankton, each with its own threshold, lights once the glow there is high enough and twinkles. Two turned grids keep the sparks from lining up." },
     ],
     rationale: {
       idea: "A beach at night where the breaking surf glows blue, and so does your touch.",
-      firstSeconds: "A starry sky over a black sea, and a wave rising and breaking with its whole lip lit electric blue, pouring light down its face and washing it up the sand while the next crest rolls in behind.",
+      firstSeconds: "The Milky Way over a black sea and one lit window on the headland, and a wave standing up along the whole beach, its face burning electric blue from the lip down before it washes light up the sand.",
       interaction: "The pointer stirs the water, and the plankton answer instantly with a trail of blue sparks that brightens the faster you move, drifts with the swash and fades over a couple of seconds. On wet sand a touch makes the stranded plankton sparkle, the way footsteps glow on a real bioluminescent beach.",
       headline: "The dark sand across the bottom third, the lower left included, and the starry sky above the horizon, both dim and nearly flat.",
       nearest: "Lido, the other water you touch. Lido is a sunlit pool seen from above whose caustics bend around a fingertip wake; here it is night at the shore, the sea is black until it is disturbed, and the light comes from the water itself.",
-      risks: "Waves that stop and restart would look mechanical, so the crest arrives at the speed the swash leaves with and the swash slows evenly. Glow that lingers too long turns into a blue wash, so surf light fades in under a second and only the pointer trail lasts longer. Smooth glow would look like paint, so it is broken into sparks that must not line up at 1:1. It is one small sim pass and one picture pass.",
+      risks: "Waves that stop and restart would look mechanical, so the crest arrives at the speed the swash leaves with and the swash slows evenly. Glow that lingers too long turns into a blue wash, so surf light fades in under a second and only the pointer trail lasts longer. Smooth glow would look like paint, so it is torn into foam lace and broken into sparks that must not line up at 1:1. It is one small sim pass and one picture pass.",
     },
     technical: {
       insight: "The sim only needs to hold a soft field of how much light there is; the sparkle that makes it read as living plankton is added at full resolution by thresholding that field per grid cell.",
       pipeline: [
         "cpu · pointer projected onto the ground, its segment since the last frame and smoothed speed; horizon height for wide or tall screens",
         "fragment · glow state, up to 560 px on the long edge, rgba16float ping-pong in screen space but worked out on the ground: surf glow, sand wetness and pointer trail, carried back along the swash and the pointer's drag, decayed, set off behind breaking fronts and along the pointer segment",
-        "fragment · stars, sand, wet sand mirroring the glow beyond it, sea with chop and horizon haze, foam lace, three wave faces with lip, pouring whitewater and back slope, glow haze plus two rotated spark grids, filmic tonemap",
+        "fragment · Milky Way and stars, headland, sand, wet sand mirroring the sky, rays run into three wave ridges with lit face and lip, foam lace, glow haze plus two rotated spark grids, filmic tonemap",
       ],
       techniques: [
         "ground-plane projection",
@@ -1529,7 +1529,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
         "shared WGSL module",
       ],
       notes:
-        "The camera is one unit above the sand with a focal length of one, so a pixel's height below the horizon gives the ground distance directly and its offset from centre gives the sideways position. The shore lives in a shared WGSL module used by both passes. Distance out to sea is measured from a waterline 4.2 units ahead that wanders with two sines. Each of three waves has a phase that varies slightly along the beach, so crests break in a run. For the first 62 percent of a cycle the crest travels in from 16 units out on a curve that slows it but arrives at exactly the speed the swash sets off with: twice the run-up height over the run-up time. The swash then decelerates evenly to the top of its run and drains back on a smoothstep, so position and speed are both continuous. Face height grows as the crest nears shore and shrinks to nothing before it lands. The picture finds a pixel's crest by guessing its position along the beach from the ground under the pixel, then correcting twice against the crest; it projects the crest's top, base and back, draws the nearest face that covers the pixel, and fades a face out as it shrinks. The sim traces each texel back along the swash speed and the pointer's drag on the ground and reprojects, so glow rides with the water. Surf glow decays in a third of a second on sand and under a second in water; the pointer trail sits in its own channel and lasts about twice as long. Sparks come from two rotated grids, about 3 and 5 pixels across, each cell holding a plankton with a random threshold and twinkle rate.",
+        "The camera is one unit above the sand with a focal length of one, so a pixel's height below the horizon gives the ground distance directly and its offset from centre gives the sideways position. The shore lives in a shared WGSL module used by both passes. Distance out to sea is measured from a waterline 3.3 units ahead that wanders with two sines. Each of three waves has a phase that varies slightly along the beach, so crests break in a run. For the first 62 percent of a cycle the crest travels in from 16 units out on a curve that slows it but arrives at exactly the speed the swash sets off with: twice the run-up height over the run-up time. The swash then decelerates evenly to the top of its run and drains back on a smoothstep, so position and speed are both continuous. Face height grows as the crest nears shore and shrinks to nothing before it lands. The picture walks each view ray over the ground against the wave profile, a steep front and a long back, and closes in where the ray first dips under it, so near waves cover far ones by themselves. The glow on a face is strongest at the lip and runs down it in ragged streaks. The sim traces each texel back along the swash speed and the pointer's drag on the ground and reprojects, so glow rides with the water. Surf glow decays in a third of a second on sand and under a second in water; the pointer trail sits in its own channel and lasts about twice as long. Sparks come from two rotated grids, about 3 and 5 pixels across, each cell holding a plankton with a random threshold and twinkle rate.",
       source: "src/effects/noctiluca",
     },
     accent: "#3ad4ff",
@@ -1545,40 +1545,40 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     name: "Kintsugi",
     published: "2026-11-17",
     category: "Ceramics",
-    tagline: "A broken black bowl you mend with liquid gold.",
+    tagline: "A broken blue bowl you mend with liquid gold.",
     summary:
-      "A broken black tenmoku bowl, mended with gold that flows molten along each fracture and cools to a polished bead. Touch near a crack to pour, and the lamp you carry glints along the gold.",
+      "A glazed bowl on dark walnut, broken and mended with gold. Touch near a crack and molten gold runs out along it, branches and cools to a raised, polished seam.",
     explanation: [
-      { title: "Break the bowl", body: "The fractures are the edges of a warped Voronoi pattern, with about a third of the edges left whole, so the breaks wander, branch and dead-end like a real break. A finer, fainter crazing pattern sits in the glaze but never carries gold." },
-      { title: "Let the gold run", body: "A texture marks which texels lie on a fracture. Each step, gold moves one texel along the fracture from its richest neighbour, losing a little, so a pour runs a fair way and then stops. Steps are uneven on purpose, so the front creeps rather than marches." },
-      { title: "Cool and fade", body: "Gold arrives hot: a heat value starts high where gold has just arrived and fades over a second or two, shading the bead from molten orange to polished gold. Set gold slowly sinks back over about half a minute." },
-      { title: "Light it like a product shot", body: "The bowl's curve reflects a long strip light as a band of gloss; the gold bead's normal comes from the slope of the distance to the fracture, so it reflects the strip and the pointer's lamp as a bright line along its crest." },
+      { title: "Throw the bowl", body: "The bowl is a curve seen from straight above. Glaze runs down that curve while it is hot, so it breaks rust brown on the rim, streaks through midnight blue and pools turquoise in the well." },
+      { title: "Break it", body: "The fractures are the edges of a warped Voronoi pattern, with about a third of the edges left whole, so the breaks wander, branch and dead-end like a real break. They stop at the rim." },
+      { title: "Let the gold run", body: "A texture marks which texels lie on a fracture. Each step, gold moves one texel along the fracture from its richest neighbour, losing a little, so a pour runs a fair way and then stops." },
+      { title: "Fit the shards", body: "No mended bowl is quite true. Every shard sits at its own small angle, so the window's reflection breaks where it crosses a seam." },
     ],
     rationale: {
-      idea: "A broken black bowl you mend with liquid gold.",
-      firstSeconds: "A glossy black glaze with a band of studio light across it, and molten gold already running out along a fracture, branching as it goes and cooling from orange to polished gold.",
-      interaction: "Touch near any crack and gold pours from your fingertip and runs off along the network, into branches you cannot see until the gold finds them. The pointer also holds a small lamp, so its glint slides along the gold and across the glaze as you move.",
-      headline: "The lower left: deep black glaze, where the bowl never pours on its own and only faint crazing and open cracks show.",
-      nearest: "Prism, the other Voronoi surface. Prism lights every cell as a faceted crystal; here only the cell edges matter, as fractures, and the subject is gold flowing through them over time.",
-      risks: "A plain Voronoi grid reads as tiles or cells, so the pattern is warped and a third of its edges are left unbroken. Gold that only ever accumulates would end in a fully gilded bowl, so it fades back slowly. The gold flow is three cheap one-texel steps a frame on a grid at most 960 across, and the fractures are worked out once and stored.",
+      idea: "A broken blue bowl you mend with liquid gold.",
+      firstSeconds: "A blue and rust bowl fills the right of the table, a window shining in its glaze, and molten gold is already running out along the breaks that are still open.",
+      interaction: "Touch near any crack and gold pours from your fingertip and runs off along the network, into branches you cannot see until the gold finds them. Your hand also carries a warm light that slides along the seams.",
+      headline: "The dark walnut boards on the left, all the way down to the lower left.",
+      nearest: "Ebru, the other craft you do with your hands on a surface. There every touch adds colour and moves the pattern; here the pattern is already in the clay, and the gold only finds it.",
+      risks: "A plain Voronoi grid reads as tiles, so the pattern is warped and a third of its edges are left unbroken. Gold that only ever builds up would end the story, so it sinks back over a minute and leaves cracks to fill again.",
     },
     technical: {
       insight: "Gold only has to move one texel at a time along a precomputed one-texel line, which turns a flowing liquid into a cheap max over eight neighbours.",
       pipeline: [
-        "fragment, once after each resize · fracture mask: texels within about one texel of a warped Voronoi edge",
+        "fragment, once after each resize · fracture mask: texels within about one texel of a warped Voronoi edge, inside the bowl",
         "fragment × 3 · gold flow, up to 960 px on the long edge, rgba16float ping-pong: gold taken from the richest fracture neighbour minus a loss per texel, heat for fresh gold, pours from the pointer and the bowl's own drip, slow fade",
-        "fragment · tenmoku glaze with pooled colour, iron specks and crazing, strip-light gloss on the bowl's curve, open grooves, raised gold bead from the fracture distance field shaded by the strip light and the pointer lamp, molten heat, filmic tonemap",
+        "fragment · walnut boards and the bowl's shadow, bowl curve, run and pooled glaze, crazing, window reflection tilted per shard, raised gold bead, molten heat, filmic tonemap",
       ],
       techniques: [
         "Voronoi edge distance",
         "domain warping",
         "cellular flow",
         "ping-pong simulation",
-        "environment reflection",
+        "planar window reflection",
         "distance-field bevel",
       ],
       notes:
-        "Fracture distance uses the exact two-pass Voronoi edge distance on a domain-warped grid of 3.6 cells per screen height; for each candidate edge a symmetric hash of the two cells decides whether that boundary broke, and unbroken ones are skipped, which leaves dead ends and long runs. The sim stores, per texel, the gold level, whether a fracture runs through it, and heat. The mask is computed only on the first step after a resize. Each of three steps a frame, a fracture texel takes the largest gold level among its fracture neighbours minus a fixed loss, on about four steps in five, so a full pour runs roughly half a screen height before it stops. Newly fed texels get heat that decays over 1.4 seconds; once cool, gold loses 1/45 of its level per second. The pointer pours wherever it is within a small radius, and when nobody touches the bowl it drips at a random spot away from the lower left every few seconds, three times quickly at the start. The picture reads the gold from the five by five texels around each pixel, so thin lines are not halved by filtering, and draws a bead whose height is a circle profile across the fracture distance and whose normal comes from that distance's slope.",
+        "Fracture distance uses the exact two-pass Voronoi edge distance on a domain-warped grid; for each candidate edge a symmetric hash of the two cells decides whether that boundary broke, and unbroken ones are skipped, which leaves dead ends and long runs. The search also returns which shard a pixel lies on. The sim stores, per texel, the gold level, whether a fracture runs through it, and heat. Each of three steps a frame, a fracture texel takes the largest gold level among its fracture neighbours minus a fixed loss, on about four steps in five, so the front creeps rather than marches. About half the seams are already mended when it opens. Newly fed texels get heat that decays over a second or two; once cool, gold sinks back over about a minute. The picture works out the bowl's slope from its profile, lays the glaze colours along the radius with streaks that run downhill, and mirrors a window of six panes, with every shard's normal turned a little its own way. The seam is a bead whose height is a circle profile across the fracture distance and whose normal comes from that distance's slope.",
       source: "src/effects/kintsugi",
     },
     accent: "#e0a64a",

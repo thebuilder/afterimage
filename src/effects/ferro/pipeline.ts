@@ -30,13 +30,13 @@ export function createFerro(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
 
       // Left alone, the magnet wanders a slow loop right of centre, clear of the title.
       // Same zoom as the shader: narrow screens see more of the plinth.
-      const zoom = Math.min(1, Math.max(0.55, aspect / 1.3))
+      const zoom = Math.min(1.18, Math.max(0.6, aspect / 1.15))
       const halfW = (0.5 * aspect) / zoom
-      const cx = Math.min(0.22, halfW * 0.24)
+      const cx = Math.min(0.22, halfW * 0.24) * Math.min(1, Math.max(0.15, aspect - 0.3))
       const swing = Math.min(0.12, halfW * 0.2)
       const idle: V2 = [cx + swing * Math.cos(t * 0.31), 0.04 + 0.09 * Math.sin(t * 0.47)]
       // The pointer, mapped onto the plinth through the tilted camera.
-      const hand: V2 = [((inputs.mouse[0] - 0.5) * aspect) / zoom, (0.5 - inputs.mouse[1]) / zoom / Math.sin(0.82) + 0.04]
+      const hand: V2 = [((inputs.mouse[0] - 0.5) * aspect) / zoom, (0.5 - inputs.mouse[1]) / zoom / Math.sin(0.66) + 0.04]
 
       hold = Math.max(inputs.pointer > 0.02 ? 1 : 0, hold - dt * 0.4)
       const w = hold * hold * (3 - 2 * hold)
