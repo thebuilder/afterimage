@@ -57,9 +57,15 @@ fn inks(i: i32, t: f32) -> array<vec3f, 2> {
   }
 }
 
+/// Slow folds that roll through the sheet wherever nothing holds it taut.
+fn folds(p: vec2f) -> f32 {
+  let t = view.time;
+  return 0.042 * sin(p.x * 3.3 + p.y * 2.1 + t * 0.35 + 1.1 * sin(p.y * 1.7 - t * 0.2)) + 0.020 * sin(p.y * 5.6 - p.x * 2.6 - t * 0.27);
+}
+
 /// Height of the skin at p, in screen heights, with the slack in it.
 fn skin(p: vec2f) -> f32 {
-  var h = 0.0016 * sin(p.x * 7.0 + p.y * 3.0 + view.time * 0.5) + 0.0013 * sin(p.y * 9.0 - p.x * 4.0 - view.time * 0.37);
+  var h = folds(p);
   for (var i = 0; i < COUNT; i++) {
     let s = view.swell[i];
     h += bump(p, s) * s.z * 0.92;
@@ -82,8 +88,11 @@ fn studio(r: vec3f) -> vec3f {
   let p = vec2f(uv.x * view.aspect, 1.0 - uv.y);
 
   // A slow current runs through the whole board, so it is never quite still.
-  let t = view.time;
-  var b = p + vec2f(0.005 * sin(p.y * 6.0 + t * 0.4), 0.005 * sin(p.x * 4.5 - t * 0.33));
+  // The print is carried by the folds: squares widen on the near slopes and
+  // narrow on the far ones.
+  let fe = 0.01;
+  let ff = folds(p);
+  var b = p + vec2f(folds(p + vec2f(fe, 0.0)) - ff, folds(p + vec2f(0.0, fe)) - ff) / fe * 0.24;
   for (var i = 0; i < COUNT; i++) { b = warp(b, view.swell[i]); }
 
   let N = view.rows;
@@ -166,6 +175,7 @@ fn studio(r: vec3f) -> vec3f {
   let r = reflect(vec3f(0.0, 0.0, -1.0), n);
   let fres = 0.11 + 0.60 * pow(1.0 - n.z, 4.0);
   col += studio(r) * fres * (0.45 + 0.55 * open) * mix(0.8, 1.0, ao);
+  col *= 0.60;
   // Fine grain in the rubber breaks the gloss up.
   col *= 0.97 + 0.06 * vnoise(p * 520.0);
 

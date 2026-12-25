@@ -15,20 +15,55 @@ export interface DecoupeSources {
  * one piece every few seconds, so the composition keeps rearranging itself.
  * Board units: x runs 0..aspect, y runs 0..1 up the screen.
  */
-const MAX = 16
-const START = 13
+const MAX = 20
+const START = 15
+const SHEETS = 9
+
+// The patchwork under the pieces, in parts of the screen: left, right,
+// bottom, top, colour. The corner under the headline is left bare.
+const WIDE: number[][] = [
+  [-0.02, 0.24, 0.6, 1.03, 8],
+  [0.225, 0.47, 0.52, 1.03, 11],
+  [0.73, 1.03, 0.6, 1.03, 0],
+  [0.455, 0.745, 0.66, 1.03, 12],
+  [0.79, 1.03, -0.03, 0.27, 2],
+  [0.53, 0.8, -0.03, 0.33, 9],
+  [0.75, 1.03, 0.25, 0.62, 1],
+  [0.52, 0.765, 0.31, 0.68, 10],
+]
+const TALL: number[][] = [
+  [-0.03, 0.46, 0.78, 1.03, 8],
+  [0.44, 1.03, 0.82, 1.03, 11],
+  [-0.03, 0.4, 0.55, 0.795, 1],
+  [0.7, 1.03, 0.58, 0.83, 0],
+  [0.38, 0.72, 0.56, 0.835, 12],
+  [-0.03, 0.52, 0.34, 0.56, 9],
+  [0.5, 1.03, 0.34, 0.59, 10],
+]
+// Inks for the pieces, and the grounds each would vanish into.
+const INKS = [7, 0, 2, 1, 7, 5, 3, 4, 7, 6, 0, 2]
+const CLASH: Record<number, number[]> = {
+  0: [0, 9],
+  1: [1, 12],
+  2: [2, 11],
+  3: [1, 12, 9],
+  4: [10, 0],
+  5: [0],
+  6: [1, 11, 12],
+  7: [13],
+}
 
 interface Piece {
   x: number
   y: number
   size: number
   turn: number
+  kind: number
   lobes: number
-  depth: number
-  stretch: number
+  body: number
+  reach: number
   colour: number
   seed: number
-  sharp: number
   lift: number
   liftV: number
   scale: number
@@ -48,6 +83,15 @@ function spring(x: number, v: number, target: number, k: number, c: number, h: n
   return [x + v * h, v]
 }
 
+function limb(x: number, y: number, ax: number, ay: number, bx: number, by: number, r0: number, r1: number): number {
+  const px = x - ax
+  const py = y - ay
+  const dx = bx - ax
+  const dy = by - ay
+  const h = Math.min(1, Math.max(0, (px * dx + py * dy) / (dx * dx + dy * dy)))
+  return Math.hypot(px - dx * h, py - dy * h) - (r0 + (r1 - r0) * h)
+}
+
 export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
   let seed = 7331
@@ -60,23 +104,33 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
   let colourTurn = 0
   let born = 0
 
+  // The colour of the sheet lying at a place.
+  const sheets: { x: number; y: number; w: number; h: number; turn: number; colour: number; seed: number }[] = []
+  function under(x: number, y: number): number {
+    for (let i = sheets.length - 1; i >= 0; i--) {
+      const q = sheets[i]
+      if (Math.abs(x - q.x) < q.w && Math.abs(y - q.y) < q.h) return q.colour
+    }
+    return 13
+  }
+
   function cut(x: number, y: number, size: number, grown: boolean): Piece {
-    const kind = rnd()
-    // Stars and suns, round flowers, long fronds like seaweed, and leaves.
-    const frond = kind < 0.25
-    const star = kind >= 0.25 && kind < 0.5
-    const leaf = kind >= 0.75
-    const p: Piece = {
+    // Branching weeds, oak leaves, flowers and many-rayed suns.
+    const pick = [0, 2, 0, 1, 3, 0, 1, 2][born % 8]
+    const weed = pick < 2
+    const ground = under(x, y)
+    while (CLASH[INKS[colourTurn % INKS.length]].includes(ground)) colourTurn++
+    return {
       x,
       y,
-      size,
-      turn: rnd() * Math.PI * 2,
-      lobes: leaf ? 2 : frond ? 6 + Math.floor(rnd() * 5) : star ? 5 + Math.floor(rnd() * 4) : 3 + Math.floor(rnd() * 5),
-      depth: leaf ? 0.35 + 0.2 * rnd() : frond ? 0.5 + 0.2 * rnd() : star ? 0.75 + 0.2 * rnd() : 0.22 + 0.3 * rnd(),
-      stretch: leaf ? 1.5 + 0.8 * rnd() : frond ? 1.8 + 0.6 * rnd() : 0.85 + 0.3 * rnd(),
-      colour: [0, 1, 2, 3, 4, 7, 6, 0, 1, 5, 4, 3][colourTurn++ % 12],
+      size: size * (weed ? 1.25 : 0.95),
+      turn: weed ? (rnd() - 0.5) * 2.2 : rnd() * Math.PI * 2,
+      kind: weed ? 0 : 1,
+      lobes: pick === 0 ? 5 + Math.floor(rnd() * 3) : pick === 1 ? 3 + Math.floor(rnd() * 2) : pick === 2 ? 5 + Math.floor(rnd() * 3) : 9 + Math.floor(rnd() * 4),
+      body: pick === 0 ? 0.075 : pick === 1 ? 0.2 + 0.05 * rnd() : pick === 2 ? 0.26 + 0.1 * rnd() : 0.4,
+      reach: pick === 0 ? 0.085 + 0.02 * rnd() : pick === 1 ? 0.15 : pick === 2 ? 0.62 : 0.5,
+      colour: INKS[colourTurn++ % INKS.length],
       seed: rnd(),
-      sharp: leaf ? 0.7 : star ? 2.5 + rnd() : frond ? 1.2 + rnd() : 0.5 + 0.5 * rnd(),
       lift: 0,
       liftV: 0,
       scale: grown ? 1 : 0,
@@ -85,7 +139,6 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
       tiltV: 0,
       born: born++,
     }
-    return p
   }
 
   // Where pieces may be laid: anywhere but the headline's corner.
@@ -96,7 +149,7 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
       const x = 0.06 * aspect + rnd() * 0.88 * aspect
       const y = 0.08 + rnd() * 0.84
       const wide = aspect > 1
-      const clear = wide ? x < 0.5 * aspect && y < 0.42 : y < 0.34
+      const clear = wide ? x < 0.56 * aspect && y < 0.5 : y < 0.38
       if (clear) continue
       // Prefer a spot with room round it, so pieces overlap a little, not pile up.
       let gap = 9
@@ -113,10 +166,14 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
   let laidFor = -1
   function layout(aspect: number) {
     pieces.length = 0
+    sheets.length = 0
+    for (const [l, r, b, t, colour] of aspect > 1 ? WIDE : TALL) {
+      sheets.push({ x: ((l + r) / 2) * aspect, y: (b + t) / 2, w: ((r - l) / 2) * aspect, h: (t - b) / 2, turn: (rnd() - 0.5) * 0.03, colour, seed: rnd() })
+    }
     const u = Math.min(1, aspect)
-    const count = Math.round(START * (0.55 + 0.45 * u))
+    const count = Math.round(START * (0.7 + 0.3 * u))
     for (let i = 0; i < count; i++) {
-      const size = (0.06 + 0.09 * rnd() * rnd() + 0.03 * rnd()) * (0.3 + 0.7 * u)
+      const size = (0.085 + 0.055 * rnd()) * (0.42 + 0.58 * u)
       const [x, y] = spot(aspect, size)
       pieces.push(cut(x, y, size, true))
     }
@@ -125,17 +182,31 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
 
   // Signed distance to a piece's outline, without the ragged edge.
   function dist(p: Piece, x: number, y: number): number {
-    const s = p.size * p.scale * (1 + 0.06 * p.lift)
+    const s = p.size * p.scale * (1 + 0.05 * p.lift)
     const dx = x - p.x
     const dy = y - p.y
     const a = p.turn + p.tilt
     const c = Math.cos(a)
     const n = Math.sin(a)
     const qx = (c * dx + n * dy) / s
-    const qy = (-n * dx + c * dy) / s / p.stretch
-    const th = Math.atan2(qy, qx)
-    const r = 0.62 + p.depth * (Math.pow(Math.abs(Math.cos(p.lobes * th * 0.5)), p.sharp) - 0.5)
-    return (Math.hypot(qx, qy) - r) * s * Math.min(1, p.stretch) * 0.7
+    const qy = (-n * dx + c * dy) / s
+    if (p.kind === 1) {
+      const th = Math.atan2(qy, qx)
+      const wob = Math.sin(th * 2 + p.seed * 31) * 0.5 + Math.sin(th * 3 - p.seed * 17) * 0.35
+      const r = p.body + p.reach * Math.pow(Math.abs(Math.cos(p.lobes * th * 0.5)), 0.75) * (1 + 0.22 * wob)
+      return (Math.hypot(qx, qy) - r) * s * 0.62
+    }
+    const px = qx - 0.1 * Math.sin(qy * 2.2 + p.seed * 20)
+    let d = limb(px, qy, 0, -0.95, 0, 0.72, p.body * 0.55, p.body)
+    const sg = px > 0 ? 1 : -1
+    const gap = 1.45 / p.lobes
+    for (let i = 0; i < p.lobes; i++) {
+      const y0 = -0.72 + (i + 0.5 + 0.18 * sg) * gap
+      const wave = 0.5 + 0.5 * Math.sin(i * 2.4 + sg * 1.7 + p.seed * 37)
+      const long = (0.3 + 0.42 * Math.sin(Math.PI * Math.min(1, Math.max(0, (y0 + 0.95) / 1.75)))) * (0.72 + 0.4 * wave)
+      d = Math.min(d, limb(px, qy, 0, y0, sg * long, y0 + long * (0.5 + 0.25 * wave), p.reach * 0.72, p.reach * (0.95 + 0.25 * wave)))
+    }
+    return d * s
   }
 
   let held: Piece | null = null
@@ -165,7 +236,7 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
     let over: Piece | null = null
     if (live) {
       for (let i = pieces.length - 1; i >= 0; i--) {
-        if (dist(pieces[i], mx, my) < 0.004) {
+        if (dist(pieces[i], mx, my) < 0.008) {
           over = pieces[i]
           break
         }
@@ -199,7 +270,7 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
       } else if (moved < 0.02) {
         // A tap on bare paper cuts a new piece there.
         const u = Math.min(1, aspect)
-        const p = cut(mx, my, (0.06 + 0.05 * rnd()) * (0.3 + 0.7 * u), false)
+        const p = cut(mx, my, (0.085 + 0.04 * rnd()) * (0.42 + 0.58 * u), false)
         p.lift = 0.6
         if (pieces.length >= MAX) {
           let oldest = 0
@@ -258,13 +329,21 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
       const p = pieces[i]
       if (!p) {
         a.push([0, 0, 0, 0])
-        b.push([1, 0, 1, 0])
+        b.push([1, 1, 0, 0])
         c.push([0, 0, 0, 1])
         continue
       }
       a.push([p.x, p.y, p.size, p.turn + p.tilt])
-      b.push([p.lobes, p.depth, p.stretch, p.colour])
-      c.push([Math.min(1.2, p.lift), p.seed, Math.max(0, p.scale), p.sharp])
+      b.push([p.kind, p.lobes, p.body, p.colour])
+      c.push([Math.min(1.2, p.lift), p.seed, Math.max(0, p.scale), p.reach])
+    }
+
+    const s: [number, number, number, number][] = []
+    const k: [number, number, number, number][] = []
+    for (let i = 0; i < SHEETS; i++) {
+      const q = sheets[i]
+      s.push(q ? [q.x, q.y, q.w, q.h] : [0, 0, 0, 0])
+      k.push(q ? [q.turn, q.colour, q.seed, 0] : [0, 0, 0, 0])
     }
 
     fx.set({
@@ -272,10 +351,12 @@ export function createDecoupe(setup: EffectSetup, src: DecoupeSources): EffectIn
         res: tgt.size,
         aspect,
         time: t,
-        cfg: [pieces.length, inputs.controls.shadow ?? 1, inputs.controls.grain ?? 1, 0],
+        cfg: [pieces.length, inputs.controls.shadow ?? 1, inputs.controls.grain ?? 1, sheets.length],
         a,
         b,
         c,
+        s,
+        k,
       },
     })
     frame.pass(tgt, fx)
