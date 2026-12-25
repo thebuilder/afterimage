@@ -26,7 +26,7 @@ struct View {
 @group(0) @binding(2) var<uniform> view: View;
 
 const SUN = vec2f(-0.55, 0.65);
-const WATER = vec3f(0.05, 0.085, 0.07);
+const WATER = vec3f(0.035, 0.165, 0.140);
 
 var<private> px: f32;
 
@@ -214,7 +214,7 @@ fn drawFish(f: i32, p0: vec2f, slope: vec2f, under: vec3f, sun: f32) -> vec3f {
     let eye = length(vec2f((s - 0.075) * L, abs(lat) - bodyHalf(0.075, W) * 0.62)) / (W * 0.12);
     c = mix(c, vec3f(0.02, 0.02, 0.025), clamp((1.0 - eye) * W * 0.12 / soft + 0.5, 0.0, 1.0));
     // Sun through the ripples dapples the back of a shallow fish.
-    c *= 0.88 + 0.28 * min(sun, 1.5) * (1.0 - depth) * view.light;
+    c *= 1.02 + 0.34 * min(sun, 1.5) * (1.0 - depth) * view.light;
     // Depth: deeper fish sink into the green.
     c = mix(c, WATER * 1.4, depth * 0.55) * (1.0 - 0.25 * depth);
     col = mix(col, c, cov);
@@ -325,12 +325,12 @@ fn itemShape(i: i32, p: vec2f) -> vec3f {
   let film = smoothstep(0.35, 0.8, vnoise(pb * 4.0 + 2.0) * 0.7 + (1.0 - inside) * 0.3);
   bottom = mix(bottom, vec3f(0.16, 0.2, 0.08), film * 0.6);
   // Seen through half a metre of water: softer, greener, flatter.
-  bottom = mix(bottom, vec3f(dot(bottom, vec3f(0.33))) * vec3f(0.8, 1.05, 0.85), 0.35);
+  bottom = mix(bottom, vec3f(dot(bottom, vec3f(0.33))) * vec3f(0.78, 1.10, 0.95), 0.25);
   // The pond deepens in places, and the stones fade into green.
   let deep = smoothstep(0.3, 0.75, vnoise(pb * 1.4 + 11.0));
   let caus = caustics(pb / 0.12 + slope * 1.6, t) + length(slope) * 0.8;
-  bottom *= (0.55 + caus * 1.3 * (1.0 - 0.5 * deep)) * (0.4 + 0.6 * light);
-  bottom = mix(bottom, vec3f(0.03, 0.06, 0.05), 0.2 + 0.5 * deep);
+  bottom *= (0.78 + caus * 1.75 * (1.0 - 0.45 * deep)) * vec3f(1.0, 1.03, 0.94) * (0.4 + 0.6 * light);
+  bottom = mix(bottom, vec3f(0.018, 0.150, 0.135), 0.16 + 0.52 * deep);
 
   // Shadows on the bottom: the fish, and what floats.
   var shade = 0.0;
@@ -354,7 +354,7 @@ fn itemShape(i: i32, p: vec2f) -> vec3f {
   let fres = 0.03 + 0.5 * pow(1.0 - n.z, 2.0);
   col = mix(col, sky, fres);
   let H = normalize(vec3f(SUN * 0.6, 1.0) + vec3f(0.0, 0.0, 1.0));
-  let glint = pow(max(dot(n, H), 0.0), 900.0) * 3.0 + pow(max(dot(n, H), 0.0), 120.0) * 0.08;
+  let glint = pow(max(dot(n, H), 0.0), 900.0) * 1.5 + pow(max(dot(n, H), 0.0), 120.0) * 0.08;
   col += vec3f(1.0, 0.96, 0.86) * glint * light * (1.0 - canopy * 0.8);
 
   // Floating on top: pads and leaves ride the ripples a little.
@@ -410,6 +410,7 @@ fn itemShape(i: i32, p: vec2f) -> vec3f {
 
   // A soft vignette, and dither.
   col *= 1.0 - 0.35 * smoothstep(0.3, 0.9, length((uv - 0.5) * vec2f(1.0, 1.1)) * 1.25);
+  col = 1.0 - exp(-col * 1.55 - col * col * 0.5);
   col = pow(col, vec3f(0.95));
   col += (hash21(uv * view.res) - 0.5) / 255.0;
   return vec4f(col, 1.0);
