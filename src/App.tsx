@@ -17,7 +17,7 @@ import { useMounted } from "@/lib/use-mounted"
 import { cn, prefersReducedMotion } from "@/lib/utils"
 
 const REPO = "https://github.com/thebuilder/afterimage"
-const BASE_TITLE = "Afterimage | One live experiment at a time"
+const BASE_TITLE = "Afterimage | Live pictures you can touch"
 
 /**
  * The registry is in publish order, so an effect's number is its position.

@@ -47,9 +47,9 @@ function siteUrl(): string {
 const escapeAttr = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
-const SITE_TITLE = "Afterimage | One live experiment at a time"
+const SITE_TITLE = "Afterimage | Live pictures you can touch"
 const SITE_DESCRIPTION =
-  "Interactive visual experiments rendered live in your browser, one at a time, with a new one most days. Shape it with the controls, or hide the interface and let it fill the screen."
+  "Interactive pictures drawn live in your browser, not played back as video. Drag them, hold them, or just move across them. A new one lands most days."
 
 interface PageMeta {
   title: string
