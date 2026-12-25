@@ -42,23 +42,24 @@ varying vec3 vW;
 void main() {
   vec2 p = vW.xz;
   float t = uTime;
-  float fw = length(fwidth(p)) * 0.7;
-  // Ten trains of waves with sharpened crests, from a slow chop to fine ripples.
-  // What is finer than a pixel is left out of the slope and kept as spread.
-  vec2 q = p + (vec2(vnoise(p * 0.31 + t * 0.05), vnoise(p * 0.31 + 17.0 - t * 0.04)) - 0.5) * 2.6;
+  vec2 px = dFdx(p), py = dFdy(p);
+  // Sixteen trains of waves running every which way, from a slow chop to fine
+  // ripples, a little sharp in the crest and gently bent so none runs on straight.
+  // What is finer than a pixel along its own run is left out of the slope and kept as spread.
+  vec2 q = p + (vec2(vnoise(p * 0.45 + t * 0.05), vnoise(p * 0.45 + 17.0 - t * 0.04)) - 0.5) * 0.9;
   vec2 g = vec2(0.0);
   float lost = 0.0;
-  float f = 0.62;
+  float f = 0.75;
   float a = 0.4;
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < 16; i++) {
     vec2 d = vec2(cos(a), sin(a));
     float ph = dot(q, d) * f + t * sqrt(f) * 1.5 + float(i) * 1.9;
-    float s = i < 4 ? 0.125 : 0.10;
-    float keep = 1.0 - smoothstep(0.7, 2.6, fw * f);
+    float s = 0.092;
+    float keep = 1.0 - smoothstep(0.7, 2.4, (abs(dot(px, d)) + abs(dot(py, d))) * f);
     float e = exp(1.6 * (sin(ph) - 1.0));
-    g += d * cos(ph) * (0.35 + 1.9 * e) * s * keep;
+    g += d * cos(ph) * (0.6 + 1.1 * e) * s * keep;
     lost += s * s * (1.0 - keep * keep);
-    f *= 1.46;
+    f *= 1.29;
     a += 2.399;
   }
   lost = sqrt(lost);
@@ -67,7 +68,7 @@ void main() {
   // Snell: below the critical angle nothing gets out and the surface is a mirror.
   float c = max(dot(v, n), 0.0);
   float k = 1.0 - 1.77 * (1.0 - c * c);
-  float soft = 0.16 + lost * 1.7;
+  float soft = 0.10 + lost * 1.6;
   float T = smoothstep(-soft, 0.34 + soft, k);
   vec3 rr = reflect(v, -n);
   // The mirror shows the lit floor and the blue between.
@@ -579,7 +580,7 @@ void main() {
   vec3 d = normalize(vD);
   // The sides are brighter than the eye sees them: a flank mirrors light that
   // reached it from every lit metre of water.
-  vec3 c = waterCol(d) * 1.6 + vec3(0.13, 0.20, 0.23) * smoothstep(-0.7, 0.35, d.y);
+  vec3 c = waterCol(d) * 1.6 + vec3(0.08, 0.13, 0.15) * smoothstep(-0.7, 0.35, d.y);
   float win = smoothstep(0.62, 0.8, d.y);
   c = mix(c, vec3(1.2, 1.9, 2.1) * 2.2, win);
   c += vec3(4.0) * pow(max(dot(d, -uSun), 0.0), 60.0);
@@ -592,7 +593,7 @@ void main() {
   envMat.dispose()
 
   // ---- Lights: one sun from above through the caustic net, a dim blue sky.
-  const sun = new THREE.DirectionalLight(new THREE.Color(0.75, 0.95, 1.0), 3.4)
+  const sun = new THREE.DirectionalLight(new THREE.Color(0.98, 0.98, 0.86), 3.5)
   sun.castShadow = true
   sun.shadow.mapSize.set(1024, 1024)
   const sc = sun.shadow.camera
@@ -618,8 +619,29 @@ void main() {
     for (let i = 0; i < p.count; i++) p.setY(i, floorY(p.getX(i), p.getZ(i)))
     sandGeo.computeVertexNormals()
   }
+  // The sand as it is drawn: between its grid points it is flat, not the smooth curve.
+  const sandY = (x: number, z: number) => {
+    const c = 170 / 240, u = (x + 85) / c, v = (z + 125) / c, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j
+    const h = (m: number, n: number) => floorY(m * c - 85, n * c - 125)
+    const [h00, h10, h01, h11] = [h(i, j), h(i + 1, j), h(i, j + 1), h(i + 1, j + 1)]
+    return a + b < 1 ? h00 + (h10 - h00) * a + (h01 - h00) * b : h11 + (h01 - h11) * (1 - a) + (h10 - h11) * (1 - b)
+  }
+  const meadow = (x: number, z: number) => fbm3(x * 0.16 + 2.0, 3.3, z * 0.16)
+  {
+    // How much sea grass stands on it, for the shade at its foot.
+    const p = sandGeo.attributes.position as THREE.BufferAttribute
+    const g = new Float32Array(p.count)
+    for (let i = 0; i < p.count; i++) g[i] = THREE.MathUtils.smoothstep(meadow(p.getX(i), p.getZ(i)), 0.43, 0.52) * (p.getX(i) > -7 && p.getX(i) < 0.5 && p.getZ(i) > 3 ? 0 : 1)
+    sandGeo.setAttribute("aGrass", new THREE.BufferAttribute(g, 1))
+  }
+  // Everything that stands on the sand: where, and how wide, for the dark round its foot.
+  const FEET = 17
+  const feet = Array.from({ length: FEET }, () => new THREE.Vector3(0, 0, 0))
   const sandMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.5, 0.46, 0.36), roughness: 0.95, metalness: 0, envMap: env, envMapIntensity: 0.25 })
-  underwater(sandMat, shared, {
+  underwater(sandMat, { ...shared, uFeet: { value: feet } }, {
+    vertexHead: "attribute float aGrass;\nvarying float vGr;",
+    vertexBegin: "vGr = aGrass;",
+    fragmentHead: `varying float vGr;\nuniform vec3 uFeet[${FEET}];`,
     colorFragment: /* glsl */ `
   float grain = vnoise(vCW.xz * 9.0) * 0.5 + vnoise(vCW.xz * 31.0) * 0.5;
   float patchy = vnoise(vCW.xz * 0.35);
@@ -632,7 +654,14 @@ void main() {
   vec2 so = vec2(hash12(si + 3.1), hash12(si + 7.7)) * 0.5 + 0.25;
   float fleck = step(0.90, sh) * smoothstep(0.30, 0.12, length((fract(sp) - so) * vec2(1.0, 1.7)));
   fleck *= 1.0 - smoothstep(0.15, 0.4, length(fwidth(sp)));
-  diffuseColor.rgb = mix(diffuseColor.rgb, sh > 0.96 ? vec3(0.75, 0.70, 0.62) : vec3(0.26, 0.21, 0.17), fleck * 0.7);`,
+  diffuseColor.rgb = mix(diffuseColor.rgb, sh > 0.96 ? vec3(0.75, 0.70, 0.62) : vec3(0.26, 0.21, 0.17), fleck * 0.7);
+  // Stones stand in their own shade, with a drift of coarse, dark litter round the foot.
+  float shade = 1.0;
+  for (int i = 0; i < ${FEET}; i++) {
+    float fd = length(vCW.xz - uFeet[i].xy) / max(uFeet[i].z, 0.01) + (vnoise(vCW.xz * 2.3) - 0.5) * 0.22;
+    shade *= mix(0.22, 1.0, smoothstep(0.86, 1.6, fd));
+  }
+  diffuseColor.rgb *= shade * mix(1.0, 0.34, vGr * (0.6 + 0.6 * vnoise(vCW.xz * 3.0)));`,
     normalFragment: /* glsl */ `
   {
     // Ripples across the dunes, bent by noise, faded below a pixel.
@@ -708,13 +737,15 @@ void main() {
   const farBall = ball(16)
   geos.push(fineBall, farBall)
   for (const [x, y, z, sx, sy, sz] of rocks) {
-    const m = new THREE.Mesh(rockGeometry(z > -5 && sx > 1 ? fineBall : farBall, r, sx, sy, sz), rockMat)
-    m.position.set(x, floorY(x, z) + y + sy * 0.1, z)
+    const m = new THREE.Mesh(rockGeometry(z > -5 && sx > 1 ? fineBall : farBall, r, sx, sy * 1.25, sz), rockMat)
+    // Widest at the sand or under it, so it is sunk in and not set down on top.
+    m.position.set(x, sandY(x, z) + y - sy * 0.36, z)
     m.rotation.y = r() * 6.28
     m.castShadow = true
     m.receiveShadow = true
     m.updateMatrixWorld()
     scene.add(m)
+    feet[stones.length].set(x, z, (sx + sz) * 0.47)
     stones.push(m)
   }
 
@@ -724,7 +755,7 @@ void main() {
   const ground = (x: number, z: number) => {
     drop.set(new THREE.Vector3(x, 9, z), new THREE.Vector3(0, -1, 0))
     const hit = drop.intersectObjects(stones, false)[0]
-    const y = floorY(x, z)
+    const y = sandY(x, z)
     return hit && hit.point.y > y ? { y: hit.point.y, n: hit.face!.normal.clone().transformDirection(hit.object.matrixWorld) } : { y, n: new THREE.Vector3(0, 1, 0) }
   }
   const brainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, envMap: env, envMapIntensity: 0.3 })
@@ -756,7 +787,8 @@ float maze(vec3 p) {
   const brains: [number, number, number][] = [
     [5.6, 3.5, 0.42], [-6.2, 4.6, 0.5], [2.3, 3.6, 0.3], [8.6, -2.6, 0.7], [-3.4, 2.2, 0.36], [-9.2, 2.2, 0.7], [0.6, -3.5, 0.5],
   ]
-  for (const [x, z, k] of brains) {
+  for (const spot of brains) {
+    const [x, z, k] = spot
     const g = farBall.clone()
     const p = g.attributes.position as THREE.BufferAttribute
     const col = new Float32Array(p.count * 3)
@@ -771,7 +803,9 @@ float maze(vec3 p) {
     g.computeVertexNormals()
     const m = new THREE.Mesh(g, brainMat)
     m.scale.setScalar(k)
-    m.position.set(x, ground(x, z).y + k * 0.12, z)
+    const at = ground(x, z)
+    m.position.set(x, at.y - k * 0.08, z)
+    if (at.y - sandY(x, z) < 0.05) feet[stones.length + brains.indexOf(spot)].set(x, z, k * 1.0)
     m.rotation.y = r() * 6.28
     m.castShadow = m.receiveShadow = true
     scene.add(m)
@@ -827,7 +861,7 @@ float maze(vec3 p) {
     const n = bladeGeo.attributes.normal as THREE.BufferAttribute
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i), side = p.getX(i) / 0.025
-      p.setX(i, p.getX(i) * Math.sqrt(Math.max(0.02, 1 - Math.pow(y, 5))) * (0.7 + 0.3 * Math.min(1, y * 3)))
+      p.setX(i, p.getX(i) * Math.sqrt(Math.max(0.02, 1 - Math.pow(y, 5))) * (0.45 + 0.55 * Math.min(1, y * 2.6)) * (1 - 0.35 * y))
       p.setZ(i, side * side * 0.008 + y * y * 0.18)
       const l = Math.hypot(side * 0.55, 1)
       n.setXYZ(i, (side * 0.55) / l, 0.25, 1 / l)
@@ -868,14 +902,14 @@ float maze(vec3 p) {
       tries++
       const x = -24 + r() * 44
       const z = -18 + r() * 28
-      const patchN = fbm3(x * 0.16 + 2.0, 3.3, z * 0.16)
+      const patchN = meadow(x, z)
       // Meadows with ragged edges; none on the boulders or under the title.
       if (patchN < 0.50 + r() * 0.05 || (x > -7 && x < 0.5 && z > 3)) continue
       if (rocks.some(([rx, , rz, sx, , sz]) => ((x - rx) / sx) ** 2 + ((z - rz) / sz) ** 2 < 0.9)) continue
       const hgt = 0.28 + r() * 0.35 + r() * 2.4 * Math.max(0, patchN - 0.48)
       e.set((r() - 0.5) * 0.3, r() * 6.28, (r() - 0.5) * 0.3)
       q.setFromEuler(e)
-      m.compose(new THREE.Vector3(x, floorY(x, z) - 0.14, z), q, new THREE.Vector3(0.8 + r() * 0.6, hgt, hgt))
+      m.compose(new THREE.Vector3(x, sandY(x, z) - 0.05, z), q, new THREE.Vector3(0.8 + r() * 0.6, hgt, hgt))
       grass.setMatrixAt(k++, m)
     }
     grass.count = k
@@ -942,7 +976,7 @@ float maze(vec3 p) {
   #ifdef USE_ENVMAP
   // Silver is a mirror: mostly it shows dark water, and now and then the sun.
   float lum = max(radiance.r, max(radiance.g, radiance.b));
-  radiance *= mix(0.42, 1.9, smoothstep(0.12, 0.9, lum));
+  radiance *= mix(0.34, 2.3, smoothstep(0.14, 0.9, lum));
   radiance *= 1.0 + vFlash * 2.5;
   #endif`,
   })
