@@ -19,6 +19,7 @@ struct View {
 @group(0) @binding(0) var plate: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> view: View;
+@group(0) @binding(3) var sky: texture_2d<f32>;
 
 fn palette(i: f32) -> vec3f {
   let k = i32(i) % 5;
@@ -47,27 +48,6 @@ fn cloud(p0: vec2f, oct: i32) -> f32 {
     a *= 0.52;
   }
   return s;
-}
-
-/// Gas and dust: glowing sheets with dark lanes torn through them.
-fn nebula(x: vec2f, sun: vec2f) -> vec3f {
-  let p = (x - sun) * 1.25;
-  let w = vec2f(cloud(p * 0.9 + 3.1, 3), cloud(p * 0.9 - 7.7, 3));
-  let q = p + w * 0.62;
-  let gas = cloud(q * 1.3 + vec2f(1.5, 4.0), 5);
-  let veil = cloud(q * 2.4 - vec2f(9.0, 2.0), 5);
-  let lane = 1.0 - abs(cloud(q * 1.7 + vec2f(20.0, 5.0), 5)) * 2.4;
-  let near = exp(-dot(p, p) * 1.1);
-  let body = smoothstep(-0.35, 0.65, gas + 0.55 * near - 0.12);
-  var c = vec3f(0.004, 0.007, 0.018);
-  c += vec3f(0.020, 0.125, 0.165) * body * (0.55 + 0.9 * smoothstep(-0.4, 0.6, veil));
-  c += vec3f(0.42, 0.105, 0.040) * pow(body, 2.2) * smoothstep(-0.25, 0.55, w.x + 0.25 * veil + 0.35 * near) * 0.95;
-  c += vec3f(0.55, 0.32, 0.13) * pow(body, 3.0) * near * 0.75;
-  c += vec3f(0.16, 0.035, 0.16) * smoothstep(0.0, 0.7, w.y - 0.2 * gas) * body * 0.7;
-  // Ionised fronts: bright thin edges where the gas turns.
-  c += vec3f(0.30, 0.42, 0.40) * pow(clamp(1.0 - abs(gas - 0.12) * 5.0, 0.0, 1.0), 4.0) * 0.22 * body;
-  c *= 1.0 - 0.80 * pow(clamp(lane, 0.0, 1.0), 3.0) * smoothstep(0.1, 0.8, body);
-  return c;
 }
 
 fn stars(x: vec2f, scale: f32, dens: f32, px: f32) -> vec3f {
@@ -100,7 +80,7 @@ fn filmic(x: vec3f) -> vec3f {
   let sun = view.mass[0].xy;
   let sr = view.mass[0].w;
 
-  var col = nebula(x, sun);
+  var col = textureSampleLevel(sky, samp, uv, 0.0).rgb;
   col += stars(x, 42.0, 0.55, px) + stars(x + 3.3, 19.0, 0.35, px) * 1.7 + stars(x + 8.1, 90.0, 0.5, px) * 0.6;
 
   // The sun's glow and its streamers.
@@ -124,11 +104,11 @@ fn filmic(x: vec3f) -> vec3f {
     let z = max(sb.z, 0.05);
     let sp = sb.xy / (0.55 + 0.45 * z);
     let g = cloud(sp * 3.2 + vec2f(t * 0.05, t * 0.02), 3);
-    let cell = 1.0 - abs(simplex2d(sp * 7.5 + g * 1.2 + vec2f(-t * 0.06, t * 0.09)));
-    let spot = smoothstep(0.30, 0.55, simplex2d(sp * 1.7 + vec2f(t * 0.02, 4.0)));
-    var f = mix(vec3f(2.6, 0.62, 0.10), vec3f(4.6, 2.7, 1.05), pow(z, 0.7));
-    f *= 0.62 + 0.55 * cell * cell + 0.45 * g;
-    f *= 1.0 - 0.62 * spot;
+    let cell = 0.5 + 0.5 * simplex2d(sp * 7.5 + g * 1.2 + vec2f(-t * 0.06, t * 0.09));
+    let spot = smoothstep(0.30, 0.55, simplex2d(sp * 2.3 + vec2f(t * 0.02, 4.0)));
+    var f = mix(vec3f(1.9, 0.36, 0.045), vec3f(3.3, 1.55, 0.42), pow(z, 0.7));
+    f *= 0.84 + 0.20 * cell + 0.30 * g;
+    f *= 1.0 - 0.34 * spot * spot;
     col = mix(col, f, sEdge);
   }
 

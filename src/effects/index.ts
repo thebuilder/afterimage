@@ -135,6 +135,7 @@ import { createRondo } from "./rondo/pipeline"
 import rondoScene from "./rondo/scene.wgsl"
 import { createPerihelion } from "./perihelion/pipeline"
 import perihelionDraw from "./perihelion/draw.wgsl"
+import perihelionSky from "./perihelion/sky.wgsl"
 import perihelionPresent from "./perihelion/present.wgsl"
 import { createVanish } from "./vanish/pipeline"
 import vanishScene from "./vanish/scene.wgsl"
@@ -2454,7 +2455,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("gravity", "Gravity", 0.5, 2, 0.01, 1),
       ctl("exposure", "Exposure", 0.4, 2.5, 0.01, 1),
     ],
-    create: (setup) => createPerihelion(setup, { draw: perihelionDraw, present: perihelionPresent }),
+    create: (setup) => createPerihelion(setup, { draw: perihelionDraw, sky: perihelionSky, present: perihelionPresent }),
   },
   {
     id: "vanish",

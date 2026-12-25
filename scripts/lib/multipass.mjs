@@ -128,7 +128,7 @@ export function multipassSpecs(gpu, tgt) {
     perihelion: async () => {
       const { createPerihelion } = await import(path.join(root, "src/effects/perihelion/pipeline.ts"))
       return createPerihelion({ gpu, target: tgt, quality: 1 }, {
-        draw: await load("src/effects/perihelion/draw.wgsl"),
+        draw: await load("src/effects/perihelion/draw.wgsl"), sky: await load("src/effects/perihelion/sky.wgsl"),
         present: await load("src/effects/perihelion/present.wgsl"),
       })
     },

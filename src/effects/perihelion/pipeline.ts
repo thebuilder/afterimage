@@ -1,15 +1,16 @@
-import { effect, pingPong, sampler } from "vgpu"
+import { effect, pingPong, sampler, target as makeTarget } from "vgpu"
 import type { Frame, Target } from "vgpu"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface PerihelionSources {
   readonly draw: Wgsl
+  readonly sky: Wgsl
   readonly present: Wgsl
 }
 
 /**
- * Two passes over a long exposure plate. Here live the masses and the
+ * Two passes over a long exposure plate, and a sky painted once. Here live the masses and the
  * comets. Three masses drift very slowly; up to twelve comets fall round
  * them under plain inverse-square gravity, stepped many times a frame, and
  * each frame's flight becomes a segment of light on the plate. A comet
@@ -62,6 +63,9 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
   const plate = pingPong(gpu, w0, h0, { format: "rgba16float" })
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" })
   const draw = effect(gpu, src.draw)
+  const sky = effect(gpu, src.sky)
+  const night = makeTarget(gpu, { size: [w0, h0], format: "rgba16float" })
+  let painted = false
   const present = effect(gpu, src.present, { set: { samp: linear } })
   let lastDims: readonly [number, number] = [w0, h0]
 
@@ -248,8 +252,15 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
         head.push(c && c.alive ? [c.x, c.y, smooth(0, 0.3, c.age) * (1 - smooth(22, 26, c.age)), c.hue] : [0, 0, 0, 0])
       }
 
+      if (!painted) {
+        painted = true
+        sky.set({ sky: { sun: [ms[0][0], ms[0][1]], aspect, _p: 0 } })
+        frame.pass(night, sky)
+      }
+
       present.set({
         plate: plate.read.color,
+        sky: night.color,
         view: {
           res: tgt.size,
           aspect,
@@ -269,9 +280,11 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       lastDims = [w, h]
       plate.read.resize([w, h])
       plate.write.resize([w, h])
+      night.resize([w, h])
+      painted = false
     },
     dispose() {
-      release(plate.read, plate.write)
+      release(plate.read, plate.write, night)
     },
   }
 }
