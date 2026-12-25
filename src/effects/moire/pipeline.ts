@@ -21,16 +21,16 @@ export function layout(aspect: number): { base: V2; radius: number } {
   const halfW = 0.5 * aspect
   // Narrow screens let the discs run off the right edge rather than shrink.
   const narrow = aspect < 0.9
-  const radius = narrow ? Math.max(halfW * 1.36, 0.28) : Math.min(0.43, halfW * 0.8)
-  const x = narrow ? halfW * 0.42 : Math.max(0, halfW - radius - 0.045)
-  const y = narrow ? 0.09 : 0.01
+  const radius = narrow ? Math.max(halfW * 1.16, 0.25) : Math.min(0.43, halfW * 0.8)
+  const x = narrow ? halfW * 0.2 : Math.max(0, halfW - radius - 0.045)
+  const y = narrow ? 0.05 : 0.01
   return { base: [x, y], radius }
 }
 
 export function createMoire(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
   const { gpu, target } = setup
   const fx = effect(gpu, wgsl, {
-    set: { params: { res: target.size, base: [0.3, 0], top: [0.3, 0], radius: 0.43, time: 0, press: [0, 0, 0, 9], pitch: 0.0092, scale: 1, spin: 0 } },
+    set: { params: { res: target.size, base: [0.3, 0], top: [0.3, 0], radius: 0.43, time: 0, press: [0, 0, 0, 9], pitch: 0.0068, scale: 1, spin: 0 } },
   })
 
   let top: V2 | null = null
@@ -88,7 +88,7 @@ export function createMoire(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           time: t,
           press: [at[0], at[1], press, since],
           spin: (t * 0.0016) % 1,
-          pitch: 0.0092 / (inputs.controls.pitch ?? 1),
+          pitch: 0.0068 / (inputs.controls.pitch ?? 1),
           scale: inputs.controls.scale ?? 1.02,
         },
       })

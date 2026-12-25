@@ -266,18 +266,18 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let cold = max(dot(n, normalize(vec3f(0.85, 0.45, -0.38))), 0.0);
     let sky = 0.5 + 0.5 * n.y;
     // Hollows see less of the room.
-    let hollow = clamp(0.35 + 0.65 * sdf(pos + n * 0.09, turn) / (0.09 * 0.62), 0.2, 1.0);
+    let hollow = pow(clamp(sdf(pos + n * 0.07, turn) / (0.07 * 0.62), 0.0, 1.0), 1.5) * 0.85 + 0.15;
     let warm = (diff * 1.18 * fall + spec * 0.38) * lampK;
     let cool = (cold * 0.62 + sky * 0.055 + 0.020) * hollow;
     // Rolled off at the top, so the brightest side still has form in it.
-    let raw = warm * mix(1.0, hollow, 0.6) + cool;
-    let v = 1.12 * (1.0 - exp(-raw * 1.12));
+    let raw = warm * mix(1.0, hollow, 0.85) + cool;
+    let v = 1.15 * pow(1.0 - exp(-raw * 1.15), 1.35);
     let rim = 1.0 - abs(dot(n, rd));
     // The ramp is laid out so equal steps of light look like equal steps of ink.
     let lvl = floor(pow(v, 0.80) * RAMP * 0.94 + churn);
     let share = warm / max(warm + cool, 1e-3);
     ink = mix(COLD, TYPE, smoothstep(0.10, 0.75, share));
-    ink = mix(ink, EMBER, smoothstep(0.26, 0.62, spec * lampK) * 0.9);
+    ink = mix(ink, EMBER, smoothstep(0.34, 0.75, spec * lampK) * 0.75 * smoothstep(0.215, 0.180, pos.y));
     if (rim > 0.80 && v > 0.10) {
       // Silhouette: a stroke along the contour, picked from the screen normal.
       let a = atan2(n.y, n.x);
@@ -289,6 +289,13 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
       bright = 0.26 + 0.95 * smoothstep(0.0, 1.0, v);
     }
     haze = ink * v * v * 0.125;
+    // On a tall screen the bust thins out into the dark instead of ending.
+    let ebb = smoothstep(-0.98, -0.62, pos.y + (h0 - 0.5) * 0.22);
+    if (aspect < 0.9) {
+      bright *= ebb;
+      haze *= ebb;
+      if (ebb < h0) { id = 99u; }
+    }
   } else {
     // The wall behind: lit only where the lamp reaches it and the head does not block it.
     let tw = (-1.1 - ro.z) / rd.z;
@@ -299,7 +306,7 @@ fn shadow(ro: vec3f, rd: vec3f, maxT: f32, t: f32) -> f32 {
     let pool = lampK * exp(-lat * lat * 0.62);
     let sh = shadow(w, toL / dist, dist, turn);
     let v = pool * mix(0.05, 1.0, sh);
-    let lvl = floor(v * 5.6 + churn * 0.6 - 0.55 + 2.5 * ring);
+    let lvl = floor(v * 5.6 + (h0 - 0.5) * 1.5 + churn * 0.6 - 0.55 + 2.5 * ring);
     ink = mix(vec3f(0.80, 0.47, 0.27), TYPE, smoothstep(0.2, 1.0, v));
     if (lvl >= 0.0) {
       id = u32(min(lvl, 6.0));

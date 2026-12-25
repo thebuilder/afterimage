@@ -58,8 +58,8 @@ const STEPS: i32 = 24;
   }
   // Ink pools where the pen slows, so turns and the dying middle draw darker.
   let slow = clamp(0.0016 / max(speed * f32(STEPS), 1e-5), 0.0, 1.0);
-  let w = (0.50 + 0.45 * slow) * px * draw.weight + 0.00050 * draw.weight;
-  let cover = smoothstep(w + px * 0.80, w - px * 0.80, best);
+  let w = (0.62 + 0.40 * slow) * px * draw.weight + 0.00050 * draw.weight;
+  let cover = smoothstep(w + px * 1.0, w - px * 1.0, best);
   // A bead of ink stands round, and crosses over the lines already there.
   let bead = cover * (0.62 + 0.38 * sqrt(max(1.0 - pow(best / (w + px), 2.0), 0.0)));
   ink += bead * (0.60 + 0.30 * slow) * (1.0 - 0.42 * min(ink, 1.4));

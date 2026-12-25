@@ -38,6 +38,10 @@ export function createFerro(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
       // The pointer, mapped onto the plinth through the tilted camera.
       const hand: V2 = [((inputs.mouse[0] - 0.5) * aspect) / zoom, (0.5 - inputs.mouse[1]) / zoom / Math.sin(0.66) + 0.04]
 
+      // The pool stays on the table, whatever the screen's shape.
+      const reach = Math.max(0.02, halfW - 0.3)
+      hand[0] = Math.max(-reach, Math.min(reach, hand[0]))
+
       hold = Math.max(inputs.pointer > 0.02 ? 1 : 0, hold - dt * 0.4)
       const w = hold * hold * (3 - 2 * hold)
       const want: V2 = [idle[0] + (hand[0] - idle[0]) * w, idle[1] + (hand[1] - idle[1]) * w]

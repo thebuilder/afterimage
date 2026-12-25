@@ -121,7 +121,7 @@ export function createHarmonograph(setup: EffectSetup, src: HarmonographSources)
       // Where the drawing sits: right of centre on a wide screen, clear of the
       // title; centred and a little high on a narrow one.
       const wide = Math.min(1, Math.max(0, (aspect - 0.9) / 0.4))
-      const radius = Math.min(0.41, aspect * 0.5)
+      const radius = Math.min(0.41, aspect * 0.455)
       const centre: V4 = [wide * Math.min(0.2 * aspect, 0.5 * aspect - radius - 0.03), 0.10 * (1 - wide), 0, 0]
 
       // Each sheet has its own ratios, phases and a slight detune between the

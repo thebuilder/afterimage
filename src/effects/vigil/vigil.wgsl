@@ -57,8 +57,8 @@ fn spill(row: i32, s: vec2f, squash: f32) -> vec3f {
 
 /// A flame standing on its wick at the origin; `q` in cup radii.
 fn flame(q: vec2f, c: vec4f, seed: f32, blur: f32) -> vec3f {
-  let H = 1.55 * (0.35 + 0.65 * min(c.y, 1.0)) * (1.0 + 0.35 * max(c.y - 1.0, 0.0));
-  let u = (q.y + 0.10) / H;
+  let H = (1.12 + 0.62 * fract(seed * 7.3)) * (0.35 + 0.65 * min(c.y, 1.0)) * (1.0 + 0.35 * max(c.y - 1.0, 0.0));
+  let u = (q.y + 0.24) / H;
   if (u < -0.6 || u > 2.2) { return vec3f(0.0); }
   let uc = clamp(u, 0.0, 1.0);
   let t = params.time + seed * 40.0;
@@ -71,8 +71,8 @@ fn flame(q: vec2f, c: vec4f, seed: f32, blur: f32) -> vec3f {
   let body = exp(-k * k * 1.5) * ends;
   let core = exp(-k * k * 4.0) * smoothstep(0.10, 0.36, u) * (1.0 - smoothstep(0.46, 0.86, u));
   let blue = exp(-k * k * 2.0) * smoothstep(-0.10, 0.02, u) * (1.0 - smoothstep(0.06, 0.26, u)) * (1.0 - min(blur * 3.0, 1.0));
-  var col = mix(vec3f(1.0, 0.34, 0.05), vec3f(1.0, 0.56, 0.16), uc) * body * 3.6;
-  col += vec3f(1.0, 0.84, 0.54) * core * 6.5;
+  var col = mix(vec3f(1.0, 0.27, 0.030), vec3f(1.0, 0.46, 0.10), uc) * body * 2.9;
+  col += vec3f(1.0, 0.80, 0.46) * core * 4.6;
   col = mix(col, vec3f(0.12, 0.26, 1.0) * 1.2, blue * 0.75);
   return col * smoothstep(0.02, 0.35, c.y);
 }
@@ -111,15 +111,15 @@ fn brass(p: vec2f) -> vec3f {
   let wq = vec2f(abs(s.x + 0.36 * min(aspect, 1.4)), s.y - 0.40);
   let arch = max(wq.x - 0.085, select(-1.0, length(vec2f(wq.x + 0.09, wq.y)) - 0.175, wq.y > 0.0));
   let bars = 1.0 - 0.8 * max(smoothstep(0.012, 0.0, wq.x), smoothstep(0.90, 1.0, abs(fract(wq.y * 9.0) - 0.5) * 2.0));
-  col += vec3f(0.018, 0.040, 0.085) * smoothstep(0.022, -0.022, arch) * bars * step(-0.32, wq.y);
+  col += vec3f(0.018, 0.040, 0.085) * smoothstep(0.022, -0.022, arch) * bars * smoothstep(-0.62, -0.10, wq.y);
   for (var i = 0; i < 22; i++) {
     let f = f32(i);
     let h1 = hash21(vec2f(f, 1.3));
     let h2 = hash21(vec2f(f, 7.9));
-    let r = 0.012 + 0.014 * h2;
+    let r = 0.007 + 0.017 * h2;
     let at = vec2f((h1 - 0.5) * 2.3, last.x + 0.17 + 0.17 * h2 * h2 + 0.02 * floor(h1 * 5.0));
     let d = length(s - at) / r;
-    let disc = smoothstep(1.12, 0.88, d) * (0.62 + 0.38 * smoothstep(0.4, 0.95, d));
+    let disc = smoothstep(1.25, 0.70, d) * (0.80 + 0.20 * smoothstep(0.4, 0.95, d));
     let live = 0.75 + 0.25 * vnoise(vec2f(t * 2.4 + f * 5.0, f));
     col += mix(vec3f(1.0, 0.16, 0.05), vec3f(1.0, 0.52, 0.17), step(0.45, fract(h1 * 7.0))) * disc * live * (0.09 + 0.20 * h1);
   }
@@ -172,8 +172,8 @@ fn brass(p: vec2f) -> vec3f {
     let L = c.y * flick;
     let q = vec2f((u - f32(c0)) * SPACING * r.y / R, y);
     let bl = blur / R;
-    let level = 0.62 + 0.45 * seed;
-    let wick = level + 0.34;
+    let level = 0.72 + 0.42 * seed;
+    let wick = level + 0.22;
     let tint = glassOf(row, c0);
 
     let wide = mix(0.84, 1.0, smoothstep(0.0, TALL, q.y)) + 0.03 * smoothstep(0.16, 0.0, q.y);
@@ -197,7 +197,8 @@ fn brass(p: vec2f) -> vec3f {
       // Flutes pressed into the glass bend what is behind them.
       let ang = asin(clamp(xr, -0.999, 0.999));
       let flute = sin(ang * 18.0) * (1.0 - min(bl * 5.0, 1.0)) * smoothstep(TALL - 0.35, TALL - 0.60, q.y) * smoothstep(0.02, 0.25, q.y);
-      let bend = vec2f(q.x * 0.92 + 0.085 * flute * curve, q.y);
+      // Straight ahead the glass is nearly flat, so the flame itself stays whole.
+      let bend = vec2f(q.x * 0.92 + 0.085 * flute * curve * smoothstep(0.10, 0.45, abs(q.x)), q.y);
       let path = min(0.75 + 0.55 / max(curve, 0.28), 2.4);
       let stain = pow(tint, vec3f(path));
 
@@ -206,8 +207,9 @@ fn brass(p: vec2f) -> vec3f {
       let near = exp(-dot(d, d) * 1.5);
       let hot = exp(-dot(d, d) * 5.0);
       // A dark glass lets the lights behind it through, stained.
-      var body = col * pow(tint, vec3f(0.5)) * (0.30 + 0.45 * curve) * (1.0 - 0.75 * min(L, 1.0));
-      body += stain * L * (0.050 + 0.66 * near + 1.7 * hot);
+      var body = col * pow(tint, vec3f(0.5)) * (0.10 + 0.20 * curve) * (1.0 - 0.75 * min(L, 1.0));
+      body += tint * total * (0.020 + 0.030 * curve) * (1.0 - min(L, 1.0));
+      body += stain * L * (0.045 + 0.62 * near + 0.75 * hot);
       body += tint * other * 0.050 * (0.4 + 0.6 * abs(xr));
       // The wax: a pale block in the lower half that takes the glow in and
       // lets it die away toward the foot, with the bright pool on top.
@@ -215,7 +217,7 @@ fn brass(p: vec2f) -> vec3f {
       let poolFront = level - e * 0.72 * sqrt(max(1.0 - pow(bend.x / 0.9, 2.0), 0.0));
       let inWax = smoothstep(poolFront + aa * 2.0, poolFront - aa * 2.0, q.y);
       let sunk = max(poolFront - q.y, 0.0);
-      let wax = stain * (L * (1.05 * exp(-sunk * 3.4) + 0.075) * (0.55 + 0.45 * curve) + other * 0.045 + 0.050 * total);
+      let wax = stain * (L * (1.05 * exp(-sunk * 3.4) + 0.075) * (0.55 + 0.45 * curve) + other * 0.045 + 0.150 * total * (0.35 + 0.65 * curve)) + vec3f(0.030, 0.020, 0.013) * total * curve * (1.0 - min(L, 1.0));
       body = mix(body, wax, inWax * 0.92);
       let onPool = smoothstep(pool + aa * 2.0, pool - aa * 2.0, q.y) * (1.0 - inWax);
       body = mix(body, stain * (L * 2.4 * exp(-abs(bend.x) * 1.8) + 0.060 * total), onPool * 0.8);
@@ -248,7 +250,7 @@ fn brass(p: vec2f) -> vec3f {
       body = mix(body, inside, mouth);
       let rimF = exp(-pow((q.y - front) / (0.028 + aa * 0.7), 2.0));
       let rimB = exp(-pow((q.y - back + 0.02) / (0.022 + aa * 0.7), 2.0));
-      body += mix(tint, vec3f(1.0, 0.72, 0.42), 0.6) * (rimF * 1.15 + rimB * 0.6) * (0.75 * L * (0.35 + 0.65 * curve) + 0.10 * other + 0.045 * total * (1.0 - min(L, 1.0)));
+      body += mix(tint, vec3f(1.0, 0.72, 0.42), 0.6) * (rimF * 1.15 + rimB * 0.6) * (0.75 * L * (0.35 + 0.65 * curve) + 0.10 * other + 0.120 * total * (1.0 - min(L, 1.0)));
       // Edges of glass go dark, then catch one thin line of light.
       body *= 1.0 - 0.55 * smoothstep(0.80, 0.98, abs(xr)) * (1.0 - mouth);
       col = mix(col, body, inCup);
@@ -259,7 +261,7 @@ fn brass(p: vec2f) -> vec3f {
       let cc = candle(row, c0 + k);
       let at = vec2f(q.x - f32(k) * SPACING * r.y / R, y);
       let sd = hash21(vec2f(f32(c0 + k) + 0.5, f32(row) + 11.0));
-      let w2 = 0.62 + 0.45 * sd + 0.34;
+      let w2 = 0.72 + 0.42 * sd + 0.22;
       if (at.y > TALL + e * sqrt(max(1.0 - at.x * at.x, 0.0)) - 0.02 || abs(at.x) > 1.0) {
         col += flame(vec2f(at.x, at.y - w2), cc, sd, bl);
       }

@@ -111,7 +111,7 @@ fn height(p: vec2f) -> f32 {
 fn under(p: vec3f) -> f32 {
   let rel = p.xy - params.magnet;
   let away = rel * (1.0 - 0.55 * dot(rel, rel) * 8.0);
-  return height(p.xy - away * p.z * 1.9 * clamp(params.field, 0.0, 1.5)) - p.z;
+  return height(p.xy - away * p.z * 1.65 * clamp(params.field, 0.0, 1.5)) - p.z;
 }
 
 /// The yellow lacquer under a lamp, without anything on it.
@@ -132,17 +132,19 @@ fn env(at: vec3f, r: vec3f, rough: f32) -> vec3f {
   // Two tall strips stand on the table itself, so they and their own mirror
   // image run the whole height of every spike.
   let bearing = atan2(r.y, r.x);
-  let strips = vec3f(0.70, 0.86, 1.0) * panel(vec2f(abs(bearing) - 2.72, abs(r.z) - 0.35), vec2f(0.15, 0.42), 0.05 + rough) * 2.6 +
-    vec3f(1.0, 0.92, 0.80) * panel(vec2f(bearing + 0.62, abs(r.z) - 0.30), vec2f(0.055, 0.42), 0.035 + rough) * 2.2;
+  let strips = vec3f(0.70, 0.86, 1.0) * panel(vec2f(abs(bearing) - 2.72, abs(r.z) - 0.35), vec2f(0.17, 0.42), 0.09 + rough) * 1.9 +
+    vec3f(1.0, 0.92, 0.80) * panel(vec2f(bearing + 0.62, abs(r.z) - 0.30), vec2f(0.100, 0.42), 0.085 + rough) * 1.5;
   if (r.z < 0.0) {
     let hit = at.xy + r.xy * (at.z / max(-r.z, 0.03));
-    return table(hit) * 0.62 * (0.25 + 0.75 * smoothstep(-0.05, 0.12, fluid(hit))) + strips * 0.8;
+    return table(hit) * 0.27 * (0.25 + 0.75 * smoothstep(-0.05, 0.12, fluid(hit))) + strips * 0.8;
   }
-  var c = mix(vec3f(0.60, 0.26, 0.02), vec3f(0.010, 0.010, 0.014), smoothstep(-0.02, 0.32, r.z));
+  var c = mix(vec3f(0.24, 0.105, 0.010), vec3f(0.008, 0.008, 0.012), smoothstep(-0.02, 0.22, r.z));
   let w = r.xy / max(r.z, 0.05);
   let main = w - vec2f(-0.35, 1.05);
-  let rib = 0.72 + 0.28 * smoothstep(0.03, 0.07 + rough, abs(fract(main.x * 2.2) - 0.5));
-  c += vec3f(1.0, 0.97, 0.92) * panel(main, vec2f(0.78, 0.46), 0.10 + rough) * rib * 5.2;
+  // Its diffuser is brightest over the bulbs and dies away toward the frame.
+  let bulb = 0.10 + 1.20 * exp(-dot(main * vec2f(1.25, 2.1) - vec2f(0.25, 0.30), main * vec2f(1.25, 2.1) - vec2f(0.25, 0.30)) * 1.7);
+  let rib = 0.55 + 0.45 * smoothstep(0.02, 0.10 + rough, abs(fract(main.x * 1.92) - 0.5));
+  c += vec3f(1.0, 0.97, 0.92) * panel(main, vec2f(0.78, 0.46), 0.16 + rough) * rib * bulb * 4.2;
   return c + strips;
 }
 
@@ -217,7 +219,9 @@ fn skin(pos: vec3f, rd: vec3f, px: f32) -> vec3f {
     var hit = -1.0;
     if (busy) { hit = seek(ro, rd, 0.0, TOP / sa, 96); }
     if (hit >= 0.0 && ro.z + rd.z * hit > 0.0008) {
-      sum += min(skin(ro + rd * hit, rd, px), vec3f(5.0));
+      // Averaged as the eye will see it, so one bright look cannot win the pixel.
+      let c = skin(ro + rd * hit, rd, px);
+      sum += c / (1.0 + max(c.r, max(c.g, c.b)));
       continue;
     }
     // The lacquer: lit pigment under a clear coat.
@@ -232,14 +236,14 @@ fn skin(pos: vec3f, rd: vec3f, px: f32) -> vec3f {
     let mr = normalize(vec3f(orange, ca, sa + orange));
     let fres = 0.045 + 0.955 * pow(1.0 - sa, 3.4);
     var seen = vec3f(0.020, 0.018, 0.018) + vec3f(1.0, 0.95, 0.88) * panel(ground.xy - vec2f(-0.62, 0.62), vec2f(0.34, 0.11), 0.20) * 2.4;
-    if (f < 0.24 && f > 0.0) {
-      let h2 = seek(ground.xyz + vec3f(0.0, 0.0, 0.0006), mr, 0.002, 0.30, 34);
-      if (h2 > 0.0) { let near = smoothstep(0.30, 0.02, h2); seen = mix(seen, vec3f(0.012), near); col *= 1.0 - 0.34 * near; }
-    }
+    let behind = smoothstep(0.10, 0.0, fluid(ground.xy + mr.xy * 0.09));
+    seen = mix(seen, vec3f(0.012), behind);
+    col *= 1.0 - 0.26 * behind;
     col = mix(col, seen, fres);
-    sum += col;
+    sum += col / (1.0 + max(col.r, max(col.g, col.b)));
   }
   var col = sum / f32(count);
+  col /= max(1.0 - max(col.r, max(col.g, col.b)), 0.05);
   col = filmic(col * 1.05);
   col = pow(col, vec3f(1.0 / 1.5));
   col *= 1.0 - 0.34 * smoothstep(0.45, 1.05, length((uv - 0.5) * vec2f(1.1, 1.0)));

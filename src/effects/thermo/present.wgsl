@@ -52,7 +52,7 @@ fn crease(p: vec2f, a: f32, at: f32, high: f32) -> f32 {
 /// Height of the film: it has been folded in quarters and opened again, with
 /// one bad crease from a careless hand, and it bellies a little in between.
 fn film(p: vec2f) -> f32 {
-  let slow = simplex2d(p * 1.05 + 8.0) * 0.030 + simplex2d(TURN * p * 2.3 + 2.0) * 0.0060;
+  let slow = simplex2d(p * 0.62 + 8.0) * 0.034 + simplex2d(TURN * p * 1.5 + 2.0) * 0.0040;
   return slow + crease(p, 0.045, 0.17, 0.0125) + crease(p, 1.60, -0.03, 0.0110) + crease(p, 0.93, 0.47, 0.0070) + crease(p, 2.45, -0.36, -0.0055);
 }
 
@@ -61,7 +61,7 @@ fn room(n: vec2f, p: vec2f) -> vec3f {
   let r = n * 2.6 + vec2f(p.x * 0.55 - 0.25, p.y * 0.70 + 0.05);
   let q = vec2f(r.x * 0.94 + r.y * 0.34, r.y * 0.94 - r.x * 0.34);
   let x = abs(abs(q.x + 0.12) - 0.20);
-  let pane = smoothstep(0.185, 0.095, x) * smoothstep(0.66, 0.40, abs(q.y - 0.10)) * (1.0 - 0.7 * smoothstep(0.034, 0.006, abs(q.y - 0.12)));
+  let pane = smoothstep(0.185, 0.095, x) * smoothstep(0.66, 0.40, abs(q.y - 0.10)) * (1.0 - 0.5 * smoothstep(0.05, 0.0, abs(q.y - 0.12)));
   let lamp = exp(-dot((q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6), (q - vec2f(1.05, -0.35)) * vec2f(1.0, 1.6)) * 9.0);
   return vec3f(0.86, 0.95, 1.10) * pane * 0.95 + vec3f(1.2, 0.72, 0.36) * lamp * 0.8 + vec3f(0.030, 0.034, 0.045) * (1.0 + 0.8 * q.y);
 }
@@ -74,7 +74,7 @@ fn room(n: vec2f, p: vec2f) -> vec3f {
 
   // Where the film is puckered it lifts off the warmth beneath it, and its
   // answer to heat drifts a little from place to place.
-  let raised = smoothstep(0.002, 0.012, h - simplex2d(p * 1.05 + 8.0) * 0.030);
+  let raised = smoothstep(0.002, 0.012, h - simplex2d(p * 0.62 + 8.0) * 0.034);
   let drift = simplex2d(p * 5.0);
   var t = textureSampleLevel(state, samp, uv + g * 0.012, 0.0).r;
   // The room is never one temperature: slow warm air crosses the table.

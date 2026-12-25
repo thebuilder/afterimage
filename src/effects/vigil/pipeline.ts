@@ -118,9 +118,9 @@ export function createVigil(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           const x = row.x + (c - (COLS >> 1)) * SPACING * row.scale
           const y = row.y + R * 1.9
           const dist = Math.hypot(hand[0] - x, hand[1] - y)
-          const reach = live ? 1 / (1 + (dist / 0.17) ** 4) : 0
+          const reach = live ? 1 / (1 + (dist / 0.2) ** 4) : 0
 
-          let wind = v[0] * reach * breath * 0.9
+          let wind = v[0] * reach * breath * 1.7
           wind += 0.10 * Math.sin(t * 0.8 + seed * 20) + 0.06 * Math.sin(t * 2.1 + seed * 50)
           wind += draftWay * 0.75 * Math.exp(-(((x * draftWay - draftAt) / 0.3) ** 2))
 
@@ -130,7 +130,7 @@ export function createVigil(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           lean[i] = Math.max(-1.5, Math.min(1.5, (lean[i] ?? 0) + (vel[i] ?? 0) * dt))
 
           const air = speed * reach * breath
-          if (lit[i] && air > 1.5 && hold < 0.2) {
+          if (lit[i] && air > 0.95 && hold < 0.2) {
             lit[i] = 0
             dark[i] = 0
             smoke[i] = 1

@@ -18,7 +18,7 @@ struct Params {
 }
 @group(0) @binding(0) var<uniform> params: Params;
 
-const DUTY = 0.40;
+const DUTY = 0.50;
 const TAU = 6.283185307;
 /// The light falls from the upper left.
 const SUN = vec2f(0.72, -0.69);
@@ -80,8 +80,8 @@ fn printed(q: vec2f, r: f32, pitch: f32, bend: f32, turn: f32, blur: f32, dense:
 /// A window's light lying across polished acrylic, bent where the disc is.
 fn window(p: vec2f) -> f32 {
   let q = vec2f(p.x * 0.92 + p.y * 0.40, p.y * 0.92 - p.x * 0.40);
-  let pane = smoothstep(0.16, 0.10, abs(q.x)) * smoothstep(0.012, 0.022, abs(q.x - 0.015)) * smoothstep(0.012, 0.024, abs(q.y - 0.06));
-  return pane * smoothstep(-0.40, 0.42, q.y) * smoothstep(0.62, 0.20, abs(q.y - 0.12));
+  // One broad sweep from the lamp overhead, strongest near the upper edge.
+  return smoothstep(0.24, 0.02, abs(q.x + 0.06)) * smoothstep(-0.05, 0.44, q.y);
 }
 
 /// Lay one disc over what is behind it.
@@ -137,8 +137,8 @@ fn pin(under: vec3f, q: vec2f, r: f32, turn: f32) -> vec3f {
   let p = vec2f((uv.x - 0.5) * aspect, 0.5 - uv.y);
   let r = params.radius;
   let rTop = r * 0.93;
-  let low = Sheet(vec3f(0.80, 0.955, 1.0), vec3f(0.035, 0.19, 0.92), vec3f(0.06, 0.70, 1.15));
-  let top = Sheet(vec3f(1.0, 0.83, 0.60), vec3f(1.0, 0.115, 0.135), vec3f(1.25, 0.34, 0.05));
+  let low = Sheet(vec3f(0.80, 0.955, 1.0), vec3f(0.012, 0.075, 0.62), vec3f(0.06, 0.70, 1.15));
+  let top = Sheet(vec3f(1.0, 0.83, 0.60), vec3f(0.90, 0.050, 0.075), vec3f(1.25, 0.34, 0.05));
 
   let qLow = p - params.base;
   let qTop = p - params.top;
@@ -163,7 +163,9 @@ fn pin(under: vec3f, q: vec2f, r: f32, turn: f32) -> vec3f {
   col += low.edge * 0.20 * exp(-abs(length(qLow) - r - 0.004) * 60.0) + top.edge * 0.26 * exp(-abs(length(qTop) - rTop - 0.010) * 34.0);
   col *= mix(vec3f(1.0), top.tint * 0.86, shadeTop);
   col *= mix(vec3f(1.0), low.tint * 0.90, shadeLow);
-  col *= 1.0 - 0.40 * exp(-abs(dsl - r) * 190.0) - 0.20 * exp(-abs(dst - rTop) * 80.0);
+  col *= 1.0 - 0.52 * exp(-abs(dsl - r) * 120.0) - 0.26 * exp(-abs(dst - rTop) * 60.0);
+  // The pair stands on the glass in a soft pool of its own shade.
+  col *= 1.0 - 0.17 * exp(-max(length(qLow - SUN * 0.03) - r, 0.0) * 16.0) * (1.0 - disc(length(qLow), r, 0.001));
   let ghostTop = printed(sTop, rTop, pitchTop, dent(p - SUN * 0.0260), params.spin, 0.0045, 360.0) * shadeTop;
   col *= mix(vec3f(1.0), top.ink, 0.12 * ghostTop);
   let ghostLow = printed(sLow, r, params.pitch, 0.0, 0.0, 0.0016, 360.0) * shadeLow;
@@ -171,7 +173,7 @@ fn pin(under: vec3f, q: vec2f, r: f32, turn: f32) -> vec3f {
 
   // The lower disc and its pin, then the upper one's shadow on them, then the
   // upper disc itself, a hair out of step in scale.
-  col = lay(col, qLow, r, low, printed(qLow, r, params.pitch, 0.0, 0.0, 0.0, 360.0), vec2f(0.03, -0.02), 0.13);
+  col = lay(col, qLow, r, low, printed(qLow, r, params.pitch, 0.0, 0.0, 0.0, 360.0), vec2f(0.03, -0.02), 0.06);
   col = pin(col, qLow, 0.0145, 0.6);
   let thrown = printed(qTop - SUN * 0.0150, rTop, pitchTop, dent(p - SUN * 0.0150), params.spin, 0.0032, 360.0);
   col *= 1.0 - (0.10 * disc(length(qTop - SUN * 0.0150), rTop, 0.008) + 0.10 * thrown) * disc(length(qLow), r, 0.001) * (1.0 - 0.6 * disc(length(qTop), rTop, 0.001));
@@ -179,7 +181,7 @@ fn pin(under: vec3f, q: vec2f, r: f32, turn: f32) -> vec3f {
   let q = p - params.press.xy;
   let lens = params.press.z * (exp(-dot(q, q) * 90.0) * 0.16 - exp(-pow((length(q) - 0.17) * 14.0, 2.0)) * 0.10);
   col *= 1.0 + lens * disc(length(qTop), rTop, 0.001);
-  col = lay(col, qTop, rTop, top, printed(qTop, rTop, pitchTop, bend, params.spin, 0.0, 360.0), vec2f(-0.05, 0.03) + q * 0.9 * params.press.z * exp(-dot(q, q) * 40.0), 0.20);
+  col = lay(col, qTop, rTop, top, printed(qTop, rTop, pitchTop, bend, params.spin, 0.0, 360.0), vec2f(-0.05, 0.03) + q * 0.9 * params.press.z * exp(-dot(q, q) * 40.0), 0.15);
   col = pin(col, qTop, 0.0205, params.spin * TAU + 1.9);
 
   col = pow(filmic(col * 0.92), vec3f(0.92)) * 1.02;

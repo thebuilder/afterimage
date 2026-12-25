@@ -28,8 +28,11 @@ fn segDist(p: vec2f, a: vec2f, b: vec2f) -> f32 {
   return length(pa - ba * h);
 }
 
-fn capsule(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {
-  return segDist(p, a, b) - r;
+/// A finger from a to b, a little thinner at its tip.
+fn finger(p: vec2f, a: vec2f, b: vec2f, ra: f32, rb: f32) -> f32 {
+  let ba = b - a;
+  let h = clamp(dot(p - a, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(p - a - ba * h) - mix(ra, rb, h);
 }
 
 fn smin(a: f32, b: f32, k: f32) -> f32 {
@@ -42,15 +45,15 @@ fn smin(a: f32, b: f32, k: f32) -> f32 {
 /// and narrows a little toward the wrist.
 fn hand(q: vec2f) -> f32 {
   let taper = 1.0 + 0.22 * clamp(-(q.y + 0.02) / 0.09, 0.0, 1.0);
-  let pd = abs(vec2f(q.x * taper, q.y + 0.012)) - vec2f(0.019, 0.044);
+  let pd = abs(vec2f(q.x * taper, q.y + 0.006)) - vec2f(0.019, 0.038);
   var d = length(max(pd, vec2f(0.0))) + min(max(pd.x, pd.y), 0.0) - 0.038;
   // Knuckles sit in a gentle arc along the palm's top edge; the fingers fan out.
-  d = smin(d, capsule(q, vec2f(-0.04, 0.056), vec2f(-0.058, 0.151), 0.0165), 0.008);
-  d = smin(d, capsule(q, vec2f(-0.013, 0.064), vec2f(-0.017, 0.173), 0.0175), 0.008);
-  d = smin(d, capsule(q, vec2f(0.014, 0.062), vec2f(0.023, 0.164), 0.0165), 0.008);
-  d = smin(d, capsule(q, vec2f(0.04, 0.05), vec2f(0.061, 0.128), 0.0145), 0.008);
+  d = smin(d, finger(q, vec2f(-0.04, 0.056), vec2f(-0.056, 0.148), 0.0162, 0.0128), 0.014);
+  d = smin(d, finger(q, vec2f(-0.013, 0.064), vec2f(-0.017, 0.172), 0.0172, 0.0136), 0.014);
+  d = smin(d, finger(q, vec2f(0.014, 0.062), vec2f(0.022, 0.162), 0.0165, 0.0128), 0.014);
+  d = smin(d, finger(q, vec2f(0.04, 0.05), vec2f(0.058, 0.128), 0.0142, 0.0110), 0.014);
   // The thumb leaves from low on the palm's side and angles out and up.
-  d = smin(d, capsule(q, vec2f(-0.04, -0.048), vec2f(-0.1, 0.01), 0.019), 0.016);
+  d = smin(d, finger(q, vec2f(-0.026, -0.050), vec2f(-0.094, 0.014), 0.0275, 0.0150), 0.022);
   return d;
 }
 
@@ -59,8 +62,8 @@ fn hand(q: vec2f) -> f32 {
 fn skin(q: vec2f) -> f32 {
   var near = 1.0;
   var keep = 1.0;
-  let root = array<vec2f, 5>(vec2f(-0.04, 0.056), vec2f(-0.013, 0.064), vec2f(0.014, 0.062), vec2f(0.04, 0.05), vec2f(-0.04, -0.048));
-  let tip = array<vec2f, 5>(vec2f(-0.058, 0.151), vec2f(-0.017, 0.173), vec2f(0.023, 0.164), vec2f(0.061, 0.128), vec2f(-0.1, 0.01));
+  let root = array<vec2f, 5>(vec2f(-0.04, 0.056), vec2f(-0.013, 0.064), vec2f(0.014, 0.062), vec2f(0.04, 0.05), vec2f(-0.026, -0.050));
+  let tip = array<vec2f, 5>(vec2f(-0.058, 0.151), vec2f(-0.017, 0.173), vec2f(0.023, 0.164), vec2f(0.061, 0.128), vec2f(-0.094, 0.014));
   for (var i = 0; i < 5; i++) {
     let a = root[i];
     let b = tip[i] - a;
@@ -71,12 +74,12 @@ fn skin(q: vec2f) -> f32 {
       let first = select(0.36, 0.30, i == 4);
       let second = select(0.70, 0.62, i == 4);
       let bow = off * off * 60.0;
-      keep = 1.0 - 0.72 * exp(-pow((h - first + bow) / 0.030, 2.0)) - 0.62 * exp(-pow((h - second + bow) / 0.026, 2.0)) - 0.55 * exp(-pow((h - 0.03) / 0.040, 2.0));
+      keep = 1.0 - (0.34 * exp(-pow((h - first + bow) / 0.050, 2.0)) + 0.30 * exp(-pow((h - second + bow) / 0.045, 2.0))) * smoothstep(0.02, 0.14, h);
       // The pads bulge between the joints.
-      keep *= 0.86 + 0.16 * cos((h - 0.88) * 19.0);
+      keep *= 0.93 + 0.08 * cos((h - 0.88) * 19.0);
     }
   }
-  let palm = smoothstep(0.014, 0.023, near);
+  let palm = max(smoothstep(0.010, 0.022, near), smoothstep(0.075, 0.045, q.y) * step(-0.045, q.x));
   if (palm > 0.0) {
     // Heart line, head line and the long curve round the thumb's mound.
     let heart = q.y - 0.034 - 1.9 * (q.x + 0.012) * (q.x + 0.012) - 0.12 * q.x;

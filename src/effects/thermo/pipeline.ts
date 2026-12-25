@@ -60,6 +60,8 @@ export function createThermo(setup: EffectSetup, src: ThermoSources): EffectInst
   let prev: [number, number] | null = null
   let idle = 0
   let laid = 0
+  let print: [number, number] = [0.5, 0.5]
+  let wasPressed = false
   let lastTouch = 0
   let lastGesture = 0
   let brokenAt: [number, number] | null = null
@@ -74,7 +76,15 @@ export function createThermo(setup: EffectSetup, src: ThermoSources): EffectInst
     idle = live ? 0 : idle + inputs.dt
     // A press lays the whole hand down where the pointer is.
     laid += ((inputs.pressed && live ? 1 : 0) - laid) * (1 - Math.exp(-inputs.dt * 14))
-    const press = laid > 0.02 ? { at: [hand[0], hand[1], -0.12, laid * 1.25] as [number, number, number, number], mirror: 1 } : palm(idle, aspect)
+    // It stays where it came down until it is lifted, so it leaves one clean
+    // print; carried further, it steps and presses again.
+    const far = Math.hypot((hand[0] - print[0]) * aspect, hand[1] - print[1]) > 0.34
+    if (inputs.pressed && live && (!wasPressed || far)) {
+      print = hand
+      if (far) laid = 0
+    }
+    wasPressed = Boolean(inputs.pressed && live)
+    const press = laid > 0.02 ? { at: [print[0], print[1], -0.12, laid * 1.9] as [number, number, number, number], mirror: 1 } : palm(idle, aspect)
     // A stroke only joins frames from one touch. The pointer arrives by
     // jumping: the first move after idle, after the unseen finger, or on
     // coming back in from outside lands far from the last known position, and

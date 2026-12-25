@@ -95,7 +95,7 @@ fn boss(under: vec3f, q: vec2f, r: f32, px: f32) -> vec3f {
 
   // The ink's relief, and the shade its ridges lay beside them.
   let here = textureSampleLevel(sheet, samp, uv, 0.0).rg;
-  let e = 1.05;
+  let e = 1.5;
   let hx = textureSampleLevel(sheet, samp, uv + vec2f(tx.x * e, 0.0), 0.0).r - textureSampleLevel(sheet, samp, uv - vec2f(tx.x * e, 0.0), 0.0).r;
   let hy = textureSampleLevel(sheet, samp, uv - vec2f(0.0, tx.y * e), 0.0).r - textureSampleLevel(sheet, samp, uv + vec2f(0.0, tx.y * e), 0.0).r;
   let toSun = vec2f(SUN.x, -SUN.y) * tx;
@@ -127,7 +127,7 @@ fn boss(under: vec3f, q: vec2f, r: f32, px: f32) -> vec3f {
   let sway = 0.10 * vec2f(sin(view.time * 0.31), cos(view.time * 0.23));
   let lean = -vec2f(hx, hy) * 0.95 + speck * mix(0.20, 0.06, here.g) + slow * 0.8 + sway + SUN * 0.17;
   let shine = room(lean);
-  let leaf = vec3f(1.0, 0.66, 0.255) * (shine * 1.10 + vec3f(0.11)) * (0.85 + 0.5 * min(here.r, 1.4));
+  let leaf = vec3f(1.0, 0.66, 0.255) * (shine * 1.10 + vec3f(0.11)) * (0.95 + 0.12 * min(here.r, 1.4)) * (1.0 - 0.42 * smoothstep(1.0, 2.0, here.r));
   col = mix(col, leaf * lampFall, gold);
   col += vec3f(1.0, 0.80, 0.46) * here.g * gold * 0.10;
 
