@@ -16,14 +16,12 @@ const DEFAULT_SOURCE = path.join(root, "src/effects/index.ts")
 const ID = /^ {4}id: "([a-z0-9-]+)",$/
 const WGSL = /^ {4}wgsl: (\w+),$/
 const CATEGORY = /^ {4}category: "(.+)",$/
-const SOURCE = /^ {6}source: "(.+)",$/
+const SOURCE = /^ {4}source: "(.+)",$/
 const PUBLISHED = /^ {4}published: "(.*)",$/
 const NAME = /^ {4}name: "(.+)",$/
 const TAGLINE = /^ {4}tagline: "(.+)",$/
 const SUMMARY = /^ {4}summary:(?: "(.*)",)?$/
 const SUMMARY_NEXT = /^ {6}"(.*)",$/
-const RATIONALE = /^ {4}rationale: \{$/
-const RATIONALE_KEY = /^ {6}(\w+):( "|$)/
 const ACCENT = /^ {4}accent: "(.+)",$/
 const CTL =
   /^ {6}ctl\("([^"]+)", "([^"]+)", (-?[\d.]+), (-?[\d.]+), ([\d.]+), (-?[\d.]+)\),$/
@@ -54,7 +52,6 @@ export function parseEffects(sourcePath) {
   const src = lines(sourcePath)
   const effects = []
   let current = null
-  let inRationale = false
   let inSummary = false
 
   const close = () => {
@@ -73,7 +70,6 @@ export function parseEffects(sourcePath) {
         wgslIdent: null,
         source: "",
         published: null,
-        rationale: null,
         name: "",
         tagline: "",
         summary: "",
@@ -118,20 +114,6 @@ export function parseEffects(sourcePath) {
       }
     }
     if (text) continue
-    if (RATIONALE.test(line)) {
-      current.rationale = []
-      inRationale = true
-      continue
-    }
-    if (inRationale) {
-      const key = RATIONALE_KEY.exec(line)
-      if (key) {
-        current.rationale.push(key[1])
-        continue
-      }
-      if (/^ {8}/.test(line)) continue
-      inRationale = false
-    }
     const published = PUBLISHED.exec(line)
     if (published) {
       current.published = published[1]

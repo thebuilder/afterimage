@@ -23,12 +23,16 @@ native element or a UI SDK behaviour over anything heavier.
 
 On a feed screen only the effect's name sits on the picture, with the
 `legible` text shadow and no gradient. Number, date, category and tagline live
-in the Archive and How it works; do not bring small type back over the frame,
+in the Archive and behind Info; do not bring small type back over the frame,
 it cannot be made readable on every effect without darkening the picture.
 
 The interface is chrome over a picture. Anything added to the always-visible
 layer costs screen the effect could have had, so new controls go behind Tune,
-How it works, Archive or About, not next to them.
+Info, Archive or About, not next to them.
+
+Info is a small card with the `summary` and nothing else to read. It replaced a
+full page of explanation per effect, which Daniel found too verbose to add
+value. Do not grow it back: no extra sections, stages or technical notes.
 
 ## WGSL
 
@@ -57,16 +61,19 @@ inserted. Every entry from No. 14 on is a daily drop and carries
 a missing, malformed or out-of-order date.
 
 1. One entry at the end of `src/effects/index.ts`: unique kebab-case id, a `category`, 1 to
-   3 controls, and a `technical.source` path that exists on disk. `App.tsx`
+   3 controls, `techniques`, and a `source` path that exists on disk. `App.tsx`
    publishes `source` as a live GitHub link, so a wrong path ships a public 404.
 2. For a single-pass effect, one `f32` in that shader's `Params` per control
    key. A control key with no matching member is a dead knob: the adapter falls
    back to the declared default and the slider does nothing.
-3. A `rationale` block directly above `technical`, one line per answer:
-   `idea`, `firstSeconds`, `interaction`, `headline`, `nearest`, `risks` (see
-   "Think first" below). The How it works sheet shows it under "Why this one".
-4. `npm run check:registry` enforces all of the above.
-5. Add a row to the effects table in the README.
+3. A `summary` of two short sentences, at most 150 characters: what it is, then
+   what your hand does to it. It is the only text a visitor gets, so plain
+   words, no technique and no backstory.
+4. The six answers from "Think first" below in `docs/effects/<id>.md`, in the
+   same shape as the files there. Implementation notes can follow them if
+   something is worth telling the next person. None of it ships to the site.
+5. `npm run check:registry` enforces all of the above.
+6. Add a row to the effects table in the README.
 
 ### Think first
 
@@ -75,21 +82,22 @@ answer comes out vague, the idea is not ready; if they come out generic, pick a
 different idea. A clever technique nobody would put on their homepage is a
 demo, not a hero.
 
-1. **What's the one-sentence idea?** (`idea`) If it can't be said simply, it
-   isn't clear yet.
+1. **What's the one-sentence idea?** If it can't be said simply, it isn't clear
+   yet.
 2. **What does it feel like in the first 3 seconds, before any interaction?**
-   (`firstSeconds`) Most visitors never move the mouse, so the idle state is
-   the effect.
-3. **Why does the interaction matter?** (`interaction`) The pointer should
-   reveal or change something, not just follow the cursor.
-4. **Where does the headline live?** (`headline`) Name the calm area that keeps
-   text readable. The title and controls already sit in the lower left.
-5. **What's it closest to in the archive, and how is it different?**
-   (`nearest`) Read every category and tagline in the registry first.
-6. **What could ruin it?** (`risks`) Too slow on a laptop, too busy, or a
-   gimmick that wears off after one visit. Then design against it.
+   Most visitors never move the mouse, so the idle state is the effect.
+3. **Why does the interaction matter?** The pointer should reveal or change
+   something, not just follow the cursor.
+4. **Where does the headline live?** Name the calm area that keeps text
+   readable. The title and controls already sit in the lower left.
+5. **What's it closest to in the archive, and how is it different?** Read every
+   category and tagline in the registry first.
+6. **What could ruin it?** Too slow on a laptop, too busy, or a gimmick that
+   wears off after one visit. Then design against it.
 
-These answers ship as the entry's `rationale` and go in the report on the drop.
+The answers go in `docs/effects/<id>.md` and in the report on the drop, not on
+the site.
+
 The effect also has to stay fast: Ridgeline, Cumulus and Fractal Monolith were
 removed for being too heavy, so prefer one cheap pass over an expensive look.
 
@@ -100,7 +108,7 @@ passes.
 
 ```bash
 git switch -c effect/<id> origin/main
-# write the rationale first (above)
+# write docs/effects/<id>.md first (above)
 # single pass: src/shaders/<id>.wgsl   multi-pass: src/effects/<id>/{*.wgsl,pipeline.ts}
 # append the registry entry with published: "<today>"
 npm run render -- <id> --t=1,4,9   # single pass; read the luminance numbers

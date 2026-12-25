@@ -13,13 +13,14 @@ Only the screen in view and its two neighbours hold a canvas. Everything further
 away is a flat gradient in the effect's accent colour, so the feed can grow to a
 year of daily effects without a year of GPU surfaces. The interface stays at the
 edges: a wordmark, Archive and About at the top, and a small pill at the bottom
-right with Tune (the controls, collapsed by default), How it works, pause and
+right with Tune (the controls, collapsed by default), Info, pause and
 hide.
 
 The page is deliberately quiet about how any of it works. A visitor gets the
-image, its name, one sentence and three controls. Frame graphs, WGSL terminology
-and implementation notes sit one disclosure down, and the architecture lives here
-in the README rather than standing between a visitor and the moving picture.
+image, its name, two short sentences behind Info and up to three controls. The
+architecture lives here in the README, and the thinking and implementation notes
+for each effect live in `docs/effects/<id>.md`, rather than standing between a
+visitor and the moving picture.
 
 One `Gpu` runs the whole page, and `src/lib/stage.ts` drives every `Surface` on
 it from one `requestAnimationFrame` loop. The page only shows one canvas now, but
@@ -114,29 +115,28 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 
 ## Copy
 
-Each effect carries three layers, and the page reveals them in that order:
+Each effect carries two pieces of copy, and there is no third:
 
 ```ts
-tagline      // one sentence about the image. Hero and card.
-summary      // the lead of "How it works": what it is and what the pointer does, at most 240 characters
-explanation  // three named stages, in plain language.
-technical    // insight, pipeline, techniques, notes, source. Collapsed.
+tagline  // one sentence about the image. Archive and link previews.
+summary  // the Info card: what it is, then what your hand does. At most 150 characters.
 ```
+
+`techniques` only feeds the Archive search. Everything else worth writing down,
+the six answers and the implementation notes, goes in `docs/effects/<id>.md`,
+which the site does not ship.
 
 `category` is a plain word (Particles, Water, Fractal) rather than a technique,
 because `ray integration` printed above a picture of a black hole tells a visitor
-nothing they came to find out. The technical `notes` are the original
-implementation write-ups, moved down a level rather than cut.
+nothing they came to find out.
 
 ## Links
 
 The effect id is its URL slug, so `/ink` is a link to Ink and the address bar
-follows whatever is on screen. `/ink/how-it-works` opens that effect's
-explanation directly, so an explanation is as linkable as an effect.
+follows whatever is on screen. Old `/ink/how-it-works` links redirect to `/ink`.
 
-`/` is the top of the feed, the newest effect, and `/how-it-works` is its
-explanation. The newest effect also answers at its own `/<id>`, and that is the
-link to share, because `/` moves on tomorrow. Opening `/<id>` lands on that
+`/` is the top of the feed, the newest effect. The newest effect also answers at
+its own `/<id>`, and that is the link to share, because `/` moves on tomorrow. Opening `/<id>` lands on that
 screen of the feed without animating there.
 
 The address bar follows the scroll with `replaceState`, never `pushState`:
@@ -322,8 +322,8 @@ without a GPU, `npx vgpu install-software-renderer` once lets Dawn render on the
 CPU.
 
 The site is a single page app, but crawlers do not run it. So the `og` plugin in
-`vite.config.ts` writes one HTML file per URL at build time: `/<id>` and
-`/<id>/how-it-works` each get that effect's title, description, canonical URL,
+`vite.config.ts` writes one HTML file per URL at build time: `/<id>` gets
+that effect's title, description, canonical URL,
 `og:url` and card, and Vercel serves them extensionless (`cleanUrls` in
 `vercel.json`). `/` describes the site and carries the newest card. Card URLs
 carry a content hash, so a re-rendered card is fetched fresh by link previews.
