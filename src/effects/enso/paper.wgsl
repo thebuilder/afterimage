@@ -24,7 +24,7 @@ export fn fibres(p: vec2f) -> f32 {
     let q = vec2f(c * p.x - s * p.y, s * p.x + c * p.y);
     // Stretched noise, kept only near its ridge, makes a long wavy strand.
     let n = pnoise(vec2f(q.x * 5.0 + f32(k) * 7.0, q.y * 150.0 + pnoise(q * 9.0) * 6.0));
-    f = max(f, smoothstep(0.86, 0.97, n) * (0.5 + 0.5 * pnoise(q * 3.0 + 11.0)));
+    f = max(f, smoothstep(0.905, 0.985, n) * (0.5 + 0.5 * pnoise(q * 3.0 + 11.0)));
   }
   return f;
 }

@@ -68,6 +68,7 @@ export function createEnso(setup: EffectSetup, src: EnsoSources): EffectInstance
   // The brush over the sheet: where it stands, how high, how it leans.
   let hint = 0
   let height = 1
+  let away = 1
   let stand: V2 = [0, 0]
   let lean: V2 = [0.34, 0.94]
 
@@ -113,12 +114,12 @@ export function createEnso(setup: EffectSetup, src: EnsoSources): EffectInstance
         wasDown = false
         startStroke()
         prev = hand
-        pressure = 1.1
+        pressure = 0.25
       }
       const step = prev ? Math.hypot(hand[0] - prev[0], hand[1] - prev[1]) : 0
       const speed = step / dt
       // A slow hand presses harder; a quick one lifts the brush to its tip.
-      const want = Math.min(1.25, Math.max(0.3, 1.2 - speed * 0.35))
+      const want = Math.min(1.25, Math.max(0.16, 1.02 - speed * 0.62))
       pressure += (want - pressure) * (1 - Math.exp(-dt * 7))
       press = pressure
     } else if (autoStart >= 0 && t >= autoStart) {
@@ -132,7 +133,9 @@ export function createEnso(setup: EffectSetup, src: EnsoSources): EffectInstance
         const sweep = 5.55 + (hash(autoSeed * 5.1) - 0.5) * 0.4
         const ang = start + sweep * e
         const wob = 1 + 0.035 * Math.sin(ang * 2 + autoSeed) + 0.02 * Math.sin(ang * 5 + autoSeed * 2)
-        at = [centre[0] + Math.cos(ang) * radius * wob, centre[1] + Math.sin(ang) * radius * wob]
+        // The tip comes in from outside on a slant, turns, and then sets off.
+        const entry = 0.052 * (1 - smooth(k / 0.10))
+        at = [centre[0] + Math.cos(ang) * radius * wob - entry * 0.75, centre[1] + Math.sin(ang) * radius * wob + entry]
         press = 1.25 - 0.2 * smooth(k / 0.15) - 0.35 * smooth((k - 0.55) / 0.45) + 0.1 * (1 - smooth(k / 0.05))
         down = true
       } else {
@@ -163,10 +166,10 @@ export function createEnso(setup: EffectSetup, src: EnsoSources): EffectInstance
     const ds = prev && down && wasDown ? Math.hypot(at[0] - prev[0], at[1] - prev[1]) : 0
     const a: V2 = prev && down && wasDown ? prev : at
     if (down) {
-      load = Math.max(0, load - (ds * 0.43 * 0.29) / (pressed ? 0.29 : radius) - dt * 0.02)
+      load = Math.max(0, load - (ds * (pressed ? 0.62 : 0.43) * 0.29) / (pressed ? 0.29 : radius) - dt * 0.02)
     }
     // The tip touches first, then the brush settles to its full width.
-    const width = BRUSH * size * (0.35 + 0.65 * press) * (0.55 + 0.45 * smooth(arc / 0.05))
+    const width = BRUSH * size * (0.35 + 0.65 * press) * (pressed ? 1 : 0.22 + 0.78 * smooth(arc / 0.075))
     const wet = Math.min(1, 0.25 + 0.6 * press) * (0.4 + 0.6 * load)
 
     sim.set({
@@ -201,10 +204,13 @@ export function createEnso(setup: EffectSetup, src: EnsoSources): EffectInstance
     // hand, which brings it in before the stroke and lifts it away after.
     const near = autoStart >= 0 && t > autoStart - 0.5
     const held = down || live || near
-    hint += ((held ? 1 : 0) - hint) * (1 - Math.exp(-dt * (held ? 9 : 4)))
+    // Let go, it is lifted up and out of the picture rather than fading there.
+    const gone = !held && stand[1] > 1.05
+    if (held || gone) hint += ((held ? 1 : 0) - hint) * (1 - Math.exp(-dt * (held ? 9 : 12)))
+    away = held ? 0 : Math.min(1, away + dt * 1.6)
     height += ((down ? 0 : 1) - height) * (1 - Math.exp(-dt * (down ? 26 : 7)))
-    const goal: V2 = down ? at : live ? hand : near ? [centre[0] - 0.1, centre[1] - radius] : [stand[0] + 0.25 * dt, stand[1] + 0.5 * dt]
-    const chase = down || (live && hint > 0.5) ? 1 : 1 - Math.exp(-dt * 8)
+    const goal: V2 = down ? at : live ? hand : near ? [centre[0] - 0.1, centre[1] - radius] : [stand[0] + 0.7 * away * dt, stand[1] + 2.1 * away * dt]
+    const chase = down || !held || (live && hint > 0.5) ? 1 : 1 - Math.exp(-dt * 8)
     const was = stand
     stand = [stand[0] + (goal[0] - stand[0]) * chase, stand[1] + (goal[1] - stand[1]) * chase]
     // It trails a little behind its own movement, as a held brush does.
@@ -223,7 +229,7 @@ export function createEnso(setup: EffectSetup, src: EnsoSources): EffectInstance
         time: t,
         hint: [stand[0], stand[1], height, hint],
         lean: [lean[0], lean[1], width, load],
-        seal: [centre[0] + radius * 1.16, centre[1] - radius * 0.98, 0.036, sealShow],
+        seal: aspect >= 1 ? [centre[0] + radius * 1.16, centre[1] - radius * 0.98, 0.036, sealShow] : [aspect - 0.085, centre[1] - radius * 1.42, 0.032, sealShow],
         ink: inputs.controls.ink ?? 1,
       },
     })

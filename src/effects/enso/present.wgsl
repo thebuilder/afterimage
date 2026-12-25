@@ -21,27 +21,34 @@ struct View {
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> view: View;
 
-fn sealMark(q: vec2f) -> f32 {
-  // A carved square seal: a border and a few cut strokes, all a little worn.
-  let a = abs(q);
-  let box = max(a.x, a.y);
-  var ink = step(box, 1.0);
-  let border = step(0.8, box) * step(box, 0.88);
-  ink *= 1.0 - border;
-  // Cut strokes on a coarse grid.
-  let g = floor((q + 1.0) * 2.5);
-  let f = fract((q + 1.0) * 2.5) - 0.5;
-  let hv = phash(g + 3.0);
-  var cut = 0.0;
-  if (box < 0.78) {
-    let horiz = abs(f.y) < 0.11 && hv > 0.35;
-    let vert = abs(f.x) < 0.11 && hv < 0.6;
-    cut = select(0.0, 1.0, horiz || vert);
-  }
-  ink *= 1.0 - cut;
-  // Worn: speckled where the paste did not take.
-  ink *= step(0.18, pnoise(q * 22.0) * 0.7 + phash(floor(q * 60.0)) * 0.3);
-  return ink;
+fn stroke(p: vec2f, a: vec2f, b: vec2f, r0: f32, r1: f32) -> f32 {
+  let ba = b - a;
+  let h = clamp(dot(p - a, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(p - a - ba * h) - mix(r0, r1, h);
+}
+
+/// The artist's seal, one character cut into soft stone by hand: en, the
+/// circle. A worn frame, strokes that swell where the knife turned, and
+/// paste that did not take everywhere. q runs -1 to 1; aa is one pixel in it.
+fn sealMark(q0: vec2f, aa: f32) -> f32 {
+  let wob = vec2f(pnoise(q0 * 3.1 + 4.0), pnoise(q0 * 3.1 + 31.0)) - 0.5;
+  let q = q0 + wob * 0.07;
+  // The stone: a square with knocked corners and a chipped rim.
+  let c = abs(q) - 0.84;
+  let stone = length(max(c, vec2f(0.0))) + min(max(c.x, c.y), 0.0) - 0.13 + 0.055 * (pnoise(q0 * 8.0) - 0.4);
+  var ink = 1.0 - smoothstep(-aa, aa, stone);
+  let frame = abs(max(abs(q.x), abs(q.y)) - 0.80) - 0.028;
+  var cut = frame;
+  cut = min(cut, stroke(q, vec2f(-0.47, 0.50), vec2f(-0.50, -0.58), 0.060, 0.075));
+  cut = min(cut, stroke(q, vec2f(-0.50, 0.50), vec2f(0.49, 0.52), 0.055, 0.075));
+  cut = min(cut, stroke(q, vec2f(0.49, 0.52), vec2f(0.50, -0.52), 0.070, 0.060));
+  cut = min(cut, stroke(q, vec2f(0.50, -0.52), vec2f(0.33, -0.56), 0.065, 0.030));
+  cut = min(cut, stroke(q, vec2f(0.00, 0.50), vec2f(-0.01, -0.04), 0.060, 0.070));
+  cut = min(cut, stroke(q, vec2f(-0.47, -0.04), vec2f(0.49, -0.02), 0.055, 0.070));
+  ink *= smoothstep(-aa, aa, cut);
+  // Worn: paste thins toward one corner and misses the tooth of the paper.
+  let thin = pnoise(q0 * 5.0 + 9.0) * 0.5 + pnoise(q0 * 17.0) * 0.3 + pnoise(q0 * 43.0) * 0.2;
+  return ink * smoothstep(0.24, 0.36, thin + 0.10 * (q0.x + q0.y + 0.6));
 }
 
 const HAIR = 0.150;    // lengths up the brush, in screen heights
@@ -104,8 +111,8 @@ fn brushColour(b: vec3f, ink: f32) -> vec3f {
   // fall of light from a window at the upper left.
   let fib = fibres(p);
   let e = 0.0011;
-  let bump = pnoise(p * 210.0) * 0.6 + pnoise(p * 74.0) * 0.8 + fib * 0.7;
-  let bx = pnoise((p + vec2f(e, -e)) * 210.0) * 0.6 + pnoise((p + vec2f(e, -e)) * 74.0) * 0.8 + fibres(p + vec2f(e, -e)) * 0.7;
+  let bump = pnoise(p * 210.0) * 0.6 + pnoise(p * 74.0) * 0.8 + fib * 0.45;
+  let bx = pnoise((p + vec2f(e, -e)) * 210.0) * 0.6 + pnoise((p + vec2f(e, -e)) * 74.0) * 0.8 + fibres(p + vec2f(e, -e)) * 0.45;
   let grain = pnoise(p * 420.0) * 0.6 + pnoise(p * 90.0) * 0.4;
   let cloud = pnoise(p * 2.4) * 0.6 + pnoise(p * 6.1 + 4.0) * 0.4;
   var paper = vec3f(0.955, 0.915, 0.835) * (0.965 + 0.03 * grain + 0.03 * cloud) + vec3f(0.035, 0.03, 0.02) * fib;
@@ -144,13 +151,13 @@ fn brushColour(b: vec3f, ink: f32) -> vec3f {
   // Wet ink: darker, with a faint sheen.
   let wet = smoothstep(0.05, 0.5, s.b);
   col *= 1.0 - 0.06 * wet;
-  col += vec3f(0.05) * wet * dark * smoothstep(0.4, 0.9, pnoise(p * 30.0 + view.time * 0.2));
+  col += vec3f(0.032, 0.034, 0.038) * wet * dark * smoothstep(0.35, 0.85, pnoise(mat2x2f(0.80, 0.60, -0.60, 0.80) * p * 23.0) * 0.5 + pnoise(mat2x2f(0.31, 0.95, -0.95, 0.31) * p * 51.0) * 0.5);
 
   // The seal.
   if (view.seal.w > 0.0) {
     let q = (p - view.seal.xy) / view.seal.z;
     if (max(abs(q.x), abs(q.y)) < 1.1) {
-      let m = sealMark(q) * view.seal.w;
+      let m = sealMark(q, 0.7 / (view.res.y * view.seal.z)) * view.seal.w;
       let red = vec3f(0.78, 0.16, 0.1) * (0.92 + 0.08 * grain);
       col = mix(col, col * red * 1.15, m * 0.9);
     }

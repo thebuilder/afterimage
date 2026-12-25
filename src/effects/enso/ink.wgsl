@@ -95,8 +95,13 @@ fn at(ip: vec2i, size: vec2i) -> vec4f {
     let dir = select(vec2f(1.0, 0.0), dv / max(L, 1e-6), L > 1e-6);
     let pa = p - a;
     let h = clamp(dot(pa, dir), 0.0, L);
-    let dist = length(pa - dir * h);
-    if (dist < w * 1.4 + 2.0 * sim.texel) {
+    // The brush leans, so it does not stand on the sheet as a disc but as a
+    // slanted leaf: strokes swell and thin as they turn, and begin and end
+    // on the slant.
+    let lean = mat2x2f(0.643, -0.766, 0.766, 0.643);
+    let o = lean * (pa - dir * h) / vec2f(1.24, 0.80);
+    let dist = length(o);
+    if (dist < w * 1.4 + 3.0 * sim.texel) {
       // The hairs at the edge of a brush are uneven, so the outline is too.
       let u0 = sim.stroke.z + h;
       let side = select(0.0, 5.0, dir.x * pa.y - dir.y * pa.x > 0.0);
@@ -106,7 +111,9 @@ fn at(ip: vec2i, size: vec2i) -> vec4f {
       let damp = 1.0 - smoothstep(w * 0.95, w * 1.3, dist);
       // Across the brush: hairs in clumps, each with its own share of ink. As
       // the brush dries the clumps part and leave long bare streaks.
-      let v = (dir.x * pa.y - dir.y * pa.x) / w;
+      let across = dir.x * pa.y - dir.y * pa.x;
+      let reach = lean * vec2f(-dir.y, dir.x) / vec2f(1.24, 0.80);
+      let v = across * length(reach) / w;
       let u = sim.stroke.z + h;
       let drift = v + 0.05 * (pnoise(vec2f(u * 2.3, sim.stroke.w)) - 0.5);
       let hair = pnoise(vec2f(drift * 58.0 + 90.0, sim.stroke.w + u * 0.9));
@@ -139,7 +146,12 @@ fn at(ip: vec2i, size: vec2i) -> vec4f {
       let a = 6.2832 * phash(vec2f(fi, 3.0));
       let far = sim.stroke.x * (1.5 + 3.4 * phash(vec2f(fi, 5.0)) * phash(vec2f(fi, 6.0)));
       let size2 = sim.stroke.x * (0.035 + 0.13 * pow(phash(vec2f(fi, 9.0)), 3.0));
-      let d = length(p - sim.seg.xy - far * vec2f(cos(a), sin(a) * 0.8));
+      // Flung drops land stretched along their flight, with a thin tail back.
+      let fly = vec2f(cos(a), sin(a));
+      let o = p - sim.seg.xy - far * fly * vec2f(1.0, 0.8);
+      let run = dot(o, fly);
+      let long = select(1.25, 3.6, run < 0.0);
+      let d = length(vec2f(run / long, dot(o, vec2f(-fly.y, fly.x)) * (1.0 + max(-run, 0.0) / size2 * 0.55)));
       let k = smoothstep(size2 + sim.texel, size2 - sim.texel, d);
       r = max(r, k * 1.1);
       b = max(b, k * 0.5);

@@ -95,8 +95,8 @@ fn peaks(p: vec2f) -> f32 {
   let ndh = max(dot(n, hv), 0.0);
   // Wind lanes: smooth water flashes, ruffled water spreads the light thin.
   let lanes = smoothstep(0.30, 0.70, fbm(p * vec2f(14.0, 34.0) + 2.0 * fbm(p * 6.0, 3), 5));
-  let flecks = pow(noise(p * 260.0) * noise(p * 171.0 + 40.0), 3.0) * near;
-  let glint = pow(ndh, 420.0) * 1.5 * (0.45 + 0.75 * lanes) + pow(ndh, 90.0 * rough) * 0.30 * (0.35 + 0.95 * lanes) + pow(ndh, 40.0) * flecks * 5.0 + pow(ndh, 14.0) * 0.045;
+  let flecks = pow(noise(p * 410.0 + 3.0 * noise(p * 90.0)), 6.0) * near;
+  let glint = pow(ndh, 420.0) * 1.5 * (0.45 + 0.75 * lanes) + pow(ndh, 90.0 * rough) * 0.30 * (0.35 + 0.95 * lanes) + pow(ndh, 90.0) * flecks * 0.9 + pow(ndh, 14.0) * 0.045;
   col += warm * glint * (1.0 - land) * day;
 
   // Towns: clusters of light that thicken along the coast.

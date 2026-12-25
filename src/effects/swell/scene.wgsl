@@ -139,7 +139,7 @@ fn studio(r: vec3f) -> vec3f {
       i0 += pr[0] * w[i];
       i1 += pr[1] * w[i];
     }
-    let k = smoothstep(0.03, 0.20, zc) * view.colour;
+    let k = smoothstep(0.055, 0.19, zc) * view.colour;
     c0 = mix(INK, i0 / z, k);
     c1 = mix(PAPER, i1 / z, k);
   }

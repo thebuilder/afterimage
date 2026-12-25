@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 /**
@@ -19,7 +20,9 @@ const PC: V2 = [0.02, 0.11]
 /** Where the movement sits on screen, and how large. */
 export function layout(aspect: number): { view: V2; scale: number } {
   if (aspect >= 1.2) return { view: [0.13 * aspect, -0.13], scale: Math.min(1, aspect / 1.7) }
-  return { view: [-0.02, (0.12 * (1.2 - aspect)) / 0.74], scale: Math.min(1, Math.max(0.5, aspect * 1.1)) }
+  // A tall screen closes in on the escapement and the whole balance, which
+  // is where everything moves.
+  return { view: [-0.27 * Math.min(1, (1.2 - aspect) / 0.74), (0.13 * (1.2 - aspect)) / 0.74], scale: Math.min(1, Math.max(0.62, aspect * 1.4)) }
 }
 
 /** Beats per second are twice this. */
@@ -27,9 +30,12 @@ const FREQ = 1.2
 /** One beat lets the escape wheel turn half a tooth of fifteen. */
 const STEP = Math.PI / 15
 const LEVER = 0.13
+/** One tooth of the ratchet wheel. */
+const TOOTH = (2 * Math.PI) / 54
 
 export function createCalibre(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
   const { gpu, target } = setup
+  const edges = smoothEdges(setup)
   const fx = effect(gpu, wgsl, {
     set: {
       params: {
@@ -56,6 +62,9 @@ export function createCalibre(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
   let wound = 0.45
   let ratchet = 0
   let prevHand: V2 | null = null
+  /** Clicks of the winding wheel still to turn, one tooth each. */
+  let clicks = 0
+  let held = 0
   let lastActive = -10
 
   return {
@@ -86,6 +95,18 @@ export function createCalibre(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           wound = Math.min(1, wound + moved * 0.25)
         }
       }
+      // A press by itself winds too: a few clicks at once, then one after
+      // another for as long as it is held, and the balance leaps with it.
+      if (pressed && held === 0) {
+        clicks += 3
+        amp += 0.9
+      }
+      held = pressed ? held + dt : 0
+      if (pressed && held > 0.35 && clicks < 0.4) clicks += 1
+      const turn = Math.min(clicks, dt * 9)
+      clicks -= turn
+      ratchet += turn * TOOTH
+      wound = Math.min(1, wound + turn * 0.02)
       prevHand = pressed ? hand : null
       wound = Math.max(0.2, wound - dt * 0.004)
       const ampWant = 1.7 + 2.6 * wound
@@ -120,10 +141,10 @@ export function createCalibre(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
           scale,
         },
       })
-      frame.pass(tgt, fx)
+      frame.pass(edges.flat, fx)
+      edges.draw(frame, tgt)
     },
-    resize(width, height) {
-      fx.set({ params: { res: [width, height] } })
-    },
+    resize: edges.resize,
+    dispose: edges.dispose,
   }
 }
