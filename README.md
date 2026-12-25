@@ -213,6 +213,7 @@ These five are the gate, and the first four need nothing but Node:
 npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
+npm run check:browser       # mounts every effect in real Chromium WebGPU
 npm run check:registry      # registry invariants: "67 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```

@@ -37,6 +37,10 @@ How it works, Archive or About, not next to them.
   first shader and exits 0. `scripts/check-wgsl.sh` loops over all 27.
 - An imported WGSL module may not declare `@group` or `@binding`. vgpu's
   resolver rejects one that does. `src/shaders/common.wgsl` is helpers only.
+- Vertex inputs go in a struct (`fn vs_main(in: In)`), never as loose parameters.
+  The build minifies parameter names and vgpu matches mesh attributes by name, so
+  loose ones work headless and throw in the browser. Lattice shipped black that
+  way; only `npm run check:browser -- <id>` sees it.
 - Single-pass shaders declare `struct Params` opening with `res: vec2f`,
   `mouse: vec2f`, `time: f32`, then one `f32` per control key. Two optional
   members in between are filled by the adapter if declared: `hand: vec4f` (hover
@@ -156,6 +160,7 @@ npm run lint
 npm run build
 npm run render            # GPU. Exits non-zero on ASSERT-FAIL
 npm run render:multipass  # GPU. Same
+npm run check:browser     # every effect in real Chromium WebGPU, about 3 minutes
 ```
 
 The render scripts assert against black and blown-out frames and set a non-zero

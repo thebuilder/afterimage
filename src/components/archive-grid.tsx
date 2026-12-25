@@ -5,6 +5,7 @@ import type { Point } from "@/archive/space"
 import { wallFor } from "@/archive/shared"
 import type { Rect, Wall, WallItem } from "@/archive/wall"
 import type { HeroEffect } from "@/effects/types"
+import { thumbUrl } from "@/lib/thumb"
 
 /**
  * The Archive as a wall of pictures you stand in the middle of: rows of tiles
@@ -203,7 +204,7 @@ export function ArchiveGrid({
     img.alt = ""
     img.decoding = "sync"
     img.className = "size-full object-cover object-[85%_50%]"
-    img.src = `/thumb/${id}.webp`
+    img.src = thumbUrl(id)
     el.replaceChildren(img)
   }, [])
 
@@ -504,7 +505,7 @@ function FlatGrid({ items, onOpen }: { items: readonly GridItem[]; onOpen: (inde
               className="aspect-[1.6] w-full rounded-[5px] object-cover"
               decoding="async"
               loading="lazy"
-              src={`/thumb/${item.effect.id}.webp`}
+              src={thumbUrl(item.effect.id)}
             />
             <span className="mt-1.5 block truncate text-sm">{item.effect.name}</span>
           </a>

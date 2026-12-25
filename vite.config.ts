@@ -62,13 +62,17 @@ interface PageMeta {
   imageAlt: string
 }
 
-function cardUrl(id: string): string {
-  const file = new URL(`./public/og/${id}.jpg`, import.meta.url)
-  const hash = existsSync(file)
-    ? createHash("sha1").update(readFileSync(file)).digest("hex").slice(0, 10)
-    : "missing"
-  return `/og/${id}.jpg?v=${hash}`
+function contentHash(file: string): string {
+  const url = new URL(file, import.meta.url)
+  return existsSync(url) ? createHash("sha1").update(readFileSync(url)).digest("hex").slice(0, 10) : "missing"
 }
+
+function cardUrl(id: string): string {
+  return `/og/${id}.jpg?v=${contentHash(`./public/og/${id}.jpg`)}`
+}
+
+/** Archive pictures by effect id, for `thumbUrl()`: a redrawn one is a new URL too. */
+const thumbs = Object.fromEntries(parseEffects().map((e) => [e.id, contentHash(`./public/thumb/${e.id}.webp`)]))
 
 function pages(): { file: string; meta: PageMeta }[] {
   const effects = parseEffects()
@@ -140,6 +144,7 @@ const ogPlugin: Plugin = {
 export default defineConfig({
   // Shader comments are ~17% of the shipped bundle, so minify the WGSL.
   plugins: [ogPlugin, wgslVitePlugin({ minify: true }), react(), tailwindcss()],
+  define: { __THUMBS__: JSON.stringify(thumbs) },
   // One port everywhere: launch.json, shots.sh and the README all assume it.
   server: { port: 5177, strictPort: true },
   resolve: {

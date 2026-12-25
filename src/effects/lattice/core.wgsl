@@ -8,10 +8,14 @@ struct Core { time: f32, radius: f32 }
 
 struct Out { @builtin(position) position: vec4f, @location(0) p: vec3f }
 
-@vertex fn vs_main(@location(0) position: vec3f) -> Out {
+// The build shortens the names of loose parameters, and vgpu matches a mesh's
+// attributes by name, so what the vertex stage takes has to sit in a struct.
+struct In { @location(0) position: vec3f, @location(1) normal: vec3f }
+
+@vertex fn vs_main(in: In) -> Out {
   var out: Out;
-  out.p = position;
-  out.position = camera.viewProjection * vec4f(position * core.radius, 1.0);
+  out.p = in.normal;
+  out.position = camera.viewProjection * vec4f(in.position * core.radius, 1.0);
   return out;
 }
 @fragment fn fs_main(in: Out) -> @location(0) vec4f {
