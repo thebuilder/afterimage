@@ -239,7 +239,7 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
   const OPEN = 520
   const chain = createChain(COUNT, 2.6, 1.3)
   const boxGeo = new RoundedBoxGeometry(W, H, T, 3, 0.036)
-  const domMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, envMap: env, envMapIntensity: 0.42, clearcoat: 1, clearcoatRoughness: 0.08 })
+  const domMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.3, metalness: 0, envMap: env, envMapIntensity: 0.55, clearcoat: 1, clearcoatRoughness: 0.12 })
   domMat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute float aReveal;\nvarying vec3 vOP;\nvarying vec3 vON;\nvarying float vReveal;")
@@ -255,8 +255,13 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
     vec3 ivory = vec3(0.86, 0.8, 0.68);
     float back = step(vON.z, -0.6);
     vec2 fp = vOP.xy;
-    float margin = step(abs(fp.x), ${(W / 2 - 0.035).toFixed(3)}) * step(abs(fp.y), ${(H / 2 - 0.035).toFixed(3)});
-    vec3 paintC = vColor.rgb * (0.94 + 0.12 * tn(fp * vec2(60.0, 9.0)));
+float fw2 = max(fwidth(fp.x), fwidth(fp.y));
+    float ex = min(${(W / 2 - 0.035).toFixed(3)} - abs(fp.x), ${(H / 2 - 0.035).toFixed(3)} - abs(fp.y));
+    // The margin is softened to the pixel, and gone where it is thinner than one.
+    float margin = mix(smoothstep(-0.6, 0.6, ex / max(fw2, 1e-5)), 1.0, smoothstep(0.018, 0.045, fw2));
+    // Two coats, brushed the long way: the first shows where the second ran thin.
+    float coat = tn(fp * vec2(46.0, 5.0) + vColor.rg * 90.0) * 0.6 + tn(fp * vec2(110.0, 11.0) + vColor.gb * 50.0) * 0.4;
+    vec3 paintC = vColor.rgb * mix(0.72, 1.22, coat) * (0.90 + 0.20 * tn(vColor.rg * 300.0 + fp * 1.3));
     vec3 c = mix(ivory, paintC, back * margin * vReveal);
     float groove = back * smoothstep(0.008, 0.0, abs(fp.y)) * step(abs(fp.x), ${(W / 2 - 0.05).toFixed(3)});
     c *= 1.0 - groove * 0.45 * (1.0 - smoothstep(0.004, 0.010, fwidth(fp.y)));
@@ -264,6 +269,8 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
     // where they meet the floor, open to the sky along the top.
     float up = fp.y / ${H.toFixed(3)} + 0.5;
     c *= mix(vec3(1.0), mix(0.32, 1.12, smoothstep(0.0, 0.8, up)) * mix(vec3(1.10, 0.95, 0.80), vec3(1.0), smoothstep(0.0, 0.55, up)), (1.0 - vReveal) * step(abs(vON.y), 0.7));
+    // A lying board's edges look into the gap beside the next one.
+    c *= 1.0 - 0.42 * vReveal * step(vON.z, 0.6) * step(-0.6, vON.z) * step(abs(vON.x), 0.7);
     c *= 0.95 + 0.10 * tn(fp * vec2(9.0, 23.0) + vColor.rg * 40.0);
     diffuseColor.rgb = c;
   }`
@@ -458,9 +465,9 @@ export default function createTopple(canvas: HTMLCanvasElement): ThreeScene {
       par.x += (inputs.mouse[0] - 0.5 - par.x) * kPar
       par.y += (inputs.mouse[1] - 0.5 - par.y) * kPar
       const orbit = -0.55 + Math.sin(t * 0.03) * 0.12 + par.x * 0.12
-      const dist = 35 + tall * 9
-      const elev = 0.52 + tall * 0.34 - par.y * 0.07
-      look.set(-5.5 + tall * 5.5, 0, 2.5 + tall * 1.6)
+      const dist = 36 + tall * 5.5
+      const elev = 0.52 + tall * 0.42 - par.y * 0.07
+      look.set(-7.6 + tall * 7.2, 0, 2.9 + tall * 1.4)
       camera.position.set(look.x + Math.sin(orbit) * Math.cos(elev) * dist, Math.sin(elev) * dist, look.z + Math.cos(orbit) * Math.cos(elev) * dist)
       camera.lookAt(look)
       camera.updateMatrixWorld()
