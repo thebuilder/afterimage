@@ -187,6 +187,7 @@ export function multipassSpecs(gpu, tgt) {
       const { createNoctiluca } = await import(path.join(root, "src/effects/noctiluca/pipeline.ts"))
       return createNoctiluca({ gpu, target: tgt, quality: 1 }, {
         sim: await load("src/effects/noctiluca/sim.wgsl"),
+        crests: await load("src/effects/noctiluca/crests.wgsl"),
         present: await load("src/effects/noctiluca/present.wgsl"),
       })
     },

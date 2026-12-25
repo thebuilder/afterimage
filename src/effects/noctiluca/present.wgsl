@@ -1,9 +1,9 @@
 // The night shore from the sand: the Milky Way over a dark sea, breakers rolling
 // in, and blue light from the plankton wherever water is thrown about. Each wave
-// is a real ridge the view ray runs into, with a hollow face, a lip that spills
-// down it in glowing foam and lace trailing off its back.
+// is a real ridge the view ray runs into: a dark glassy swell that rears up,
+// spills at its peaks and rolls on as a tumbling step of glowing white water.
 import { hash21, filmic, dither } from "../../shaders/common.wgsl";
-import { WAVES, SHORE, ground, toScreen, wander, shoreS, edge, wave, profile, front } from "./shore.wgsl";
+import { WAVES, SHORE, ground, toScreen, wander, shoreS, edge, profile, front } from "./shore.wgsl";
 
 struct View {
   res: vec2f,
@@ -16,6 +16,8 @@ struct View {
 @group(0) @binding(0) var state: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> view: View;
+/// One row for every wave, one texel for every column: distance, height, break.
+@group(0) @binding(3) var rows: texture_2d<f32>;
 
 fn vnoise(p: vec2f) -> f32 {
   let i = floor(p);
@@ -65,7 +67,7 @@ fn starLayer(q: vec2f, seed: f32, rare: f32, t: f32) -> vec3f {
   let mag = pow(k, 7.0);
   let twinkle = 0.75 + 0.25 * sin(t * (1.0 + 3.0 * k) + h * 90.0);
   let d = length(fract(q) - at);
-  let core = smoothstep(0.052 + 0.036 * mag, 0.0, d);
+  let core = smoothstep(0.056 + 0.062 * mag, 0.0, d);
   return mix(vec3f(0.62, 0.76, 1.0), vec3f(1.0, 0.84, 0.66), fract(h * 37.0)) * core * core * (0.12 + 2.6 * mag) * twinkle;
 }
 
@@ -86,7 +88,7 @@ fn sky(x: f32, h: f32, t: f32, sharp: f32) -> vec3f {
     let dim = smoothstep(0.005, 0.12, h);
     c += starLayer(TURN * s * 26.0, 3.0, 0.72, t) * 1.5 * dim;
     c += starLayer(s * mat2x2f(0.31, 0.95, -0.95, 0.31) * 61.0, 19.0, 0.62, t) * 0.75 * dim;
-    c += starLayer(TURN * TURN * s * 118.0, 41.0, 0.86 - 0.62 * band, t) * 0.55 * dim;
+    c += starLayer(TURN * TURN * s * 118.0, 41.0, 0.84 - 0.74 * band, t) * 0.85 * dim;
   }
   return c;
 }
@@ -111,7 +113,73 @@ fn stateAt(x: f32, z: f32) -> vec4f {
   return textureSampleLevel(state, samp, vec2f(q.x / view.aspect, 1.0 - q.y), 0.0);
 }
 
-struct Crest { z: f32, h: f32, brk: f32, u: f32 }
+struct Crest { z: f32, h: f32, brk: f32, u: f32, air: f32 }
+
+var<private> crests: array<Crest, WAVES>;
+
+/// Gradient noise, -1 to 1. Value noise shows its square cells up close.
+fn swirl2(c: vec2f) -> vec2f {
+  let a = hash21(c);
+  return vec2f(a, fract(a * 57.31 + 0.13)) * 2.4 - 1.2;
+}
+fn gnoise(p: vec2f) -> f32 {
+  let i = floor(p);
+  let f = p - i;
+  let w = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  let a = dot(swirl2(i), f);
+  let b = dot(swirl2(i + vec2f(1.0, 0.0)), f - vec2f(1.0, 0.0));
+  let c = dot(swirl2(i + vec2f(0.0, 1.0)), f - vec2f(0.0, 1.0));
+  let d = dot(swirl2(i + vec2f(1.0, 1.0)), f - vec2f(1.0, 1.0));
+  return mix(mix(a, b, w.x), mix(c, d, w.x), w.y) * 1.5;
+}
+fn crease(v: f32) -> f32 { return min(sqrt(v * v * 1.6 + 0.010), 1.0); }
+
+/// White water: torn heads with dark creases between them, tumbling shoreward.
+/// v runs over the wave's surface, up its front as well as along the ground.
+fn boil(u: f32, v: f32, t: f32) -> f32 {
+  let q = TURN * vec2f(u, v + t * 0.55);
+  let a = crease(gnoise(q * 3.3 + vec2f(0.0, t * 0.25)));
+  let b = crease(gnoise(TURN * q * 7.9 + a * 0.6 + vec2f(3.0, t * 0.5)));
+  let c = crease(gnoise(TURN * TURN * q * 18.1 + b * 0.7 + vec2f(9.0, t * 0.9)));
+  return a * 0.32 + b * 0.36 + c * 0.32;
+}
+/// Where on that surface a point is, given how far it is from the crest and how high.
+fn along(d: f32, h: f32) -> f32 { return d * 1.3 + h * 1.1; }
+
+/// How far down its own front the white water of a wave has got, 0..1 covered.
+fn spilled(c: Crest, d: f32, tear: f32) -> f32 {
+  let down = -d / front(c.h, c.brk);
+  // In some places it has only just gone over and the dark face shows below.
+  let got = c.brk * mix(1.0, 0.35 + 1.2 * vnoise(vec2f(c.u * 0.9, c.brk * 1.5)), smoothstep(0.25, 0.55, c.h)) * 1.55;
+  let ahead = smoothstep(got - 0.10, got - 0.50, down + (tear - 0.45) * 0.75);
+  let behind = exp(-max(d, 0.0) / (0.10 + 0.9 * c.h * c.brk));
+  return select(ahead, behind, d > 0.0) * smoothstep(0.04, 0.30, c.brk);
+}
+
+/// The sea at distance z down this column: height, and which wave it is on.
+fn swell(z: f32) -> vec2f {
+  var h = 0.0;
+  var at = 0.0;
+  for (var k = 0; k < WAVES; k++) {
+    let d = z - crests[k].z;
+    if (d > 4.0 || d < -2.6 || crests[k].h <= h) { continue; }
+    let v = profile(d, crests[k].h, crests[k].brk);
+    if (v > h) { h = v; at = f32(k); }
+  }
+  return vec2f(h, at);
+}
+
+/// The same with the heads of the white water standing on it.
+fn rough(z: f32, x: f32, t: f32) -> f32 {
+  let s = swell(z);
+  if (s.x <= 0.0) { return 0.0; }
+  let c = crests[i32(s.y)];
+  let d = z - c.z;
+  let whole = spilled(c, d, 0.9);
+  if (whole * c.h < 0.004) { return s.x; }
+  let b = boil(x, along(d, s.x), t);
+  return s.x + (b - 0.25) * spilled(c, d, b) * (0.03 + 0.10 * c.h) * smoothstep(0.03, 0.12, c.h) * smoothstep(0.0, 0.07, s.x);
+}
 
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let aspect = view.aspect;
@@ -122,52 +190,45 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
   let across = p.x - 0.5 * aspect;
   let fall = hz - p.y;
 
-  // Where each crest crosses this column of the picture. The guess is put
-  // right twice against the crest itself.
-  var crests: array<Crest, 3>;
+  // Where each crest crosses this column of the picture was worked out once for
+  // the whole column, in crests.wgsl.
+  let column = i32(uv.x * f32(textureDimensions(rows).x));
   for (var i = 0; i < WAVES; i++) {
-    var u = across * 7.0;
-    var f = wave(i, u, t, view.surf);
-    var z = SHORE + f.x - wander(u);
-    for (var k = 0; k < 3; k++) {
-      u = across * z;
-      f = wave(i, u, t, view.surf);
-      z = SHORE + f.x - wander(u);
-    }
-    // The lip is never level: it throws up in places and sags in others.
-    let ragged = 0.80 + 0.40 * vnoise(vec2f(u * 1.1 + f32(i) * 9.0, t * 0.35)) + (0.20 * (vnoise(vec2f(u * 4.0, t * 1.4)) - 0.5) + 0.13 * (vnoise(vec2f(u * 11.0, t * 2.3)) - 0.5) + 0.07 * (vnoise(vec2f(u * 31.0, t * 3.7)) - 0.5)) * f.y;
-    crests[i] = Crest(z, f.z * ragged, f.y, u);
+    let c = textureLoad(rows, vec2i(column, i), 0);
+    crests[i] = Crest(c.x, c.y, c.z, across * c.x, c.w);
   }
 
   // Run the ray out over the sand and water until something stands in its way.
   var z = 0.0;
   var last = 0.0;
   var hit = false;
+  // Nothing stands higher than this, so the ray can start where it gets there.
+  var top = 0.02;
+  for (var k = 0; k < WAVES; k++) { top = max(top, crests[k].h * 1.2 + 0.05); }
   // How closely the ray clears the nearest crest, in screen heights: a crest
   // covers part of the pixels along its edge and throws a little spray.
   var gap = 1.0;
   var graze = 0.0;
   if (fall > -0.10) {
-    z = select(1.2, max(min(0.9 / max(fall, 1e-3), 1.6), 0.6), fall > 0.0);
+    z = select(1.2, max(min((1.0 - min(top, 0.95)) / max(fall, 1e-3), 40.0), 0.6), fall > 0.0);
     last = z;
-    for (var i = 0; i < 72; i++) {
-      var h = 0.0;
-      for (var k = 0; k < WAVES; k++) { h = max(h, profile(z - crests[k].z, crests[k].h, crests[k].brk)); }
-      let over = 1.0 - fall * z - h;
+    for (var i = 0; i < 60; i++) {
+      var h = swell(z).x;
+      var over = 1.0 - fall * z - h;
+      // Close to a broken wave the heads of the foam count as well.
+      if (over < 0.08 + h * 0.2 && h > 0.02) { h = rough(z, across * z, t); over = 1.0 - fall * z - h; }
       if (over < 0.0) { hit = true; break; }
       if (h > 0.03 && over / z < gap) { gap = over / z; graze = z; }
       last = z;
-      z += clamp(over * 0.55 / (0.9 + max(fall, 0.0)), z * 0.016, 1.2 + z * 0.10);
+      z += clamp(over * 0.50 / (0.9 + max(fall, 0.0)), z * 0.007, 1.2 + z * 0.10);
       if (z > 60.0) { break; }
     }
     if (hit) {
       var lo = last;
       var hi = z;
-      for (var i = 0; i < 6; i++) {
+      for (var i = 0; i < 8; i++) {
         let m = 0.5 * (lo + hi);
-        var h = 0.0;
-        for (var k = 0; k < WAVES; k++) { h = max(h, profile(m - crests[k].z, crests[k].h, crests[k].brk)); }
-        if (1.0 - fall * m - h < 0.0) { hi = m; } else { lo = m; }
+        if (1.0 - fall * m - rough(m, across * m, t) < 0.0) { hi = m; } else { lo = m; }
       }
       z = hi;
     } else if (fall > 0.0005) {
@@ -181,25 +242,14 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
   var glow = 0.0;
   var mist = 0.0;
   if (graze > 0.0 && (!hit || z - graze > 0.16)) {
-    // Look for the true closest point between the steps of the march.
-    var st0 = graze * 0.05;
     var at = 0;
-    for (var i = 0; i < 6; i++) {
-      for (var j = 0; j < 2; j++) {
-        let m = graze + st0 * select(-1.0, 1.0, j == 1);
-        var h = 0.0;
-        for (var k = 0; k < WAVES; k++) { h = max(h, profile(m - crests[k].z, crests[k].h, crests[k].brk)); }
-        let g = (1.0 - fall * m - h) / m;
-        if (h > 0.02 && g < gap) { gap = g; graze = m; }
-      }
-      st0 *= 0.62;
-    }
-    for (var k = 0; k < WAVES; k++) { if (abs(graze - crests[k].z) < 0.6) { at = k; mist = crests[k].brk * smoothstep(0.05, 0.3, crests[k].h); } }
+    for (var k = 0; k < WAVES; k++) { if (abs(graze - crests[k].z) < 0.6) { at = k; } }
     let c = crests[at];
     let g = max(gap, 0.0);
-    // Edge light first, then torn spray thrown up off the lip.
-    let spray = vnoise(vec2f(c.u * 46.0, p.y * 420.0 / graze + t * 5.0)) * vnoise(vec2f(c.u * 15.0, t * 2.0 - p.y * 90.0));
-    mist *= exp(-g / (1.1 * px)) * 1.15 + exp(-g * graze * 26.0) * (0.10 + 1.5 * smoothstep(0.22, 0.62, spray));
+    // The edge covers part of its pixel; over the break hangs a little torn spray.
+    let high = g * graze;
+    let spray = vnoise(vec2f(c.u * 26.0 + t, high * 30.0 - t * 2.0)) * (0.3 + vnoise(vec2f(c.u * 5.0 + t * 0.6, high * 6.0 - t)));
+    mist = c.brk * smoothstep(0.05, 0.25, c.h) * (exp(-g / (1.0 * px)) * 0.25 + exp(-high * 26.0) * 0.45 * smoothstep(0.30, 0.85, spray));
   }
   if (!hit) {
     col = sky(across, -fall, t, 1.0);
@@ -210,17 +260,18 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
     let fog = 1.0 - exp(-max(z - 5.0, 0.0) * 0.055);
 
     // Which wave this is on, if any, and where on it.
-    var best = 0;
-    var tall = 0.0;
-    for (var k = 0; k < WAVES; k++) {
-      let h = profile(z - crests[k].z, crests[k].h, crests[k].brk);
-      if (h > tall) { tall = h; best = k; }
-    }
-    let c = crests[best];
+    let on = swell(z);
+    let tall = on.x;
+    let c = crests[i32(on.y)];
     let d = z - c.z;
-    let onWave = smoothstep(0.02, 0.10, tall);
-    let e = 0.02 + 0.004 * z;
-    let slope = (profile(d + e, c.h, c.brk) - profile(d - e, c.h, c.brk)) / (2.0 * e);
+    let onWave = smoothstep(0.015, 0.07, tall);
+    let e = 0.012 + 0.004 * z;
+    var slope = 0.0;
+    var lay = 0.0;
+    if (tall > 0.004) {
+      slope = (rough(z + e, x, t) - rough(z - e, x, t)) / (2.0 * e);
+      lay = (rough(z, x + e, t) - rough(z, x - e, t)) / (2.0 * e);
+    }
     let down = clamp(-d / front(c.h, c.brk), 0.0, 1.0);
 
     let st = stateAt(x, z);
@@ -230,72 +281,118 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
 
     // Dry sand under starlight, then wet sand that holds the sky and the surf.
     let near = smoothstep(9.0, 1.5, z);
-    // Grains are laid on the ground, so they shrink away with it.
-    let grit = vec2f(x, z * 1.0) * 150.0;
-    let grain = ((vnoise(grit * 2.1) - 0.5) * 0.9 + (vnoise(TURN * grit) - 0.5) * 0.6) * smoothstep(2.6, 0.9, z);
-    let lie = fbm(vec2f(x * 1.3, z * 2.6));
-    let ribs = sin(z * 26.0 + x * 1.7 + fbm(vec2f(x, z) * 1.7) * 9.0) * smoothstep(0.35, 0.65, lie) * near;
     let wetness = clamp(smoothstep(0.05, 0.75, st.g) + 0.10, 0.0, 1.0);
-    var shore = vec3f(0.036, 0.040, 0.052) * (0.72 + 0.65 * lie + grain * 0.55 + ribs * 0.13);
-    // The mirror: the breaker beyond the waterline, its light drawn out long.
-    var mirrored = 0.0;
-    for (var k = 0; k < WAVES; k++) {
-      let ck = crests[k];
-      let top = toScreen(ck.u, ck.z, ck.h, hz, aspect).y;
-      let base = toScreen(x, SHORE - wander(x) + shoreline, 0.0, hz, aspect).y;
-      let up = 2.0 * base - p.y;
-      let width = 0.020 + 0.30 * abs(p.y - base);
-      mirrored += ck.brk * smoothstep(0.02, 0.2, ck.h) * exp(-pow((up - top + 0.02) / width, 2.0)) * (0.5 + 0.8 * vnoise(vec2f(ck.u * 2.2, t * 0.5)));
+    var shore = vec3f(0.0);
+    if (water < 0.999) {
+      // Grains are laid on the ground, so they shrink away with it.
+      let grit = vec2f(x, z * 1.0) * 150.0;
+      let grain = ((vnoise(grit * 2.1) - 0.5) * 0.9 + (vnoise(TURN * grit) - 0.5) * 0.6) * smoothstep(2.6, 0.9, z);
+      let lie = fbm(vec2f(x * 1.3, z * 2.6));
+      let ribs = sin(z * 26.0 + x * 1.7 + fbm(vec2f(x, z) * 1.7) * 9.0) * smoothstep(0.35, 0.65, lie) * near;
+      shore = vec3f(0.036, 0.040, 0.052) * (0.72 + 0.65 * lie + grain * 0.55 + ribs * 0.13);
+      // The mirror: the breaker beyond the waterline, its light drawn out long.
+      var mirrored = 0.0;
+      for (var k = 0; k < WAVES; k++) {
+        let ck = crests[k];
+        let top = toScreen(ck.u, ck.z, ck.h, hz, aspect).y;
+        let base = toScreen(x, SHORE - wander(x) + shoreline, 0.0, hz, aspect).y;
+        let up = 2.0 * base - p.y;
+        let width = 0.020 + 0.30 * abs(p.y - base);
+        let near_ = exp(-abs(p.y - base) * 6.0);
+        mirrored += near_ * ck.brk * smoothstep(0.02, 0.2, ck.h) * exp(-pow((up - top + 0.02) / width, 2.0)) * (0.5 + 0.8 * vnoise(vec2f(ck.u * 2.2, t * 0.5)));
+      }
+      let ruffle = 0.65 + 0.7 * vnoise(vec2f(x * 7.0, z * 34.0 + t * 0.3));
+      let shine = 0.35 + 0.65 * smoothstep(1.0, 4.0, z);
+      let wetSand = shore * 0.38 + sky(across, 0.10 + 1.4 * fall, t, 0.0) * (0.40 + 0.5 * shine) * ruffle + plankton(mirrored * 1.1) * ruffle * 0.8;
+      shore = mix(shore, wetSand, wetness);
     }
-    let ruffle = 0.65 + 0.7 * vnoise(vec2f(x * 7.0, z * 34.0 + t * 0.3));
-    let shine = 0.35 + 0.65 * smoothstep(1.0, 4.0, z);
-    let wetSand = shore * 0.38 + sky(across, 0.10 + 1.4 * fall, t, 0.0) * (0.40 + 0.5 * shine) * ruffle + plankton(mirrored * 0.85) * ruffle * 0.55;
-    shore = mix(shore, wetSand, wetness);
 
     // Open water: black, with the sky lying on it where the ripples lean away.
-    let rip = vec2f(vnoise(vec2f(x * 1.9 + t * 0.15, z * 4.2 - t * 0.6)) - 0.5, vnoise(vec2f(x * 5.1 - t * 0.2, z * 11.0 + t * 1.1)) - 0.5);
-    let lean = clamp(slope * 0.9 + (rip.x * 0.9 + rip.y * 0.7) * (1.0 - fog), -3.0, 3.0);
-    let n = normalize(vec3f(rip.y * 0.25, 1.0, -lean));
+    let small = 1.0 - smoothstep(0.10, 0.45, foot * 26.0);
+    let rip = vec2f(
+      gnoise(vec2f(x * 2.6 + t * 0.15, z * 8.0 - t * 0.6)) * 0.22 + gnoise(TURN * vec2f(x * 7.3, z * 19.0) + vec2f(0.0, t * 1.0)) * 0.34,
+      gnoise(vec2f(x * 5.1 - t * 0.2, z * 15.0 + t * 1.1)) * 0.36 + gnoise(vec2f(x * 14.0 + t * 0.5, z * 43.0 - t * 1.6)) * 0.62 * small);
+    let lean = clamp(slope * 0.95 + (rip.x * 0.9 + rip.y * 0.7) * (1.0 - fog), -3.0, 3.0);
+    let n = normalize(vec3f(rip.y * 0.25 - lay * 0.8 * onWave, 1.0, -lean));
     let rd = normalize(vec3f(across, -fall, 1.0));
     let fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 4.0);
     let r = reflect(rd, n);
-    var sea = vec3f(0.0025, 0.0065, 0.0130) + mix(sky(across + r.x * 0.3 + rip.y * 0.25, max(r.y, 0.02) * 0.6 + rip.x * 0.12, t, 0.0), vec3f(0.012, 0.022, 0.036), 0.45) * fres * 0.72;
+    var sea = vec3f(0.0025, 0.0065, 0.0130) + mix(sky(across + r.x * 0.3 + rip.y * 0.25, sqrt(r.y * r.y + 0.006) * 0.6 + rip.x * 0.12, t, 0.0), vec3f(0.012, 0.022, 0.036), 0.45) * fres * 0.72;
 
-    // The face stands up thin and lets a little of the glow through from inside.
-    let lines = vnoise(vec2f(c.u * 9.0 + down * 1.5, down * 1.7 - t * 0.6)) * 0.6 + vnoise(vec2f(c.u * 23.0 + down * 2.0, down * 2.6 - t * 1.0)) * 0.4;
-    let face = onWave * step(d, 0.0);
-    let thin = face * smoothstep(0.85, 0.05, down) * smoothstep(0.10, 0.45, c.h);
-    glow += thin * (0.20 + 0.55 * c.brk) * (0.35 + 1.1 * lines * lines) * 0.75;
+    var face = 0.0;
+    var foam = 0.0;
+    var up = 1.0;
+    var heads = 0.0;
+    let face2 = vec2f(x, select(z * 1.6, along(d, tall), tall > 0.0));
+    if (onWave > 0.0) {
+      // The front stands up thin and lets the light behind it through, drawn into
+      // long streaks by the water climbing it.
+      face = onWave * smoothstep(0.02, -0.04, d);
+      let streak = vnoise(vec2f(c.u * 3.2 + down * 1.2, down * 2.6 - t * 0.5)) * 0.6 + vnoise(vec2f(c.u * 9.0 + down * 2.5, down * 4.0 - t * 0.9)) * 0.4;
+      let thin = face * smoothstep(0.75, 0.0, down) * smoothstep(0.06, 0.40, c.h);
+      glow += thin * (0.16 + 0.42 * smoothstep(0.0, 0.35, c.brk)) * (0.35 + 0.9 * streak);
+      // The lip feathers in one bright line just before it goes.
+      let feather = onWave * exp(-(d * d) / (0.0016 + 0.0009 * z)) * smoothstep(0.03, 0.22, c.brk) * smoothstep(0.75, 0.30, c.brk);
+      glow += feather * (0.45 + 0.9 * vnoise(vec2f(c.u * 6.0, t * 0.8)));
 
-    // The lip goes over: foam pours down the face in tongues, brightest where
-    // it lands, and what is left behind trails off the wave's back.
-    let tongue = fbm(vec2f(c.u * 2.6, t * 0.55 + f32(best) * 7.0));
-    let reach = c.brk * (0.10 + 1.45 * smoothstep(0.30, 0.70, tongue));
-    let torn = fbm(vec2f(c.u * 9.0, down * 5.0 - t * 2.4));
-    let pour = face * smoothstep(reach + 0.34, reach - 0.16, down + (torn - 0.5) * 0.75) * smoothstep(0.05, 0.4, c.brk) * mix(1.0, 0.42, smoothstep(0.0, 0.8, down));
-    let net = lace(vec2f(c.u * 3.4, down * 2.4 - t * 0.9), px * z * 3.4);
-    // Under the lip the face is hollow and lies in its own shade; at its foot
-    // the falling water boils up again.
-    let hollow = 1.0 - 0.80 * smoothstep(0.10, 0.30, down) * smoothstep(0.90, 0.55, down) * smoothstep(0.62, 0.40, tongue + (torn - 0.5) * 0.5);
-    let boil = face * smoothstep(0.62, 0.92, down) * smoothstep(1.0, 0.94, down) * c.brk * smoothstep(0.08, 0.35, c.h);
-    glow *= mix(1.0, hollow, face);
-    glow += boil * (0.15 + 1.5 * torn * net + 0.6 * net);
-    glow += hollow * pour * (0.10 + 1.15 * torn * torn * 1.6 + 0.95 * net) * (0.55 + 0.75 * lines);
-    let lip = onWave * exp(-pow(d / (0.035 + 0.010 * z), 2.0)) * smoothstep(0.02, 0.5, c.brk) * (0.25 + 1.3 * torn);
-    glow += lip * 0.85;
+      // The white water. Light comes from inside it, so the heads are bright and
+      // the creases between them deep blue, and it is brightest where it lands.
+      let v = along(d, tall);
+      let b = boil(x, v, t);
+      foam = spilled(c, d, b) * onWave;
+      up = 1.0 / sqrt(1.0 + slope * slope + lay * lay);
+      heads = smoothstep(0.10, 0.62, b);
+      // Up close the heads are made of bubbles, fine and always turning over.
+      let close = smoothstep(11.0, 3.5, z);
+      let bub = vec2f(x * 27.0, v * 27.0 + t * 2.4);
+      let fizz = mix(0.45, crease(gnoise(TURN * bub)) * 0.55 + crease(gnoise(bub * 2.3 + 7.0)) * 0.55, close);
+      let froth = 0.42 + 1.25 * fizz;
+      glow = mix(glow, (0.10 + 1.15 * heads * heads * heads + 0.30 * heads) * froth * (0.72 + 0.50 * up) * mix(1.0, 1.22, down), foam * mix(smoothstep(0.05, 0.30, b + 0.25 * fizz), 1.0, 0.25 * c.brk));
+    }
+    // It lights the flat water it is about to run over.
+    var ahead = 0.0;
+    var toe = 0.0;
+    var rags = heads * 0.45 + crease(gnoise(TURN * face2 * 16.0 + vec2f(0.0, t * 1.6))) * 0.55;
+    if (tall < 0.012) {
+      let flat_ = vec2f(x, z * 1.7);
+      rags = crease(gnoise(flat_ * 7.0 + vec2f(0.0, t * 1.3))) * 0.55 + crease(gnoise(TURN * flat_ * 19.0 + vec2f(0.0, t * 2.0))) * 0.6;
+    }
+    for (var k = 0; k < WAVES; k++) {
+      let ck = crests[k];
+      let run = ck.z - front(ck.h, ck.brk) - z;
+      // Its toe is thrown out over the water in ragged tongues.
+      let tongue = 0.06 + 1.10 * vnoise(vec2f(ck.u * 2.3, t * 0.7)) * vnoise(vec2f(ck.u * 7.0 + 4.0, t * 1.1 + 9.0));
+      toe = max(toe, smoothstep(0.12, 0.62, rags) * ck.brk * smoothstep(0.05, 0.25, ck.h) * smoothstep(tongue, tongue * 0.3, max(run, -run * 5.0)));
+      ahead += ck.brk * smoothstep(0.04, 0.3, ck.h) * exp(-max(run, 0.0) * 1.9) * step(-0.05, run);
+    }
 
     // What the sea remembers: lace behind the breakers, and the hand's trail.
-    let web = lace(vec2f(x * 1.5, z * 2.3) + vec2f(t * 0.03, 0.0), foot * 1.5);
+    // Foam lies about in patches: whole here, worn to threads there, gone between.
+    let patchy = smoothstep(0.30, 0.66, fbm(vec2f(x * 0.8 + 3.0, z * 1.5 - t * 0.04)));
+    let suds = crease(gnoise(vec2f(x * 21.0, z * 34.0))) * (1.0 - smoothstep(0.02, 0.08, foot * 8.0));
+    let web = mix(0.35, 1.0, patchy) * lace(vec2f(x * 1.9, z * 3.4) + vec2f(t * 0.03, 0.0), foot * 1.9);
     let far = 1.0 - smoothstep(6.0, 30.0, z);
     let surfGlow = st.r * mix(0.55, 1.0, far);
-    glow += surfGlow * (0.09 + 0.98 * web) * (1.0 - 0.7 * face) * mix(0.35, 1.0, water);
-    let swirl = lace(vec2f(x * 2.6, z * 3.4) - vec2f(0.0, t * 0.05), foot * 2.6);
-    glow += st.b * (0.34 + 0.95 * swirl) * mix(0.75, 1.0, water);
+    glow += toe * water * (1.0 - foam) * (0.70 + 0.7 * suds);
+    glow += surfGlow * (0.04 + 0.42 * web + 0.50 * patchy * patchy * (0.25 + 0.75 * suds)) * (1.0 - 0.75 * max(face, foam)) * mix(0.35, 1.0, water);
+    glow += ahead * water * (1.0 - onWave) * (0.07 + 0.42 * smoothstep(-0.05, 0.45, gnoise(vec2f(x * 4.0, z * 19.0 + t * 1.2))));
+    // The hand's own light: a churned cloud of it that lies on whatever it is
+    // over, the flat or a wave's front, and does not show past a crest.
+    let churn = 0.5 + 0.5 * gnoise(face2 * 3.4 + vec2f(t * 0.2, 0.0)) + 0.35 * gnoise(TURN * face2 * 9.5 - vec2f(0.0, t * 0.5));
+    let threads = lace(face2 * vec2f(2.6, 2.1) - vec2f(0.0, t * 0.05), foot * 2.6) * mix(1.0, 0.35, onWave);
+    var past = 1.0;
+    for (var k = 0; k < WAVES; k++) {
+      let beyond = z - crests[k].z;
+      past *= 1.0 - 0.92 * smoothstep(0.10, 0.30, crests[k].h) * smoothstep(0.02, 0.12, beyond) * smoothstep(5.0, 2.0, beyond);
+    }
+    glow += min(st.b, 1.8) * past * (0.10 + 0.85 * smoothstep(0.10, 1.0, churn) + 0.50 * threads) * mix(0.75, 1.0, water) * (1.0 - 0.45 * max(face, foam));
     // The swash runs up in a bright, thin edge and leaves scallops of foam.
-    let rim = exp(-pow(depth / (0.018 + foot * 1.4), 2.0)) * smoothstep(-0.10, 0.02, depth);
-    glow += rim * (0.20 + 0.9 * st.r) * (0.4 + 0.9 * vnoise(vec2f(x * 6.0, t * 0.2)));
+    let lap = 0.35 + 1.5 * vnoise(vec2f(x * 2.3, t * 0.25 + 5.0));
+    let edgeAt = depth / (0.022 * lap + foot * 1.4);
+    let rim = exp(-edgeAt * edgeAt) * smoothstep(-0.10, 0.02, depth);
+    glow += rim * (0.12 + 0.9 * st.r) * (0.25 + 1.2 * vnoise(vec2f(x * 6.0, t * 0.2))) * (0.4 + 0.6 * lap);
 
-    sea += vec3f(0.050, 0.075, 0.100) * (pour * (0.4 + net) + lip * 0.6 + web * st.r * 0.4) * 0.5;
+    sea += vec3f(0.050, 0.075, 0.100) * (foam * (0.35 + heads) * up + web * st.r * 0.3) * 0.5;
     col = mix(shore, sea, water);
     col = mix(col, vec3f(0.020, 0.044, 0.070), fog * water * 0.85);
     glow *= 1.0 - 0.55 * fog;
@@ -318,7 +415,7 @@ struct Crest { z: f32, h: f32, brk: f32, u: f32 }
   for (var k = 0; k < WAVES; k++) {
     let c = crests[k];
     let top = toScreen(c.u, c.z, c.h * 0.7, hz, aspect).y;
-    halo += c.brk * smoothstep(0.02, 0.25, c.h) * exp(-abs(p.y - top) * (7.0 + c.z)) * (0.3 + vnoise(vec2f(c.u * 0.9, t * 0.3)));
+    halo += c.air * exp(-abs(p.y - top) * (7.0 + c.z)) * (0.3 + vnoise(vec2f(c.u * 0.9, t * 0.3)));
   }
   var near4 = 0.0;
   for (var i = 0; i < 8; i++) {
