@@ -2,6 +2,7 @@ import * as THREE from "three"
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 import { SURF, WATER_GLSL } from "./glsl"
 import { MAX_FISH, MAX_FOOD, createSchool } from "./school"
 
@@ -702,6 +703,7 @@ void main() {
   scene.add(surface)
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   hdr.depthTexture = new THREE.DepthTexture(4, 4)
   const shaftRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
@@ -763,6 +765,7 @@ void main() {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(1.9e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
@@ -838,7 +841,7 @@ void main() {
         q.frustumCulled = false
         return compileFor(q, fsCam, rt)
       }
-      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -947,7 +950,8 @@ void main() {
       finalMat.uniforms.uShaftCol.value.setRGB(0.4, 1.1, 1.2).multiplyScalar(0.34 * light)
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       scene.traverse((o) => {
@@ -961,6 +965,7 @@ void main() {
       for (const rt of [hdr, shaftRT, bloomA, bloomB]) rt.dispose()
       for (const mm of [shaftMat, brightMat, blurMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

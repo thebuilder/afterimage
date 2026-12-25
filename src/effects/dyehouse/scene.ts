@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 
 /**
  * Dye House. Five long panels of dip-dyed silk hang drying in an old
@@ -819,6 +820,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   let windK = 1
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   const bloomA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
   const bloomB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
@@ -871,6 +873,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
@@ -925,7 +928,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         qm.frustumCulled = false
         return compileFor(qm, fsCam, rt)
       }
-      await Promise.all([post(airMat, airA), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      await Promise.all([post(airMat, airA), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -1036,7 +1039,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.6)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       scene.traverse((o) => {
@@ -1050,6 +1054,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       for (const rt of [hdr, bloomA, bloomB, airA, airB, mirror, tint]) rt.dispose()
       for (const mm of [brightMat, blurMat, airMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

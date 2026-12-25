@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 import { buildCave, FLOOR_N, floorGrid } from "./cave"
 import { BG_RECT, EYE, HEIGHT_FRAG, VALLEY_FRAG } from "./valley"
 import { CURTAIN_FRAG, CURTAIN_VERT, DROP_FRAG, DROP_VERT, HALF_W, LIP, POOL_FRAG, SHAFT_FRAG, SIM_FRAG, SPLASH_FRAG } from "./water"
@@ -188,6 +189,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
   }
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = half(4, 4, { samples: 4, depthBuffer: true })
   const bloomA = half(4, 4)
   const bloomB = half(4, 4)
@@ -220,6 +222,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
@@ -261,7 +264,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
         post(shaftMat, shaftA),
         post(brightMat, bloomA),
         post(blurMat, bloomB),
-        post(finalMat, null),
+        post(finalMat, out.target),
         compile(scene, camera, hdr),
       ])
       while (tile < TILES) {
@@ -343,7 +346,8 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.6)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       disposeCave()
@@ -352,6 +356,7 @@ export default function create(canvas: HTMLCanvasElement): ThreeScene {
       for (const rt of [heightRT, bgRT, simA, simB, hdr, bloomA, bloomB, shaftA, shaftB]) rt.dispose()
       floorTex.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

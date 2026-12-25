@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 
 /**
  * Solstice. A ring of weathered standing stones on a snowy moor on the
@@ -742,6 +743,7 @@ float snowH(vec2 p) { return drift(p) + prints(p); }
   pathDir.set(-Math.sin(camAz) + 0.15, Math.cos(camAz) + 0.1).normalize()
 
   // ---- Post.
+  const out = smoothOut(renderer)
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   const bloomA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
   const bloomB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
@@ -778,6 +780,7 @@ float snowH(vec2 p) { return drift(p) + prints(p); }
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     const s = Math.min(1, Math.sqrt(2.0e6 / (w * h)))
     const sw = Math.max(4, Math.round(w * s))
     const sh = Math.max(4, Math.round(h * s))
@@ -823,7 +826,7 @@ float snowH(vec2 p) { return drift(p) + prints(p); }
         qm.frustumCulled = false
         return compileFor(qm, fsCam, rt)
       }
-      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      await Promise.all([post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -919,7 +922,8 @@ float snowH(vec2 p) { return drift(p) + prints(p); }
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.6)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       for (const g of geos) g.dispose()
@@ -927,6 +931,7 @@ float snowH(vec2 p) { return drift(p) + prints(p); }
       for (const rt of [hdr, bloomA, bloomB]) rt.dispose()
       for (const mm of [brightMat, blurMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
     },
   }

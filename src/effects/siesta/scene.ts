@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
+import { smoothOut } from "../three/smooth"
 import { BLIND_GLSL, BLIND_Z, MULLION, SLATS, SLAT_PITCH, SLAT_TOP, SLAT_W, WALL, WIN, slatOpenness } from "./glsl"
 import { bakeAll } from "./textures"
 
@@ -902,6 +903,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
 
   // ---- Post: scene into a half-float MSAA target with depth; the beams in
   // half resolution; a small bloom; one final tone map.
+  const out = smoothOut(renderer)
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, depthBuffer: true })
   hdr.depthTexture = new THREE.DepthTexture(4, 4)
   const shaftRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
@@ -985,6 +987,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
     size = [w, h]
     renderer.setPixelRatio(1)
     renderer.setSize(w, h, false)
+    out.resize(w, h)
     // The scene is drawn at no more than about 2.1 megapixels and scaled up
     // in the final pass: a soft, photographic picture loses nothing, and a
     // retina 4K screen costs the same as a laptop.
@@ -1028,7 +1031,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
         q.frustumCulled = false
         return compileFor(q, fsCam, rt)
       }
-      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, null)])
+      await Promise.all([post(shaftMat, shaftRT), post(brightMat, bloomA), post(blurMat, bloomB), post(finalMat, out.target)])
       renderer.setRenderTarget(null)
     },
     render(inputs: FrameInputs, w: number, h: number) {
@@ -1142,7 +1145,8 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       shown += dt
       finalMat.uniforms.uFade.value = THREE.MathUtils.smoothstep(shown, 0.02, 0.7)
       finalMat.uniforms.uTime.value = t
-      pass(finalMat, null)
+      pass(finalMat, out.target)
+      out.draw()
     },
     dispose() {
       scene.traverse((o) => {
@@ -1157,6 +1161,7 @@ export default function createSiesta(canvas: HTMLCanvasElement): ThreeScene {
       for (const rt of [hdr, shaftRT, bloomA, bloomB]) rt.dispose()
       for (const mm of [shaftMat, brightMat, blurMat, finalMat]) mm.dispose()
       fsQuad.geometry.dispose()
+      out.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
     },
