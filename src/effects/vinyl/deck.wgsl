@@ -9,6 +9,7 @@
 // a diffraction grating. Dust and fine scratches turn with the record and
 // catch the lamp as they pass.
 import { hash21 } from "../../shaders/common.wgsl";
+import { advance, glyph } from "../../shaders/type.wgsl";
 
 struct View {
   res: vec2f,
@@ -23,6 +24,7 @@ struct View {
   arm: vec4f,     // pivot x, y, arm tube end x, y
   head: vec4f,    // needle x, y, headshell direction x, y
   eye: vec4f,     // the viewer's eye: x, y, height
+  touch: vec4f,   // fingertip x, y, how firmly it holds the record, _
 }
 @group(0) @binding(0) var<uniform> view: View;
 
@@ -60,7 +62,7 @@ fn grooveLight(th: f32, w: f32) -> vec3f {
   let a = abs(th);
   var rainbow = bands(a, vec3f(0.105, 0.085, 0.066), 0.009);
   rainbow += 0.35 * bands(a, vec3f(0.21, 0.17, 0.132), 0.014);
-  return LAMP_COL * core + rainbow * 0.08;
+  return LAMP_COL * core + rainbow * 0.022;
 }
 
 fn rot(v: vec2f, a: f32) -> vec2f {
@@ -105,7 +107,7 @@ fn shade(base: vec3f, n: vec3f, p: vec2f, z: f32, gloss: f32, sharp: f32) -> vec
   let nl = max(dot(n, L), 0.0);
   let nh = max(dot(n, H), 0.0);
   let spec = gloss * (pow(nh, 40.0) * 0.25 + pow(nh, sharp) * 2.0);
-  let fill = 0.08 + 0.1 * max(dot(n, normalize(WINDOW)), 0.0);
+  let fill = 0.15 + 0.16 * max(dot(n, normalize(WINDOW)), 0.0);
   return base * (fill + nl * l.w) + LAMP_COL * spec * l.w;
 }
 
@@ -138,7 +140,7 @@ fn armShadow(p: vec2f, z: f32) -> f32 {
 fn platterShadow(p: vec2f) -> f32 {
   let C = view.rec.xy;
   let q = p + (p - view.lamp.xy) * (-Z_RECORD / max(view.lamp.z - Z_RECORD, 0.05));
-  let d = length(q - C) - view.rec.z * 1.035;
+  let d = length(q - C) - view.rec.z * 1.060;
   return 1.0 - 0.5 * smoothstep(0.03, -0.03, d);
 }
 
@@ -146,79 +148,67 @@ fn fbm(p: vec2f) -> f32 {
   return vnoise(p) * 0.5 + vnoise(p * 2.03 + 3.1) * 0.3 + vnoise(p * 4.1 - 1.7) * 0.2;
 }
 
-/// Straight-grained walnut veneer: long streaks of darker and lighter wood
-/// running across the deck, wandering a little, fine lines inside them, thin
-/// dark pore streaks, and the colour drifting across the board.
-fn walnut(p: vec2f) -> vec3f {
-  let wy = p.y + 0.035 * fbm(vec2f(p.x * 0.6, p.y * 1.8)) + 0.008 * sin(p.x * 2.1 + p.y * 3.0);
-  let s1 = fbm(vec2f(p.x * 0.7, wy * 40.0));
-  let s2 = vnoise(vec2f(p.x * 1.8, wy * 150.0));
-  let s3 = vnoise(vec2f(p.x * 4.0, wy * 380.0));
-  let tone = s1 * 0.6 + s2 * 0.27 + s3 * 0.13;
-  var c = mix(vec3f(0.075, 0.04, 0.022), vec3f(0.25, 0.14, 0.072), smoothstep(0.2, 0.85, tone));
-  // The board's colour drifts: warmer in places, near black in others.
-  let fig = fbm(p * vec2f(0.45, 1.3) + 4.0);
-  c *= mix(vec3f(0.75, 0.78, 0.82), vec3f(1.15, 1.05, 0.95), smoothstep(0.3, 0.75, fig));
-  // Pores: thin dark streaks strung along the grain.
-  let pore = smoothstep(0.74, 0.86, vnoise(vec2f(p.x * 30.0, wy * 520.0)));
-  c *= 1.0 - pore * 0.4;
-  return c;
+/// Walnut, sawn flat through the middle of the log: the year rings come out
+/// as tall nested arches down the board, each fading from pale spring wood to
+/// a dark late line, with straighter grain at the edges, open pores, and a
+/// curl in the figure that shimmers as the eye moves.
+fn walnut(p: vec2f, eye: vec2f) -> vec3f {
+  let w = vec2f(fbm(p * vec2f(0.9, 2.2) + 2.0), fbm(p * vec2f(0.7, 1.7) + 9.0)) - 0.5;
+  let c = vec2f((p.x - 1.95) * 0.21 + w.y * 0.05, p.y - 0.40 + 0.13 * w.x);
+  let rings = length(vec2f(max(c.x + 0.62, 0.0), c.y * 1.25)) * 44.0 + 3.6 * (fbm(p * vec2f(0.8, 3.4) + 5.0) - 0.5) + 0.8 * (vnoise(p * vec2f(3.0, 14.0)) - 0.5);
+  let k = fract(rings);
+  let yr = hash21(vec2f(floor(rings), 7.0));
+  let wide = px * 44.0 * 1.4;
+  let late = smoothstep(0.35, 0.95, k) * smoothstep(1.0, 1.0 - max(0.05, wide), k);
+  // Fibres, fine and long, run through all of it.
+  let fibre = vnoise(vec2f(p.x * 5.0, (p.y + 0.02 * w.x) * 260.0)) * 0.6 + vnoise(vec2f(p.x * 11.0, (p.y + 0.02 * w.x) * 620.0)) * 0.4;
+  var col = mix(vec3f(0.40, 0.205, 0.092), vec3f(0.155, 0.066, 0.028), late * (0.30 + 0.50 * yr) * (0.75 + 0.5 * fbm(p * vec2f(2.0, 6.0) + 12.0)));
+  col *= 0.80 + 0.40 * fibre;
+  col *= mix(vec3f(0.74, 0.70, 0.72), vec3f(1.16, 1.06, 0.96), smoothstep(0.25, 0.75, fbm(p * vec2f(0.6, 1.5) + 4.0)));
+  // Pores: short dark dashes, gathered in the spring wood.
+  let pg = vec2f(p.x * 62.0, (p.y + 0.02 * w.x) * 520.0);
+  let pore = smoothstep(0.80, 0.92, vnoise(pg)) * (1.0 - late) * smoothstep(1.6, 0.6, px * 520.0);
+  col *= 1.0 - pore * 0.30;
+  // Curl across the grain, brighter where it tips toward the eye.
+  let curl = vnoise(vec2f(p.x * 13.0 + 2.0 * w.x + eye.x * 0.8, p.y * 2.4 + eye.y));
+  return col * (0.90 + 0.22 * curl);
 }
-
-/// A five by seven pixel font, one row per entry, for the few words printed
-/// on the deck and the label: A D E F G I M P R S T 3 4 5 8 + -.
-var<private> FONT: array<u32, 119> = array<u32, 119>(14u, 17u, 17u, 31u, 17u, 17u, 17u, 30u, 17u, 17u, 17u, 17u, 17u, 30u, 31u, 16u, 16u, 30u, 16u, 16u, 31u, 31u, 16u, 16u, 30u, 16u, 16u, 16u, 14u, 17u, 16u, 23u, 17u, 17u, 15u, 14u, 4u, 4u, 4u, 4u, 4u, 14u, 17u, 27u, 21u, 21u, 17u, 17u, 17u, 30u, 17u, 17u, 30u, 16u, 16u, 16u, 30u, 17u, 17u, 30u, 20u, 18u, 17u, 15u, 16u, 16u, 14u, 1u, 1u, 30u, 31u, 4u, 4u, 4u, 4u, 4u, 4u, 30u, 1u, 1u, 14u, 1u, 1u, 30u, 2u, 6u, 10u, 18u, 31u, 2u, 2u, 31u, 16u, 30u, 1u, 1u, 17u, 14u, 14u, 17u, 17u, 14u, 17u, 17u, 14u, 0u, 4u, 4u, 31u, 4u, 4u, 0u, 0u, 0u, 0u, 31u, 0u, 0u, 0u);
 
 /// The strings: 'SIDE A', 'AFTERIMAGE', '33 RPM', 'START', '33', '45', '+8', '-8'.
 fn strLen(s: i32) -> i32 {
-  return array<i32, 8>(6,10,6,5,2,2,2,2)[s];
+  return array<i32, 8>(6, 10, 6, 5, 2, 2, 2, 2)[s];
 }
 
 fn strChar(s: i32, i: i32) -> i32 {
   switch s {
-    case 0: { return array<i32, 6>(9,5,1,2,-1,0)[min(i, 5)]; }
-    case 1: { return array<i32, 10>(0,3,10,2,8,5,6,0,4,2)[min(i, 9)]; }
-    case 2: { return array<i32, 6>(11,11,-1,8,7,6)[min(i, 5)]; }
-    case 3: { return array<i32, 5>(9,10,0,8,10)[min(i, 4)]; }
-    case 4: { return array<i32, 2>(11,11)[min(i, 1)]; }
-    case 5: { return array<i32, 2>(12,13)[min(i, 1)]; }
-    case 6: { return array<i32, 2>(15,14)[min(i, 1)]; }
-    case 7: { return array<i32, 2>(16,14)[min(i, 1)]; }
-    default: { return -1; }
+    case 0: { return array<i32, 6>(28, 18, 13, 14, -1, 10)[i]; }
+    case 1: { return array<i32, 10>(10, 15, 29, 14, 27, 18, 22, 10, 16, 14)[i]; }
+    case 2: { return array<i32, 6>(3, 3, -1, 27, 25, 22)[i]; }
+    case 3: { return array<i32, 5>(28, 29, 10, 27, 29)[i]; }
+    case 4: { return 3; }
+    case 5: { return array<i32, 2>(4, 5)[i]; }
+    case 6: { return array<i32, 2>(38, 8)[i]; }
+    default: { return array<i32, 2>(39, 8)[i]; }
   }
-}
-
-fn fontBit(ch: i32, col: i32, row: i32) -> bool {
-  if (ch < 0 || col < 0 || col > 4 || row < 0 || row > 6) { return false; }
-  return ((FONT[ch * 7 + row] >> u32(4 - col)) & 1u) == 1u;
 }
 
 /// Coverage of string s set at cap height h, centred at c, in a space where
-/// one unit is unit screen heights. Each pixel of the font is a slightly
-/// rounded square, found among the nine around the point, so edges are
-/// smooth at any size.
+/// one unit is unit screen heights.
 fn textCover(q: vec2f, c: vec2f, h: f32, s: i32, unit: f32) -> f32 {
   let n = strLen(s);
-  let cell = h / 7.0;
-  let adv = cell * 6.0;
-  let width = f32(n) * adv - cell;
-  let o = q - c + vec2f(width * 0.5, h * 0.5);
-  if (o.x < -cell || o.x > width + cell || o.y < -cell || o.y > h + cell) { return 0.0; }
-  let gi = i32(floor(o.x / adv));
-  let ch = strChar(s, clamp(gi, 0, n - 1));
-  let lx = (o.x - f32(gi) * adv) / cell;
-  let ly = (h - o.y) / cell;
+  var width = -0.22;
+  for (var i = 0; i < n; i++) { width += advance(strChar(s, i)); }
+  let o = (q - c) / h + vec2f(width * 0.5, 0.5);
+  if (o.x < -0.2 || o.x > width + 0.2 || o.y < -0.2 || o.y > 1.2) { return 0.0; }
+  var x = 0.0;
   var d = 9.0;
-  for (var j = -1; j <= 1; j++) {
-    for (var i = -1; i <= 1; i++) {
-      let col = i32(floor(lx)) + i;
-      let row = i32(floor(ly)) + j;
-      if (gi < 0 || gi >= n || !fontBit(ch, col, row)) { continue; }
-      let e = abs(vec2f(lx, ly) - vec2f(f32(col) + 0.5, f32(row) + 0.5)) - 0.46;
-      d = min(d, length(max(e, vec2f(0.0))) + min(max(e.x, e.y), 0.0) - 0.04);
-    }
+  for (var i = 0; i < n; i++) {
+    let ch = strChar(s, i);
+    let w = advance(ch);
+    if (o.x > x - 0.2 && o.x < x + w + 0.1) { d = min(d, glyph(o - vec2f(x, 0.0), ch)); }
+    x += w;
   }
-  return cover(d * cell * unit);
+  return cover((d - 0.075) * h * unit);
 }
 
 /// A line of print too small to read: a soft grey bar with breaks for words.
@@ -280,9 +270,9 @@ fn record(p: vec2f, q: vec2f, r: f32) -> vec3f {
   // Dust and scratches, turning with the record.
   let cell = floor(qr / 0.011);
   let h = hash21(cell + 17.0);
-  if (h < 0.035 && u > 0.34) {
+  if (h < 0.006 && u > 0.34) {
     let at = (cell + vec2f(hash21(cell + 2.0), hash21(cell + 5.0))) * 0.011;
-    let d = length(qr - at) - px * (0.35 + 1.2 * hash21(cell + 9.0));
+    let d = length(qr - at) - px * (0.2 + 0.7 * hash21(cell + 9.0));
     col += vec3f(0.75, 0.73, 0.7) * cover(d) * (0.15 + 0.8 * l.w) * (0.3 + 0.7 * hash21(cell + 1.0));
   }
   let sc = floor(qr / 0.08);
@@ -313,11 +303,11 @@ fn record(p: vec2f, q: vec2f, r: f32) -> vec3f {
     // A maker's mark at the top, a title, and small print below the spindle.
     let mq = qr / (R * 0.333);
     let LR = R * 0.333;
-    let sunD = max(length(mq - vec2f(0.0, 0.47)) - 0.13, 0.47 - mq.y);
-    let bar = boxDist(mq, vec2f(0.0, 0.43), vec2f(1.0, 0.0), vec2f(0.17, 0.013), 0.0);
+    let sunD = max(length(mq - vec2f(0.0, 0.53)) - 0.12, 0.53 - mq.y);
+    let bar = boxDist(mq, vec2f(0.0, 0.495), vec2f(1.0, 0.0), vec2f(0.17, 0.013), 0.0);
     c = mix(c, vec3f(0.62, 0.11, 0.07), cover(min(sunD, bar) * LR));
-    c = mix(c, vec3f(0.1), textCover(mq, vec2f(0.0, 0.22), 0.12, 0, LR) * 0.92);
-    c = mix(c, vec3f(0.62, 0.11, 0.07), textCover(mq, vec2f(0.0, 0.07), 0.06, 1, LR) * 0.9);
+    c = mix(c, vec3f(0.1), textCover(mq, vec2f(0.0, 0.355), 0.13, 0, LR) * 0.92);
+    c = mix(c, vec3f(0.62, 0.11, 0.07), textCover(mq, vec2f(0.0, 0.205), 0.065, 1, LR) * 0.9);
     c = mix(c, vec3f(0.1), fineLine(mq, vec2f(0.0, -0.22), 0.42, 0.018, 6.0, LR));
     c = mix(c, vec3f(0.1), fineLine(mq, vec2f(0.0, -0.29), 0.36, 0.018, 7.0, LR));
     c = mix(c, vec3f(0.1), fineLine(mq, vec2f(0.0, -0.36), 0.28, 0.018, 8.0, LR));
@@ -344,7 +334,7 @@ fn record(p: vec2f, q: vec2f, r: f32) -> vec3f {
 fn env(r: vec3f, rough: f32) -> vec3f {
   let C = view.rec.xy;
   let toLamp = normalize(vec3f(view.lamp.xy - C, view.lamp.z));
-  var c = mix(vec3f(0.012, 0.011, 0.01), vec3f(0.07, 0.062, 0.055), smoothstep(-0.1, 0.9, r.z));
+  var c = mix(vec3f(0.022, 0.019, 0.017), vec3f(0.13, 0.112, 0.095), smoothstep(-0.1, 0.9, r.z));
   let a = acos(clamp(dot(r, toLamp), -1.0, 1.0));
   c += LAMP_COL * (1.0 - smoothstep(0.55 - rough, 0.55 + rough, a)) * 0.8 * view.lamp.w;
   c += LAMP_COL * (1.0 - smoothstep(0.12 - rough * 0.5, 0.12 + rough * 0.5, a)) * 1.2 * view.lamp.w;
@@ -408,13 +398,13 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
   // Satin lacquer: it mirrors the lamp's shade and the window, softly.
   let pn = normalize(vec3f((vnoise(p * 30.0) - 0.5) * 0.02, (vnoise(p * 30.0 + 7.0) - 0.5) * 0.02, 1.0));
   let pv = viewDir(p, Z_PLINTH);
-  var col = shade(walnut(p), pn, p, Z_PLINTH, 0.0, 300.0);
+  var col = shade(walnut(p, view.eye.xy), pn, p, Z_PLINTH, 0.0, 300.0);
   col *= platterShadow(p) * armShadow(p, Z_PLINTH);
   col += env(reflect(-pv, pn), 0.18) * (0.045 + 0.4 * pow(1.0 - pv.z, 5.0)) * platterShadow(p);
 
   // Start and speed keys, top left of the platter: black plastic, chamfered,
   // set in a recess, with small white legends and the running light.
-  let bc = select(C + vec2f(-R * 0.5, R * 1.25), C + vec2f(-R * 1.22, R * 0.86), view.aspect >= 1.0);
+  let bc = select(C + vec2f(-R * 0.36, R * 1.25), C + vec2f(-R * 1.22, R * 0.86), view.aspect >= 1.0);
   for (var b = 0; b < 3; b++) {
     let at = bc + vec2f(f32(b) * R * 0.22 - select(0.0, R * 0.08, b == 0), 0.0);
     let sz = select(vec2f(R * 0.07, R * 0.045), vec2f(R * 0.11, R * 0.065), b == 0);
@@ -479,25 +469,44 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
   }
 
   // The platter rim, turned aluminium that shines in rings.
-  if (r < R * 1.04) {
+  if (r < R * 1.07) {
     let rd = q / max(r, 1e-6);
     let l = lampAt(p, Z_RECORD - 0.005);
     let H = normalize(l.xyz + viewDir(p, Z_RECORD));
     let th = dot(vec2f(-rd.y, rd.x), H.xy) / max(H.z, 0.3);
-    let bev = smoothstep(R * 1.025, R * 1.04, r);
+    let bev = smoothstep(R * 1.046, R * 1.064, r);
     let n = normalize(vec3f(rd * bev * 1.2, 1.0));
     var rim = vec3f(0.5, 0.5, 0.52) * (0.1 + l.w * 0.4 * max(dot(n, l.xyz), 0.0));
     rim += LAMP_COL * exp(-th * th / 0.01) * l.w * 0.9 * (1.0 - bev);
     rim += LAMP_COL * pow(max(dot(n, H), 0.0), 60.0) * l.w * bev;
     // The strobe dots along the rim, turning with the platter.
     let ang = atan2(q.y, q.x) - view.angle;
-    let dot2 = length(vec2f(fract(ang * 180.0 / 6.2831853 + 0.5) - 0.5, (r - R * 1.032) / (R * 0.004) * 0.07));
-    rim = mix(rim, rim * 0.7, smoothstep(0.32, 0.25, dot2) * step(R * 1.026, r));
-    col = mix(col, rim, cover(r - R * 1.04));
+    let dot2 = length(vec2f((fract(ang * 180.0 / 6.2831853 + 0.5) - 0.5) * 6.2831853 / 180.0 * r, r - R * 1.040));
+    // A polished land, a fine groove, then the strobe dots cast in the edge.
+    rim *= 1.0 - 0.6 * smoothstep(R * 0.003 + px, R * 0.001, abs(r - R * 1.018));
+    rim = mix(rim, vec3f(0.05) + LAMP_COL * l.w * 0.05, smoothstep(R * 0.0085 + px, R * 0.0085 - px, dot2) * 0.85);
+    // The outer edge rolls away into its own shade, except toward the lamp.
+    let turnd = dot(rd, normalize(view.lamp.xy - C));
+    rim *= mix(1.0, 0.55 + 0.75 * max(turnd, 0.0), smoothstep(R * 1.046, R * 1.064, r));
+    rim += LAMP_COL * l.w * 0.5 * smoothstep(R * 0.004, 0.0, abs(r - R * 1.050)) * pow(max(turnd, 0.0), 3.0);
+    col = mix(col, rim, cover(r - R * 1.064));
   }
   // The record.
   if (r < R * 1.002) {
     var rc = record(p, q, r) * armShadow(p, Z_RECORD);
+    // A fingertip holding it: its soft shade on the vinyl, and the breath of
+    // grease it leaves in the grooves round where the skin presses.
+    if (view.touch.z > 0.01) {
+      let tl = length(p - view.touch.xy) / (R * 0.055);
+      let ts = length(p - view.touch.xy - (p - view.lamp.xy) * 0.05) / (R * 0.085);
+      rc *= 1.0 - 0.80 * view.touch.z * smoothstep(1.3, 0.25, ts);
+      rc += vec3f(0.060, 0.052, 0.045) * view.touch.z * smoothstep(2.2, 0.4, tl) * lampAt(p, Z_RECORD).w;
+      // The disc gives a little under the finger, so the grooves there throw
+      // the lamp back in a small bow of their own.
+      let bow = p - view.touch.xy;
+      let tilt = dot(normalize(bow + vec2f(1e-6)), normalize(view.lamp.xy - view.touch.xy));
+      rc += LAMP_COL * 0.34 * view.touch.z * pow(max(tilt, 0.0), 5.0) * exp(-pow((tl - 1.75) / 0.55, 2.0)) * lampAt(p, Z_RECORD).w;
+    }
     col = mix(col, rc, cover(r - R));
   }
 
@@ -511,14 +520,14 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
   // Arm rest: a black post with a chrome clip.
   let rest = P + vec2f(-R * 0.02, -R * 0.42);
   let dRest = length(p - rest) - R * 0.035;
-  col *= 1.0 - 0.45 * smoothstep(0.012, -0.012, length(p - rest + (p - view.lamp.xy) * 0.05) - R * 0.035);
+  col *= 1.0 - 0.45 * smoothstep(0.012, -0.012, length(p - rest - (p - view.lamp.xy) * 0.05) - R * 0.035);
   col = mix(col, plastic(vec3f(0.03), dRest, R * 0.02, normalize(p - rest + vec2f(1e-6)), p, 0.05), cover(dRest));
   let clip = boxDist(p, rest, side, vec2f(R * 0.012, R * 0.03), R * 0.006);
   col = mix(col, metal(vec3f(0.9), normalize(vec3f(side * dot(p - rest, side) / (R * 0.012) * 0.6, 1.0)), p, 0.06, 200.0), cover(clip));
   // Anti-skate dial: a turned knob with a knurled edge and a white index.
   let dial = P + vec2f(R * 0.2, -R * 0.13);
   let dr = length(p - dial) / (R * 0.048);
-  col *= 1.0 - 0.45 * smoothstep(0.012, -0.012, length(p - dial + (p - view.lamp.xy) * 0.04) - R * 0.048);
+  col *= 1.0 - 0.45 * smoothstep(0.012, -0.012, length(p - dial - (p - view.lamp.xy) * 0.04) - R * 0.048);
   if (dr < 1.2) {
     let rd2 = normalize(p - dial + vec2f(1e-6));
     let edge = smoothstep(0.72, 0.8, dr);
@@ -533,8 +542,8 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
   }
   // The pivot housing: a turned aluminium base with a raised boss and a
   // knurled ring, where the arm's bearings sit.
-  let pr = length(p - P) / (R * 0.12);
-  col *= 1.0 - 0.5 * smoothstep(0.015, -0.015, length(p - P + (p - view.lamp.xy) * 0.06) - R * 0.12);
+  let pr = length(p - P) / (R * 0.155);
+  col *= 1.0 - 0.5 * smoothstep(0.015, -0.015, length(p - P - (p - view.lamp.xy) * 0.06) - R * 0.155);
   if (pr < 1.1) {
     let rd3 = normalize(p - P + vec2f(1e-6));
     let outer = smoothstep(0.86, 0.95, pr);
@@ -546,9 +555,9 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
     pc *= mix(1.0, kn, smoothstep(0.8, 0.86, pr) * (1.0 - outer));
     pc *= 1.0 - 0.5 * smoothstep(0.02, 0.0, abs(pr - 0.8));
     // The bearing yoke: a dark block across the arm.
-    let yoke = boxDist(p, P, ad, vec2f(R * 0.045, R * 0.06), R * 0.01);
+    let yoke = boxDist(p, P, ad, vec2f(R * 0.060, R * 0.072), R * 0.014);
     pc = mix(pc, plastic(vec3f(0.035), yoke, R * 0.012, normalize(vec2f(1e-6) + side * sign(dot(p - P, side))), p, 0.09), cover(yoke));
-    col = mix(col, pc, cover((pr - 1.0) * R * 0.12));
+    col = mix(col, pc, cover((pr - 1.0) * R * 0.155));
   }
   // Counterweight on its stub: machined, with knurled grip bands.
   let w0 = P - ad * R * 0.2;
@@ -567,8 +576,11 @@ fn capNormal(p: vec2f, a: vec2f, b: vec2f, rad: f32) -> vec3f {
     col = mix(col, wc, cover(dW));
   }
   // The arm tube: polished chrome.
-  let dT = segDist(p, P, J).x - R * 0.021;
-  col = mix(col, metal(vec3f(0.95, 0.95, 0.97), capNormal(p, P, J, R * 0.021), p, Z_ARM, 900.0), cover(dT));
+  // It tapers toward the head.
+  let st = segDist(p, P, J);
+  let tr = R * mix(0.030, 0.021, st.y);
+  let dT = st.x - tr;
+  col = mix(col, metal(vec3f(0.95, 0.95, 0.97), capNormal(p, P, J, tr), p, Z_ARM, 60.0), cover(dT));
   // The cartridge under the headshell, the headshell, and the finger lift.
   let cart = boxDist(p, N - hd * R * 0.04, hd, vec2f(R * 0.065, R * 0.04), R * 0.008);
   let co = p - (N - hd * R * 0.04);

@@ -4,7 +4,7 @@
 // the string lights swaying across the balcony. Then a film-like shoulder
 // and the lens's vignette.
 import { hash21 } from "../../shaders/common.wgsl";
-import { Lens, coc, project, pointLight, rowRange, aboveParapet, pools, F, H0, CAM_H, BLOCK, KERB_L, KERB_R, Z_END } from "./scene.wgsl";
+import { Lens, PARAPET_Y, D_PARAPET, coc, project, pointLight, rowRange, aboveParapet, pools, F, H0, CAM_H, BLOCK, KERB_L, KERB_R, Z_END } from "./scene.wgsl";
 
 struct Params {
   res: vec2f,
@@ -20,6 +20,7 @@ struct Params {
 @group(0) @binding(0) var still: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> params: Params;
+@group(0) @binding(3) var glow: texture_2d<f32>;
 
 /// A car in a lane slot: where it is and what it is.
 struct Car {
@@ -102,40 +103,74 @@ fn zono(d: vec2f, g0: vec2f, g1: vec2f, g2: vec2f, g3: vec2f) -> f32 {
   return s;
 }
 
-struct Span {
-  tn: f32,
-  tf: f32,
-  n: vec3f,
+fn smax(a: f32, b: f32, k: f32) -> f32 {
+  let h = max(k - abs(a - b), 0.0) / k;
+  return max(a, b) + h * h * k * 0.25;
 }
 
-/// Narrows a ray's span to a slab |dot(x - c, n)| <= h, keeping the normal of
-/// the face it enters by.
-fn slab(sp: Span, o: f32, dn: f32, h: f32, n: vec3f) -> Span {
-  var r = sp;
-  if (abs(dn) < 1e-6) {
-    if (abs(o) > h) { r.tn = 1e9; }
-    return r;
+fn smin(a: f32, b: f32, k: f32) -> f32 {
+  let h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+
+/// A vehicle in its own metres: x across, y up, z back from its front bumper.
+/// Pressed steel has no sharp corners: the bonnet falls to the nose, the
+/// cabin leans in, the wheels sit in cut arches.
+fn carShape(p: vec3f, c: Car) -> f32 {
+  let ax = abs(p.x);
+  let s = p.z - 0.5 * c.L;
+  let e = abs(s) / (0.5 * c.L);
+  let bus = c.kind == 4.0;
+  let hw = c.W * 0.5 * (1.0 - select(0.13, 0.03, bus) * e * e * e * e);
+  var top = c.top;
+  if (!bus) { top -= 0.17 * smoothstep(1.3, 0.0, p.z) + 0.05 * smoothstep(c.L - 0.6, c.L, p.z); }
+  let r = select(0.15, 0.20, bus);
+  let b = vec3f(ax, abs(p.y - 0.5 * (top + 0.2)), abs(s)) - vec3f(hw, 0.5 * (top - 0.2), 0.5 * c.L) + r;
+  var d = length(max(b, vec3f(0.0))) + min(max(b.x, max(b.y, b.z)), 0.0) - r;
+  if (bus) {
+    // Air conditioning and hatches on the roof.
+    let h = vec3f(ax, abs(p.y - 3.12), abs(abs(s) - 3.0)) - vec3f(0.62, 0.12, 0.95) + 0.06;
+    d = min(d, length(max(h, vec3f(0.0))) + min(max(h.x, max(h.y, h.z)), 0.0) - 0.06);
+  } else {
+    let from_ = select(1.0 - c.cab, c.cab, c.coming) * c.L;
+    let up = p.y - c.top;
+    let sl = vec2f(c.hc, c.sf + 0.12) / length(vec2f(c.hc, c.sf + 0.12));
+    let ends = dot(vec2f(abs(p.z - from_) - 0.5 * c.a - c.sf, up), sl);
+    let sides = (ax - (c.W * 0.5 - 0.07) + 0.26 * up) * 0.968;
+    let roof = up - c.hc + 0.05 * (ax * ax + 0.5 * (p.z - from_) * (p.z - from_) / c.a);
+    let cab = max(smax(smax(ends, sides, 0.16), roof, 0.20), -up - 0.3);
+    d = smin(d, cab, 0.07);
   }
-  let t1 = (-h - o) / dn;
-  let t2 = (h - o) / dn;
-  let ta = min(t1, t2);
-  if (ta > r.tn) { r.tn = ta; r.n = -sign(dn) * n; }
-  r.tf = min(r.tf, max(t1, t2));
-  return r;
+  // Wheels, and the arches they turn in.
+  let wr = select(0.33, 0.48, bus);
+  let axle = vec2f(select(0.88, 2.6, bus), c.L - select(0.92, 3.2, bus));
+  let wz = min(abs(p.z - axle.x), abs(p.z - axle.y));
+  let round_ = length(vec2f(wz, p.y - wr));
+  d = max(d, -max(round_ - wr - 0.055, hw - 0.26 - ax));
+  return min(d, max(round_ - wr, abs(ax - hw + 0.15) - 0.11));
 }
 
-/// One car's body as seen by the pixel: premultiplied colour and coverage.
-/// The outline is the union of two zonotopes (the body box, and a cabin whose
-/// slanted generators make the windscreen and rear window), projected through
-/// the lens at the car's depth and softened by its disc. Inside, a ray picks
-/// the face for shading: paint, glass, wheels, grille, the lit windows of a bus.
+/// What a polished panel mirrors down in the avenue: evening sky overhead,
+/// the lit fronts to each side, embers at the far end.
+fn streetSeen(R: vec3f, z: f32) -> vec3f {
+  var e = mix(vec3f(0.17, 0.13, 0.19), vec3f(0.060, 0.090, 0.210), smoothstep(0.1, 0.8, R.y));
+  let side = smoothstep(0.62, 0.35, R.y) * smoothstep(0.25, 0.7, abs(R.x));
+  let rows = step(0.45, fract(R.y * 7.0)) * step(0.42, fract((R.z / max(abs(R.x), 0.2)) * 2.2 + z * 0.15));
+  e = mix(e, vec3f(0.11, 0.075, 0.06) + vec3f(1.0, 0.68, 0.38) * 0.75 * rows, side);
+  return mix(e, vec3f(0.030, 0.028, 0.034), smoothstep(0.02, -0.15, R.y));
+}
+
+/// One vehicle as seen by the pixel: premultiplied colour and coverage. Far
+/// out of focus it is the outline of two zonotopes (the body box and the
+/// cabin) softened by the lens's disc. As it comes into focus the pixel's ray
+/// is marched into the real shape and shaded there.
 fn carBody(l: Lens, q: vec2f, c: Car) -> vec4f {
   let zC = c.z + 0.5 * c.L;
   let yB = 0.5 * (c.top + 0.18);
   let r = coc(l, 1.0 / zC);
   // The car's centre on screen, and how its axes project there.
   let cs = F * vec2f(c.x, yB - CAM_H) / zC;
-  let reachS = F * (0.6 * c.L + c.W + c.hc) / c.z * 0.5 + r + 2.0 * l.px;
+  let reachS = F * (0.6 * c.L + c.W + c.hc) / c.z * 0.8 + r + 2.0 * l.px;
   if (abs(q.x - cs.x) > reachS || abs(q.y - cs.y) > reachS) { return vec4f(0.0); }
   let jx = vec2f(F / zC, 0.0);
   let jy = vec2f(0.0, F / zC);
@@ -150,100 +185,129 @@ fn carBody(l: Lens, q: vec2f, c: Car) -> vec4f {
     sd = min(sd, s2);
   }
   let w = max(l.px, 2.0 * r);
-  var cov = clamp(0.5 - sd / w, 0.0, 1.0);
-  if (cov <= 0.0) { return vec4f(0.0); }
-  // A disc wider than the car spreads its shadow thin.
   let size = F * sqrt(c.W * (c.top + c.hc) + 0.25 * c.L * (c.top + c.hc)) / zC;
+  let detail = 1.0 - smoothstep(0.05, 0.22, r / size);
+  var cov = clamp(0.5 - sd / w, 0.0, 1.0);
+  if (cov <= 0.0 && (detail <= 0.0 || sd > 0.12 * size + w)) { return vec4f(0.0); }
+  // A disc wider than the car spreads its shadow thin.
   cov *= size * size / (size * size + 0.6 * r * r);
 
   let albedo = paint(c);
   let lamp = pools(c.x, zC);
-  let amb = vec3f(1.0, 0.84, 0.66) * (0.02 + 0.3 * lamp);
-  let skyRef = vec3f(0.1, 0.072, 0.065);
-  let avg = albedo * amb * 0.8 + vec3f(0.006) + skyRef * 0.06;
-  let detail = 1.0 - smoothstep(0.12, 0.4, r / size);
+  let amb = vec3f(1.0, 0.78, 0.54) * (0.05 + 0.42 * lamp) + vec3f(0.13, 0.18, 0.34);
+  let avg = albedo * amb * 0.8 + vec3f(0.014, 0.015, 0.023);
   if (detail <= 0.0) { return vec4f(avg * cov, cov); }
 
-  // The face under the pixel.
-  let O = vec3f(0.0, CAM_H, 0.0);
-  let D = vec3f(q.x / F, q.y / F, 1.0);
-  var hit = Span(-1e9, 1e9, vec3f(0.0, 1.0, 0.0));
-  hit = slab(hit, -c.x, D.x, c.W * 0.5, vec3f(1.0, 0.0, 0.0));
-  hit = slab(hit, CAM_H - yB, D.y, hb, vec3f(0.0, 1.0, 0.0));
-  hit = slab(hit, -zC, D.z, 0.5 * c.L, vec3f(0.0, 0.0, 1.0));
-  var onCab = false;
-  if (c.hc > 0.0) {
-    var hc = Span(-1e9, 1e9, vec3f(0.0, 1.0, 0.0));
-    hc = slab(hc, -c.x, D.x, wc, vec3f(1.0, 0.0, 0.0));
-    hc = slab(hc, CAM_H - c.top, D.y, c.hc, vec3f(0.0, 1.0, 0.0));
-    let ln = sqrt(c.sf * c.sf + c.hc * c.hc);
-    let he = c.hc * (c.sf + 0.5 * c.a) / ln;
-    let n1 = vec3f(0.0, c.sf, -c.hc) / ln;
-    let n2 = vec3f(0.0, c.sf, c.hc) / ln;
-    let oc = O - vec3f(c.x, c.top, zCab);
-    hc = slab(hc, dot(oc, n1), dot(D, n1), he, n1);
-    hc = slab(hc, dot(oc, n2), dot(D, n2), he, n2);
-    if (hc.tn <= hc.tf && (hit.tn > hit.tf || hc.tn < hit.tn)) {
-      hit = hc;
-      onCab = true;
+  // The pixel's ray in the car's own space.
+  let dir = select(-1.0, 1.0, c.coming);
+  let O = vec3f(-c.x, CAM_H, select(c.z + c.L, -c.z, c.coming));
+  let D = normalize(vec3f(q.x / F, q.y / F, dir));
+  let high = c.top + c.hc + 0.3;
+  var t = max((CAM_H - high) / max(-D.y, 1e-3), (c.z - 0.5) / abs(D.z));
+  let stop = (CAM_H + 0.1) / max(-D.y, 1e-3);
+  let cone = max(l.px * 0.75, r) / F;
+  var near = 1e3;
+  var hit = false;
+  for (var i = 0; i < 26; i++) {
+    let d = carShape(O + D * t, c);
+    near = min(near, d / (cone * t));
+    if (d < max(0.004, 0.3 * cone * t)) { hit = true; break; }
+    t += d * 0.9;
+    if (t > stop) { break; }
+  }
+  let crisp = select(clamp(1.0 - near, 0.0, 1.0), 1.0, hit);
+  let edge = mix(cov, crisp, detail);
+  if (edge <= 0.0) { return vec4f(0.0); }
+  if (!hit) { return vec4f(avg * 0.8 * edge, edge); }
+
+  let P = O + D * t;
+  let h = 0.012;
+  let N = normalize(vec3f(
+    carShape(P + vec3f(h, 0.0, 0.0), c) - carShape(P - vec3f(h, 0.0, 0.0), c),
+    carShape(P + vec3f(0.0, h, 0.0), c) - carShape(P - vec3f(0.0, h, 0.0), c),
+    carShape(P + vec3f(0.0, 0.0, h), c) - carShape(P - vec3f(0.0, 0.0, h), c)));
+  let R = reflect(D, N);
+  let fres = 0.045 + 0.955 * pow(1.0 - clamp(-dot(D, N), 0.0, 1.0), 5.0);
+  // Smooth steps no thinner than the pixel.
+  let fine = max(1.5 * cone * t, 0.012);
+  // The nearest street lamp on each kerb, as light and as a spark in the paint.
+  let zk = 14.0 + 32.0 * round((zC - 14.0) / 32.0);
+  let world = vec3f(P.x + c.x, P.y, select(c.z + c.L - P.z, c.z + P.z, c.coming));
+  var lampLit = vec3f(0.0);
+  var spark = 0.0;
+  for (var s = 0; s < 2; s++) {
+    var to = vec3f(select(KERB_R + 0.8, KERB_L - 0.8, s == 0), 9.0, zk) - world;
+    let far2 = dot(to, to);
+    to = normalize(to);
+    to.z *= dir;
+    lampLit += vec3f(1.0, 0.76, 0.48) * max(dot(N, to), 0.0) * 85.0 / (40.0 + far2);
+    spark += pow(max(dot(R, to), 0.0), 220.0) * 260.0 / (60.0 + far2);
+  }
+  let skyLit = vec3f(0.115, 0.150, 0.290) * (0.35 + 0.65 * max(N.y, 0.0)) * smoothstep(-0.1, 0.7, P.y + 0.3);
+  let seen = streetSeen(R, world.z);
+  let shine = seen * fres * 1.6 + vec3f(1.0, 0.82, 0.60) * spark * 1.1;
+  let paintC = albedo * (lampLit + skyLit) + shine;
+  let glassC = vec3f(0.006, 0.007, 0.010) + seen * max(fres, 0.16) * 1.5 + vec3f(1.0, 0.82, 0.60) * spark * 1.4;
+  let trim = vec3f(0.010) + shine * 0.4;
+  let side = smoothstep(0.55, 0.75, abs(N.x));
+  let nose = 1.0 - smoothstep(0.0, 0.5, P.z);
+  let tail = smoothstep(c.L - 0.5, c.L - 0.05, P.z);
+  let ax = abs(P.x);
+  var col = paintC;
+  if (c.kind == 4.0) {
+    // A city bus: lit saloon behind tall windows, riders in it, a pale roof
+    // over the livery, the route lit up over the windscreen.
+    col = mix(paintC, vec3f(0.42, 0.42, 0.40) * (lampLit + skyLit) + shine, smoothstep(2.70, 2.70 + fine * 2.0, P.y));
+    let band = smoothstep(1.15, 1.15 + fine, P.y) * smoothstep(2.55 + fine, 2.55, P.y);
+    let along = P.z / 1.45;
+    let pane = smoothstep(0.05, 0.05 + fine, fract(along)) * smoothstep(0.95 + fine, 0.95, fract(along) + fine);
+    let rider = hash21(vec2f(floor(P.z / 0.72), 3.0 + c.seed * 40.0));
+    let head = length(vec2f((fract(P.z / 0.72) - 0.5) * 0.72, P.y - 1.62)) - 0.15;
+    let shoulders = max(length(vec2f((fract(P.z / 0.72) - 0.5) * 0.72, P.y - 1.12)) - 0.33, P.y - 1.46);
+    let who = smoothstep(0.03, -0.03, min(head, shoulders)) * step(rider, 0.55);
+    var room = vec3f(1.0, 0.86, 0.62) * (0.42 + 0.34 * smoothstep(1.2, 2.5, P.y));
+    room = mix(room, vec3f(0.06, 0.045, 0.04), who * 0.85);
+    let win = band * side * smoothstep(0.35, 0.5, P.z) * smoothstep(c.L - 0.35, c.L - 0.5, P.z);
+    col = mix(col, trim, win);
+    col = mix(col, room + shine * 0.8, win * pane);
+    col = mix(col, vec3f(0.010) + shine, side * smoothstep(0.62, 0.62 - fine, P.y) * 0.6);
+    let screen = smoothstep(0.95, 0.95 + fine, P.y) * smoothstep(2.45 + fine, 2.45, P.y) * smoothstep(1.12, 1.08, ax) * max(nose, tail) * (1.0 - side);
+    col = mix(col, glassC + vec3f(0.24, 0.20, 0.14) * smoothstep(1.2, 2.4, P.y), screen);
+    let sign_ = smoothstep(2.55, 2.55 + fine, P.y) * smoothstep(2.82 + fine, 2.82, P.y) * smoothstep(0.75, 0.73, ax) * max(nose, tail) * (1.0 - side);
+    col = mix(col, vec3f(1.0, 0.62, 0.18) * (0.35 + 0.9 * step(0.35, hash21(vec2f(floor(P.x * 13.0), floor(P.y * 14.0))))), sign_);
+  } else {
+    // Glass all round the cabin, between pillars and under a painted roof.
+    let from_ = select(1.0 - c.cab, c.cab, c.coming) * c.L;
+    let rise = (P.y - c.top) / c.hc;
+    let run = abs(P.z - from_);
+    let edgeAt = 0.5 * c.a + c.sf * (1.0 - rise);
+    let band = smoothstep(0.03, 0.03 + fine, P.y - c.top) * smoothstep(0.86 + fine, 0.86, rise);
+    let sideGlass = side * band * smoothstep(edgeAt - 0.02, edgeAt - 0.12, run) * smoothstep(0.03, 0.03 + fine, abs(P.z - from_ - 0.05)) * select(1.0, step(P.z, from_ - 0.3), c.kind == 2.0);
+    let screens = (1.0 - side) * band * smoothstep(0.5 * c.a - 0.06, 0.5 * c.a + 0.02, run) * smoothstep(c.W * 0.5 - 0.10 - 0.26 * rise * c.hc, c.W * 0.5 - 0.16 - 0.26 * rise * c.hc, ax);
+    col = mix(col, glassC, max(sideGlass, screens));
+    // Shut lines of the doors and the bonnet, and the dark sills.
+    let shut = min(min(abs(P.z - from_ - 0.05), abs(abs(P.z - from_ - 0.05) - 1.02)), 1.0);
+    col *= 1.0 - 0.55 * smoothstep(fine * 0.8, 0.0, shut) * side * smoothstep(0.32, 0.40, P.y) * smoothstep(c.top + 0.02, c.top - 0.04, P.y);
+    col = mix(col, trim, smoothstep(0.34, 0.34 - fine, P.y));
+    // Nose: grille, lamp glasses. Tail: lamps, plate.
+    let low = P.y - (c.top - 0.36);
+    let lampBox = smoothstep(c.W * 0.5 - 0.50, c.W * 0.5 - 0.44, ax) * smoothstep(0.02, 0.05, low) * smoothstep(0.22, 0.18, low);
+    col = mix(col, vec3f(0.010) + shine, nose * smoothstep(c.W * 0.5 - 0.50, c.W * 0.5 - 0.56, ax) * smoothstep(-0.10, -0.06, low) * smoothstep(0.14, 0.10, low) * smoothstep(0.30, 0.12, P.z));
+    col = mix(col, vec3f(1.3, 1.22, 1.05), nose * lampBox * smoothstep(0.35, 0.2, P.z));
+    col = mix(col, vec3f(0.85, 0.035, 0.02), tail * smoothstep(c.W * 0.5 - 0.46, c.W * 0.5 - 0.40, ax) * smoothstep(0.10, 0.13, low) * smoothstep(0.32, 0.28, low));
+    col = mix(col, vec3f(0.34, 0.33, 0.29), tail * smoothstep(0.27, 0.25, ax) * smoothstep(-0.08, -0.05, low) * smoothstep(0.07, 0.04, low));
+    if (c.kind == 3.0) {
+      col = mix(col, vec3f(1.0, 0.72, 0.30), smoothstep(0.40, 0.38, ax) * smoothstep(0.16, 0.14, run) * smoothstep(0.9, 0.97, rise));
     }
   }
-  var col = avg;
-  if (hit.tn <= hit.tf) {
-    let P = O + D * hit.tn;
-    let N = hit.n;
-    let V = -normalize(D);
-    let fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
-    // Distance from the car's front, whichever way it is driving.
-    let lz = select(c.z + c.L - P.z, P.z - c.z, c.coming);
-    let up = N.y > 0.5;
-    let env = select(vec3f(0.035, 0.03, 0.026), skyRef, up) + vec3f(1.0, 0.8, 0.55) * lamp * select(0.03, 0.12, up);
-    let diff = albedo * amb * select(0.55, 1.0, up);
-    let paintC = diff + env * fres;
-    let glassC = vec3f(0.004, 0.005, 0.007) + env * max(fres, 0.14) * 1.3;
-    col = paintC;
-    if (c.kind == 4.0) {
-      // A bus: a band of lit windows down its sides, a big windscreen in front.
-      let band = step(1.25, P.y) * step(P.y, 2.55);
-      if (abs(N.x) > 0.5) {
-        let bay = step(0.12, fract(lz / 1.6));
-        col = mix(col, mix(glassC, vec3f(0.55, 0.5, 0.4), bay * 0.8), band);
-      } else if (abs(N.z) > 0.5) {
-        col = mix(col, mix(glassC, vec3f(0.3, 0.28, 0.22), 0.4), band * step(0.15, abs(P.x - c.x) - 0.0) + band * step(abs(P.x - c.x), 0.15));
-      } else {
-        col = mix(col, vec3f(0.03), 0.3 * step(abs(P.x - c.x), 0.5) * step(fract(lz / 3.0), 0.3));
-      }
-    } else if (onCab && !up) {
-      // Glass all round the cabin, with a pillar in the middle of each side.
-      col = glassC;
-      if (abs(N.x) > 0.5) {
-        let along = abs(P.z - zCab);
-        col = mix(col, paintC, step(along, 0.09) + step(0.5 * c.a + c.sf * 0.8, along));
-      }
-    } else if (abs(N.x) > 0.5) {
-      // Flanks: a crease catching the street, a dark sill, the wheels.
-      let crease = exp(-pow((P.y - (c.top - 0.12)) / 0.05, 2.0));
-      col += env * crease * 0.8;
-      col *= mix(0.35, 1.0, step(0.32, P.y));
-      let wf = vec2f(lz - 0.85, P.y - 0.34);
-      let wr = vec2f(lz - (c.L - 0.9), P.y - 0.34);
-      let wheel = step(min(length(wf), length(wr)), 0.36);
-      col = mix(col, vec3f(0.006), wheel);
-    } else if (abs(N.z) > 0.5) {
-      // The face toward us: grille between the lamps, or the boot and its plate.
-      let mid = step(abs(P.x - c.x), c.W * 0.5 - 0.42) * step(0.3, P.y) * step(P.y, 0.58);
-      if (c.coming) {
-        col = mix(col, vec3f(0.008), mid * 0.85);
-      } else {
-        col = mix(col, vec3f(0.14, 0.13, 0.11), mid * step(abs(P.x - c.x), 0.26) * 0.8);
-      }
-      col *= mix(0.5, 1.0, step(0.3, P.y));
-    } else if (c.kind == 3.0 && onCab) {
-      // The taxi's roof sign.
-      col = mix(col, vec3f(0.9, 0.65, 0.25), step(abs(P.z - zCab), 0.22) * step(abs(P.x - c.x), 0.42));
-    }
-  }
-  return vec4f(mix(avg, col, detail) * cov, cov);
+  // Tyres, and rims that catch the lamps.
+  let bus = c.kind == 4.0;
+  let wr = select(0.33, 0.48, bus);
+  let axle = vec2f(select(0.88, 2.6, bus), c.L - select(0.92, 3.2, bus));
+  let rr = length(vec2f(min(abs(P.z - axle.x), abs(P.z - axle.y)), P.y - wr)) / wr;
+  let rim = vec3f(0.20) * (lampLit + skyLit) * (0.6 + 0.4 * smoothstep(0.1, 0.5, rr));
+  col = mix(col, mix(vec3f(0.007), rim, smoothstep(0.66, 0.60, rr)), smoothstep(1.05, 1.0, rr));
+  return vec4f(mix(avg, col, detail) * edge, edge);
 }
 
 /// The bodies of the traffic, front to back, and on the road under and
@@ -270,22 +334,25 @@ fn traffic(l: Lens, p: vec2f) -> Traffic {
     let shift = laneShift(lane, l.time);
     let x = LANE_X0 + 4.5 * f32(lane);
     // The road around the pixel: shadows, beams, glows.
-    if (abs(xr - x) < 6.0) {
+    // Out where a row's worth of road falls within one blurred pixel they
+    // run together into an even tone.
+    let even = smoothstep(0.35, 1.2, zr * R / (m * SP));
+    if (abs(xr - x) < 6.0 && even < 1.0) {
       let k0 = floor((zr - 16.0 - shift) / SP) - 1.0;
       for (var n = k0; n <= k0 + 2.0; n += 1.0) {
         let c = carAt(lane, n, shift);
         if (c.z < 0.0) { continue; }
         let blurM = R / (F * tr) ;
-        let o = abs(vec2f(xr - c.x, zr - (c.z + 0.5 * c.L))) - vec2f(0.5 * c.W + 0.2, 0.5 * c.L + 0.25);
+        let o = abs(vec2f(xr - c.x, zr - (c.z + 0.5 * c.L))) - vec2f(0.5 * c.W, 0.5 * c.L);
         let rs = length(max(o, vec2f(0.0))) + min(max(o.x, o.y), 0.0);
-        out.shade *= 1.0 - 0.72 * (1.0 - smoothstep(-0.3, 0.7 + blurM, rs));
+        out.shade *= 1.0 - 0.72 * (1.0 - even) * (1.0 - smoothstep(-0.3, 0.7 + blurM, rs));
         let ahead = c.z - zr;
         if (ahead > 0.0) {
           let lat = (xr - c.x) / (0.75 + ahead * 0.17);
           if (c.coming) {
-            out.glow += vec3f(1.0, 0.9, 0.74) * 0.11 * exp(-ahead / 15.0) * smoothstep(0.0, 1.5, ahead) * exp(-lat * lat);
+            out.glow += vec3f(1.0, 0.9, 0.74) * 0.11 * (1.0 - even) * exp(-ahead / 15.0) * smoothstep(0.0, 1.5, ahead) * exp(-lat * lat);
           } else {
-            out.glow += vec3f(1.0, 0.08, 0.04) * 0.03 * exp(-ahead / 2.2) * exp(-lat * lat * 0.5);
+            out.glow += vec3f(1.0, 0.08, 0.04) * 0.03 * (1.0 - even) * exp(-ahead / 2.2) * exp(-lat * lat * 0.5);
           }
         }
       }
@@ -322,7 +389,7 @@ fn carLights(l: Lens, p: vec2f, mirror: bool) -> vec3f {
     let shift = laneShift(lane, l.time);
     let rr = rowRange(l, p, x, select(y0, -y0, mirror), 0.02);
     let n0 = floor((rr.y - shift) / SP) - 1.0;
-    let n1 = min(floor((rr.z - shift) / SP), n0 + 12.0);
+    let n1 = min(floor((rr.z - shift) / SP), n0 + 28.0);
     for (var n = n0; n <= n1; n += 1.0) {
       let c = carAt(lane, n, shift);
       if (c.z < 0.0) { continue; }
@@ -336,8 +403,8 @@ fn carLights(l: Lens, p: vec2f, mirror: bool) -> vec3f {
       let stretch = select(1.0, 6.0, mirror);
       let d = 1.0 / z;
       let dx = c.W * 0.5 - select(0.17, 0.24, coming);
-      sum += pointLight(l, p, project(l, vec3f(c.x - dx, ly, z)), d, e, col, F * 0.12 / z, stretch, 1.0);
-      sum += pointLight(l, p, project(l, vec3f(c.x + dx, ly, z)), d, e, col, F * 0.12 / z, stretch, 1.0);
+      sum += pointLight(l, p, project(l, vec3f(c.x - dx, ly, z)), d, e, col, F * 0.13 / z, stretch, 1.0);
+      sum += pointLight(l, p, project(l, vec3f(c.x + dx, ly, z)), d, e, col, F * 0.13 / z, stretch, 1.0);
       if (c.kind == 3.0 && !mirror) {
         let zs = c.z + c.cab * c.L;
         sum += pointLight(l, p, project(l, vec3f(c.x, c.top + c.hc + 0.12, zs)), 1.0 / zs, 0.25 * min(pow(45.0 / zs, 1.5), 2.0), vec3f(1.0, 0.7, 0.3), F * 0.25 / zs, 1.0, 1.0);
@@ -376,15 +443,21 @@ fn stringY(i: i32, x: f32) -> f32 {
 }
 
 /// String lights across the balcony, in screen space since they hang so close.
-fn bulbs(l: Lens, p: vec2f) -> vec3f {
+fn bulbs(l: Lens, p: vec2f) -> vec4f {
   var sum = vec3f(0.0);
+  var wires = 1.0;
   for (var s = 0; s < 2; s++) {
     let S = params.str[s];
     let e = params.ends[s];
     let r = l.A * abs(S.y - l.focus);
     let reach = r + 0.03;
     let sway = 0.006 * sin(l.time * 0.7 + S.w);
-    if (abs(p.y - stringY(s, p.x) - sway) > reach + 0.03) { continue; }
+    let off = p.y - stringY(s, p.x) - sway;
+    if (abs(off) > reach + 0.03) { continue; }
+    // The flex itself, thinned by the disc it is spread over.
+    let wire = 0.0016 * S.y;
+    let soft = max(r, l.px);
+    wires *= 1.0 - 0.92 * min(1.0, 2.0 * wire / (wire + soft)) * smoothstep(wire + soft, max(wire - soft, 0.0), abs(off));
     let sp = S.z;
     let k0 = max(0.0, floor((p.x - reach - e.x) / sp));
     let k1 = min(floor((e.z - e.x) / sp), floor((p.x + reach - e.x) / sp) + 1.0);
@@ -392,7 +465,33 @@ fn bulbs(l: Lens, p: vec2f) -> vec3f {
       let bx = e.x + k * sp;
       let at = vec2f(bx, stringY(s, bx) + 0.006 * sin(l.time * 0.7 + S.w + k * 0.3) - 0.009);
       let h = hash21(vec2f(k, f32(s) + 70.0));
-      sum += pointLight(l, p, at, S.y, 0.8 + 0.4 * h, mix(vec3f(1.0, 0.6, 0.26), vec3f(1.0, 0.75, 0.45), h), 0.0075 * S.y, 1.0, 1.0);
+      // The nearer string stands a little out of the depth it would have, so its
+      // discs stay apart.
+      sum += pointLight(l, p, at, mix(S.y, l.focus, 0.28), (0.45 + 0.9 * h * h) * (1.0 + 18.0 * r), mix(vec3f(1.0, 0.56, 0.20), vec3f(1.0, 0.70, 0.36), h), 0.0075 * S.y, 1.0, 1.0);
+    }
+  }
+  return vec4f(sum, wires);
+}
+
+/// Rain standing on the balcony's coping: beads that each hold a spark of
+/// the lights overhead, opening into small discs as the focus leaves them.
+fn beads(l: Lens, p: vec2f) -> vec3f {
+  let r = min(coc(l, D_PARAPET), 0.03);
+  if (p.y > PARAPET_Y + r) { return vec3f(0.0); }
+  var sum = vec3f(0.0);
+  let cell = vec2f(0.034, 0.030);
+  let c0 = floor(p / cell);
+  let R = i32(ceil((r + 0.004) / 0.030));
+  for (var j = -R; j <= R; j++) {
+    for (var i = -R; i <= R; i++) {
+      let c = c0 + vec2f(f32(i), f32(j));
+      let h = hash21(c + 131.0);
+      if (h > 0.30) { continue; }
+      let at = (c + vec2f(hash21(c + 17.0), hash21(c + 29.0))) * cell;
+      if (at.y > PARAPET_Y - 0.012 || at.y < 0.0) { continue; }
+      let e = 0.10 + 0.5 * pow(hash21(c + 61.0), 4.0);
+      let twinkle = 0.85 + 0.15 * sin(l.time * 0.9 + h * 90.0);
+      sum += pointLight(l, p, at, D_PARAPET, e * twinkle, mix(vec3f(1.0, 0.62, 0.34), vec3f(0.75, 0.80, 1.0), step(0.22, h)), 0.0010, 1.0, 0.03);
     }
   }
   return sum;
@@ -417,12 +516,20 @@ fn bulbs(l: Lens, p: vec2f) -> vec3f {
   if (road > 0.0) {
     under += carLights(l, p, true) + signals(l, p, true);
   }
+  under /= 1.0 + 1.1 * max(under.r, max(under.g, under.b));
   col += under * road * above;
   // The bodies cover what is behind them, then the lights shine on top.
   let body = tf.body * above;
   col = col * (1.0 - body.a) + body.rgb;
-  col += (carLights(l, p, false) + signals(l, p, false)) * above;
-  col += bulbs(l, p);
+  // A mile of headlights piles up at the end of the road; let it glow in
+  // its own colour rather than burn out.
+  let far = carLights(l, p, false);
+  col += (far / (1.0 + 0.95 * max(far.r, max(far.g, far.b))) * 1.15 + signals(l, p, false)) * above;
+  // What every lens does with bright points at night: a veil of their light.
+  col += textureSampleLevel(glow, samp, uv, 0.0).rgb * mix(0.35, 1.0, above);
+  col += beads(l, p);
+  let lit = bulbs(l, p);
+  col = col * lit.w + lit.rgb;
 
   col *= params.exposure;
   col = 1.0 - exp(-col * 1.6);

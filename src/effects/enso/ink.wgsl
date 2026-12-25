@@ -20,7 +20,7 @@ struct Sim {
   touching: f32,   // 1 while the brush touches the paper
   wet: f32,        // how much water the brush carries
   init: f32,
-  _p0: f32,
+  fling: f32,      // 1 on the frame a brush comes down
 }
 @group(0) @binding(0) var state: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
@@ -95,8 +95,13 @@ fn at(ip: vec2i, size: vec2i) -> vec4f {
     let dir = select(vec2f(1.0, 0.0), dv / max(L, 1e-6), L > 1e-6);
     let pa = p - a;
     let h = clamp(dot(pa, dir), 0.0, L);
-    let dist = length(pa - dir * h);
-    if (dist < w * 1.4 + 2.0 * sim.texel) {
+    // The brush leans, so it does not stand on the sheet as a disc but as a
+    // slanted leaf: strokes swell and thin as they turn, and begin and end
+    // on the slant.
+    let lean = mat2x2f(0.643, -0.766, 0.766, 0.643);
+    let o = lean * (pa - dir * h) / vec2f(1.24, 0.80);
+    let dist = length(o);
+    if (dist < w * 1.4 + 3.0 * sim.texel) {
       // The hairs at the edge of a brush are uneven, so the outline is too.
       let u0 = sim.stroke.z + h;
       let side = select(0.0, 5.0, dir.x * pa.y - dir.y * pa.x > 0.0);
@@ -104,28 +109,52 @@ fn at(ip: vec2i, size: vec2i) -> vec4f {
       let inside = 1.0 - smoothstep(w * rag - 1.5 * sim.texel, w * rag + 1.5 * sim.texel, dist);
       // The brush wets a little beyond its ink, and the bleed runs into that.
       let damp = 1.0 - smoothstep(w * 0.95, w * 1.3, dist);
-      // Across the brush: which bristle this is, and whether it still has ink.
-      let v = (dir.x * pa.y - dir.y * pa.x) / w;
-      let id = floor((v * 0.5 + 0.5) * 38.0);
-      let hb = phash(vec2f(id, sim.stroke.w));
+      // Across the brush: hairs in clumps, each with its own share of ink. As
+      // the brush dries the clumps part and leave long bare streaks.
+      let across = dir.x * pa.y - dir.y * pa.x;
+      let reach = lean * vec2f(-dir.y, dir.x) / vec2f(1.24, 0.80);
+      let v = across * length(reach) / w;
       let u = sim.stroke.z + h;
-      let skip = pnoise(vec2f(u * 9.0, id * 3.7 + sim.stroke.w)) - 0.5;
-      let ink = smoothstep(-0.06, 0.06, load * 1.25 - 0.12 + skip * 0.5 - hb);
+      let drift = v + 0.05 * (pnoise(vec2f(u * 2.3, sim.stroke.w)) - 0.5);
+      let hair = pnoise(vec2f(drift * 58.0 + 90.0, sim.stroke.w + u * 0.9));
+      let clump = pnoise(vec2f(drift * 13.0 + 40.0, sim.stroke.w * 1.7 + u * 1.3));
+      let hb = clump * 0.62 + hair * 0.38 + 0.10 * v * v;
+      let skip = pnoise(vec2f(u * 4.2, drift * 17.0 + sim.stroke.w)) - 0.5;
+      let ink = smoothstep(-0.10, 0.07, load * 1.12 - 0.02 + skip * 0.34 - hb);
       // A drying brush only touches the tops of the paper's tooth, so its
       // marks break up into specks of bare paper (kasure, flying white).
-      let tooth = pnoise(p * 380.0) * 0.6 + pnoise(p * 1100.0) * 0.4;
-      let full = smoothstep(0.3, 0.75, load);
-      let catchTooth = smoothstep(0.62 - 0.5 * load, 0.72 - 0.5 * load, tooth);
+      let tooth = pnoise(p * 300.0) * 0.45 + pnoise(p * 760.0) * 0.55;
+      let full = smoothstep(0.25, 0.62, load);
+      let catchTooth = smoothstep(0.52 - 0.5 * load, 0.70 - 0.5 * load, tooth);
       let bite = mix(catchTooth, 1.0, full);
       // The belly of the brush carries more than its edge.
-      let belly = 1.0 - 0.35 * v * v;
+      let belly = 1.0 - 0.22 * v * v;
       // A loaded brush lays near black; the ink thins to grey as it runs out.
-      let streak = 0.82 + 0.18 * pnoise(vec2f(u * 40.0, id * 1.3)) ;
-      let dep = inside * ink * bite * belly * (0.15 + 1.05 * load * load) * streak * (0.7 + 0.3 * phash(vec2f(id, 7.0)));
+      let streak = 0.70 + 0.42 * pnoise(vec2f(u * 3.0, drift * 40.0 + 7.0));
+      let dep = inside * ink * bite * belly * (0.32 + 1.0 * load) * streak * 1.12;
       // Topping up, not adding: ink already in the paper takes the place of
       // fresh ink, so going over a stroke darkens it a little, never floods.
       r = max(r, dep - 0.4 * g);
       b = max(b, max(inside * bite * (0.05 + sim.wet * (0.3 + 0.6 * ink)), damp * sim.wet * 0.45 * load));
+    }
+  }
+
+  // Drops flung off the brush where it lands hard.
+  if (sim.fling > 0.0) {
+    for (var i = 0; i < 9; i++) {
+      let fi = f32(i) + sim.stroke.w;
+      let a = 6.2832 * phash(vec2f(fi, 3.0));
+      let far = sim.stroke.x * (1.5 + 3.4 * phash(vec2f(fi, 5.0)) * phash(vec2f(fi, 6.0)));
+      let size2 = sim.stroke.x * (0.035 + 0.13 * pow(phash(vec2f(fi, 9.0)), 3.0));
+      // Flung drops land stretched along their flight, with a thin tail back.
+      let fly = vec2f(cos(a), sin(a));
+      let o = p - sim.seg.xy - far * fly * vec2f(1.0, 0.8);
+      let run = dot(o, fly);
+      let long = select(1.25, 3.6, run < 0.0);
+      let d = length(vec2f(run / long, dot(o, vec2f(-fly.y, fly.x)) * (1.0 + max(-run, 0.0) / size2 * 0.55)));
+      let k = smoothstep(size2 + sim.texel, size2 - sim.texel, d);
+      r = max(r, k * 1.1);
+      b = max(b, k * 0.5);
     }
   }
 

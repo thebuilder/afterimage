@@ -83,7 +83,7 @@ export function multipassSpecs(gpu, tgt) {
     },
     snow: async () => {
       const { createSnow } = await import(path.join(root, "src/effects/snow/pipeline.ts"))
-      return createSnow({ gpu, target: tgt, quality: 1 }, { snow: await load("src/effects/snow/snow.wgsl"), scene: await load("src/effects/snow/scene.wgsl") })
+      return createSnow({ gpu, target: tgt, quality: 1 }, { snow: await load("src/effects/snow/snow.wgsl"), shade: await load("src/effects/snow/shade.wgsl"), scene: await load("src/effects/snow/scene.wgsl") })
     },
     vinyl: async () => {
       const { createVinyl } = await import(path.join(root, "src/effects/vinyl/pipeline.ts"))
@@ -111,11 +111,11 @@ export function multipassSpecs(gpu, tgt) {
     },
     isobar: async () => {
       const { createIsobar } = await import(path.join(root, "src/effects/isobar/pipeline.ts"))
-      return createIsobar({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/isobar/scene.wgsl") })
+      return createIsobar({ gpu, target: tgt, quality: 1 }, { ground: await load("src/effects/isobar/ground.wgsl"), clouds: await load("src/effects/isobar/clouds.wgsl"), scene: await load("src/effects/isobar/scene.wgsl") })
     },
     glyph: async () => {
       const { createGlyph } = await import(path.join(root, "src/effects/glyph/pipeline.ts"))
-      return createGlyph({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/glyph/scene.wgsl") })
+      return createGlyph({ gpu, target: tgt, quality: 1 }, { board: await load("src/effects/glyph/board.wgsl"), scene: await load("src/effects/glyph/scene.wgsl") })
     },
     papercut: async () => {
       const { createPapercut } = await import(path.join(root, "src/effects/papercut/pipeline.ts"))
@@ -128,7 +128,7 @@ export function multipassSpecs(gpu, tgt) {
     perihelion: async () => {
       const { createPerihelion } = await import(path.join(root, "src/effects/perihelion/pipeline.ts"))
       return createPerihelion({ gpu, target: tgt, quality: 1 }, {
-        draw: await load("src/effects/perihelion/draw.wgsl"),
+        draw: await load("src/effects/perihelion/draw.wgsl"), sky: await load("src/effects/perihelion/sky.wgsl"),
         present: await load("src/effects/perihelion/present.wgsl"),
       })
     },
@@ -158,7 +158,7 @@ export function multipassSpecs(gpu, tgt) {
     },
     focus: async () => {
       const { createFocus } = await import(path.join(root, "src/effects/focus/pipeline.ts"))
-      return createFocus({ gpu, target: tgt, quality: 1 }, { still: await load("src/effects/focus/still.wgsl"), lens: await load("src/effects/focus/lens.wgsl") })
+      return createFocus({ gpu, target: tgt, quality: 1 }, { still: await load("src/effects/focus/still.wgsl"), lens: await load("src/effects/focus/lens.wgsl"), glow: await load("src/effects/focus/glow.wgsl") })
     },
     ebru: async () => {
       const { createEbru } = await import(path.join(root, "src/effects/ebru/pipeline.ts"))

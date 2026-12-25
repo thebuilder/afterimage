@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface PenroseSources {
@@ -23,11 +24,11 @@ export interface PenroseSources {
  * When a ring has left the screen its shift folds into the base. Left
  * alone, a softer wave sets off near the star every few seconds.
  *
- * Every input has a lagging copy, a fifth of a second behind, so the shader
- * can tell which tiles just turned, dissolve them and make them glow.
+ * Every input has a lagging copy, not quite half a second behind, so the
+ * shader can tell which tiles just turned and show each one mid turn.
  */
 const SLOTS = 4
-const LAG = 0.2 // seconds the "was" state trails "now"
+const LAG = 0.42 // seconds the "was" state trails "now"
 const SPEED = 6.5 // ring speed, tiles per second
 const FRONT = 1.4 // half width of a ring front, tiles
 
@@ -44,6 +45,7 @@ type Vec4 = [number, number, number, number]
 
 export function createPenrose(setup: EffectSetup, src: PenroseSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
+  const edges = smoothEdges(setup)
   const base: [number, number] = [0, 0]
   // Lens: pointer in tiling space, direction angle, strength. Now and lag.
   const ptr: [number, number] = [0, 0]
@@ -205,7 +207,6 @@ export function createPenrose(setup: EffectSetup, src: PenroseSources): EffectIn
     }
 
     const rip = ripA.map((r): Vec4 => [r[0], r[1], r[2] < -50 ? -99 : t - r[2], r[3]])
-    const half = 0.5
     fx.set({
       view: {
         res: tgt.size,
@@ -215,7 +216,6 @@ export function createPenrose(setup: EffectSetup, src: PenroseSources): EffectIn
         base: [base[0], base[1], radius, SPEED],
         lens: [
           [ptr[0], ptr[1], theta, amp],
-          [ptr[0] + (ptrLag[0] - ptr[0]) * half, ptr[1] + (ptrLag[1] - ptr[1]) * half, theta + (thetaLag - theta) * half, amp + (ampLag - amp) * half],
           [ptrLag[0], ptrLag[1], thetaLag, ampLag],
         ],
         rip,
@@ -223,8 +223,9 @@ export function createPenrose(setup: EffectSetup, src: PenroseSources): EffectIn
         glow: [1, inputs.controls.colour ?? 1, LAG, FRONT],
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
   }
 
-  return { render }
+  return { render, resize: edges.resize, dispose: edges.dispose }
 }

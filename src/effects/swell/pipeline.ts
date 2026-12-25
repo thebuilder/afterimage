@@ -39,20 +39,21 @@ export function createSwell(setup: EffectSetup, src: SwellSources): EffectInstan
   const py: Spring = { x: 0.5, v: 0 }
   const ph: Spring = { x: 0, v: 0 }
   let placed = false
-  // The wanderers: each rises somewhere new, holds, sinks flat and rests,
-  // in turns. Places are 0..1 within the region kept for them, so a resize
-  // never strands one off screen.
-  const CYCLE = 16
-  const OFFSET = [2, 10]
-  const idle = [
-    { cycle: -1, u: 0, v: 0, size: 0, pushX: 0, pushY: 0, env: 0 },
-    { cycle: -1, u: 0, v: 0, size: 0, pushX: 0, pushY: 0, env: 0 },
+  // The wanderers: each has a place of its own, rises there, holds, sinks
+  // flat and rests, in turns, and comes up a little elsewhere next time.
+  const CYCLE = 17
+  const REST = [
+    { wide: [0.68, 0.55, 0.40], tall: [0.62, 0.60, 0.42], from: 5.0 },
+    { wide: [0.40, 0.80, 0.26], tall: [0.24, 0.86, 0.29], from: 1.6 },
+    { wide: [0.90, 0.24, 0.27], tall: [0.84, 0.87, 0.24], from: 9.5 },
+    { wide: [0.93, 0.86, 0.24], tall: [0.12, 0.45, 0.25], from: 12.5 },
   ]
+  const idle = REST.map(() => ({ pushX: 0, pushY: 0 }))
   const hash = (a: number) => {
     const x = Math.sin(a * 127.1 + 311.7) * 43758.5453
     return x - Math.floor(x)
   }
-  const envelope = (s: number) => smooth(0, 3, s) * (1 - smooth(6.5, 9.5, s))
+  const envelope = (s: number) => smooth(0, 3, s) * (1 - smooth(9.5, 13, s))
 
   function render(frame: Frame, tgt: Target, inputs: FrameInputs) {
     const t = inputs.time
@@ -61,19 +62,10 @@ export function createSwell(setup: EffectSetup, src: SwellSources): EffectInstan
     const live = inputs.pointer > 0.05
     const pressed = inputs.pressed ?? false
 
-    // Wide screens keep the swellings right of centre, clear of the
-    // headline; tall ones set them in the lower half, under it.
+    // Wide screens keep the swellings right of centre and high, clear of the
+    // headline; tall ones set them in the upper part.
     const wide = smooth(0.9, 1.4, aspect)
-    const unit = Math.min(1, aspect)
-    // The region the wanderers rise in, as x0, x1, y0, y1 in board units.
-    const region = [
-      aspect * (0.25 + 0.3 * wide),
-      aspect * (0.75 + 0.15 * wide),
-      0.16 + 0.06 * wide,
-      0.42 + 0.36 * wide,
-    ]
-
-    const radius = (size: number) => (0.22 + 0.16 * size) * unit + 0.02 * wide
+    const unit = Math.min(1, aspect * 1.15)
 
     // The hand's swelling.
     const mx = inputs.mouse[0] * aspect
@@ -95,37 +87,17 @@ export function createSwell(setup: EffectSetup, src: SwellSources): EffectInstan
     const hr = (0.24 + 0.07 * Math.max(0, hh - 0.72) / 0.28) * unit + 0.02
 
     const swell: [number, number, number, number][] = [[px.x, py.x, hr, Math.min(1, hh)]]
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < REST.length; i++) {
       const w = idle[i]
       const ph0 = i * 2.3
-      const age = t + OFFSET[i]
+      const age = t + REST[i].from
       const cycle = Math.floor(age / CYCLE)
-      if (cycle !== w.cycle) {
-        // A new place and size, kept clear of the other wanderer if it is up.
-        const o = idle[1 - i]
-        const rw = region[1] - region[0]
-        const rh = region[3] - region[2]
-        let best = -1
-        for (let tries = 0; tries < 12; tries++) {
-          const seed = cycle * 7.3 + i * 31.7 + tries * 3.1
-          const u = hash(seed)
-          const v = hash(seed + 1.7)
-          const size = hash(seed + 5.3)
-          const gap = o.env < 0.05 ? 1 : Math.hypot((u - o.u) * rw, (v - o.v) * rh) - radius(size) - radius(o.size)
-          if (gap > best) {
-            best = gap
-            w.u = u
-            w.v = v
-            w.size = size
-          }
-          if (gap > 0) break
-        }
-        w.cycle = cycle
-      }
-      w.env = envelope(age - cycle * CYCLE)
-      const r0 = radius(w.size)
-      const wx = region[0] + (region[1] - region[0]) * w.u + 0.02 * Math.sin(t * 0.21 + ph0)
-      const wy = region[2] + (region[3] - region[2]) * w.v + 0.015 * Math.sin(t * 0.17 + ph0 + 1)
+      const env = envelope(age - cycle * CYCLE)
+      const at = (j: number) => REST[i].tall[j] + (REST[i].wide[j] - REST[i].tall[j]) * wide
+      const seed = cycle * 7.3 + i * 31.7
+      const r0 = at(2) * unit * (0.9 + 0.2 * hash(seed + 5.3))
+      const wx = aspect * at(0) + 0.05 * (hash(seed) - 0.5) + 0.02 * Math.sin(t * 0.21 + ph0)
+      const wy = at(1) + 0.05 * (hash(seed + 1.7) - 0.5) + 0.015 * Math.sin(t * 0.17 + ph0 + 1)
       // Where the hand's swelling comes close, lean away a little and sink.
       const dx = wx - px.x
       const dy = wy - py.x
@@ -138,7 +110,7 @@ export function createSwell(setup: EffectSetup, src: SwellSources): EffectInstan
       const breathe = 0.82 + 0.12 * Math.sin(t * 0.5 + ph0) + 0.06 * Math.sin(t * 0.83 + ph0 * 1.7)
       // Squeezed by the hand's swelling, a wanderer sinks a little.
       const squeeze = 1 - 0.7 * Math.min(1, Math.max(0, room - d) / Math.max(room, 1e-3)) * Math.min(1, hh * 1.5)
-      swell.push([wx + w.pushX, wy + w.pushY, r0 * (0.95 + 0.05 * breathe), w.env * breathe * Math.max(0.3, squeeze)])
+      swell.push([wx + w.pushX, wy + w.pushY, r0 * (0.95 + 0.05 * breathe), env * breathe * Math.max(0.3, squeeze)])
     }
 
     fx.set({
@@ -147,7 +119,7 @@ export function createSwell(setup: EffectSetup, src: SwellSources): EffectInstan
         aspect,
         time: t,
         // Rows count down a wide screen; a tall one keeps about 13 across.
-        rows: (inputs.controls.rows ?? 24) * Math.max(1, 0.55 / aspect),
+        rows: (inputs.controls.rows ?? 24) * Math.max(1, 0.46 / aspect),
         colour: inputs.controls.colour ?? 1,
         _p0: 0,
         _p1: 0,

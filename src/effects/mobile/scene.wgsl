@@ -22,23 +22,23 @@ struct View {
   plate: array<vec4f, 7>,   // centre xyz, facing angle (radians around y)
   shape: array<vec4f, 7>,   // half width, half height, bean warp, in-plane turn
   paint: array<vec4f, 7>,   // colour, gloss
-  wire: array<vec4f, 64>,   // pairs: a.xyz, then b.xyz
+  wire: array<vec4f, 64>,   // pairs: a.xyz and radius, then b.xyz and whether it ends in an eye
 }
 @group(0) @binding(0) var<uniform> view: View;
 
 const WALL = -1.15;
-const FLOOR = -1.05;
-const WR = 0.0032; // wire radius
+const FLOOR = -0.78;
+const THICK = 0.0075;  // the sheet the plates are cut from
 
 // Two spotlights: position, radius of the lamp, aim point, cone (cos inner, cos outer).
 const L1 = vec3f(-1.7, 2.7, 2.3);
-const L1R = 0.018;
+const L1R = 0.045;
 const L1AIM = vec3f(0.2, 0.25, -1.15);
 const L1COL = vec3f(1.0, 0.86, 0.68) * 1.05;
 const L2 = vec3f(1.6, 2.4, 3.0);
-const L2R = 0.1;
+const L2R = 0.07;
 const L2AIM = vec3f(0.35, 0.15, -1.15);
-const L2COL = vec3f(0.7, 0.8, 1.0) * 0.28;
+const L2COL = vec3f(0.62, 0.78, 1.0) * 0.33;
 
 fn sq(x: f32) -> f32 { return x * x; }
 
@@ -111,7 +111,8 @@ fn visible(p: vec3f, lp: vec3f, lr: f32) -> f32 {
     let h = plateHit(p, l, i);
     if (h.x <= 0.0 || h.x >= dl) { continue; }
     // The lamp's disc, seen from p through the plate's plane.
-    let w = lr * h.x / (dl - h.x) + 0.0015;
+    // A plate nearly edge on to the light squeezes the disc across it.
+    let w = (lr * h.x / (dl - h.x) + 0.0015) / max(abs(dot(l, plateN(i))), 0.08);
     let d = plateSd(i, h.yz);
     v *= smoothstep(-w, w, d);
   }
@@ -120,6 +121,7 @@ fn visible(p: vec3f, lp: vec3f, lr: f32) -> f32 {
     let h = wireHit(p, l, k);
     if (h.x <= 0.0 || h.x >= dl) { continue; }
     let w = lr * h.x / (dl - h.x) + 0.001;
+    let WR = view.wire[k * 2].w;
     // A thin wire hides at most its own width of the lamp.
     let depth = clamp(WR / w, 0.0, 1.0);
     v *= 1.0 - depth * smoothstep(w + WR, 0.0, h.y);
@@ -145,7 +147,9 @@ fn lightAt(p: vec3f, n: vec3f) -> vec3f {
 
 fn plaster(p: vec2f) -> vec3f {
   let n = vnoise(p * 9.0) * 0.5 + vnoise(p * 37.0) * 0.3 + vnoise(p * 140.0) * 0.2;
-  return vec3f(0.80, 0.785, 0.76) * (0.965 + 0.05 * n);
+  // Rolled on by hand: broad passes, and a faint orange peel up close.
+  let pass_ = vnoise(vec2f(p.x * 5.5, p.y * 0.7 + 3.0)) * 0.6 + vnoise(vec2f(p.x * 1.1 + 9.0, p.y * 1.4)) * 0.4;
+  return vec3f(0.80, 0.785, 0.76) * (0.935 + 0.05 * n + 0.055 * pass_);
 }
 
 /// The room behind the piece: wall, floor, and the shadows on both.
@@ -159,15 +163,40 @@ fn room(ro: vec3f, rd: vec3f) -> vec3f {
     t = (FLOOR - ro.y) / rd.y;
     p = ro + rd * t;
     n = vec3f(0.0, 1.0, 0.0);
-    let g = vnoise(p.xz * 6.0) * 0.6 + vnoise(p.xz * 40.0) * 0.4;
-    alb = vec3f(0.56, 0.55, 0.53) * (0.92 + 0.12 * g);
+    let g = vnoise(p.xz * 3.0) * 0.45 + vnoise(p.xz * 11.0 + 4.0) * 0.3 + vnoise(p.xz * 70.0) * 0.25;
+    alb = vec3f(0.50, 0.485, 0.465) * (0.74 + 0.42 * g);
+    // Saw cuts between the slabs.
+    let cut = min(abs(p.x - 0.55), abs(p.z + 0.42));
+    alb *= mix(0.45, 1.0, smoothstep(0.002, 0.006 + 0.002 * t, cut));
+  } else {
+    // The label beside the work.
+    let q = p.xy - vec2f(1.33, -0.12);
+    let card = max(abs(q.x) - 0.085, abs(q.y) - 0.055);
+    alb *= 1.0 - 0.30 * smoothstep(0.012, 0.0, max(abs(q.x - 0.006) - 0.085, abs(q.y + 0.008) - 0.055)) * step(0.0, card);
+    let row = floor((0.042 - q.y) / 0.016);
+    let print = smoothstep(0.0032, 0.0022, abs(fract((0.042 - q.y) / 0.016) - 0.5) * 0.016) * step(abs(q.x + 0.012), 0.055 - 0.018 * fract(row * 0.37)) * step(0.0, row) * step(row, 4.0) * smoothstep(0.35, 0.45, vnoise(vec2f(q.x * 260.0, row * 7.0)));
+    alb = mix(alb, mix(vec3f(0.90, 0.89, 0.86), vec3f(0.16), print * select(0.6, 0.9, row < 0.5)), smoothstep(0.0012, -0.0012, card));
+    // A low skirting, set back by a shadow gap.
+    let sk = p.y - FLOOR;
+    alb *= mix(0.30, 1.0, smoothstep(0.004, 0.010, abs(sk - 0.075)));
+    alb *= mix(0.95, 1.0, smoothstep(0.070, 0.080, sk));
   }
   // Light bounced round a white room, darker into the corner.
   let corner = smoothstep(0.0, 0.35, abs(p.y - FLOOR) + 0.02 * step(p.y, FLOOR) * 10.0 * abs(p.z - WALL));
   let amb = vec3f(0.085, 0.085, 0.09) * (0.55 + 0.45 * corner);
   var c = alb * (amb + lightAt(p, n));
-  // The skirting line where the wall meets the floor.
-  c *= 1.0 - 0.35 * exp(-abs(p.y - FLOOR) * 60.0) * step(FLOOR, p.y + 0.001);
+  if (n.y > 0.5) {
+    // Waxed: the lit wall comes back in it, smeared by the grind.
+    let back = (p.z - WALL) / max(-rd.z, 0.05);
+    let w = p + vec3f(rd.x, -rd.y, rd.z) * back;
+    let shine = 0.035 + 0.60 * pow(1.0 - abs(rd.y), 5.0);
+    let face = vec3f(0.0, 0.0, 1.0);
+    let far = exp(-max(w.y - FLOOR, 0.0) * 0.4);
+    c += shine * far * plaster(w.xy) * (amb + (L1COL * spot(w, face, L1, L1AIM, 0.94, 0.72) + L2COL * spot(w, face, L2, L2AIM, 0.9, 0.70)) * view.shift.z * 0.85) * (0.9 + 0.2 * vnoise(p.xz * 11.0 + 4.0));
+    c *= 1.0 - 0.45 * exp(-(p.z - WALL) * 22.0);
+  } else {
+    c *= 1.0 - 0.45 * exp(-(p.y - FLOOR) * 45.0);
+  }
   return c;
 }
 
@@ -193,41 +222,81 @@ fn aces(x: vec3f) -> vec3f {
   var col = room(ro, rd);
 
   // Everything in front of the wall that this pixel touches, back to front.
-  var ts: array<f32, 8>;
-  var cs: array<vec4f, 8>;
+  var ts: array<f32, 14>;
+  var cs: array<vec4f, 14>;
   var m = 0;
   for (var i = 0; i < 7; i++) {
-    let h = plateHit(ro, rd, i);
-    if (h.x <= 0.0) { continue; }
-    let d = plateSd(i, h.yz);
+    let c0 = view.plate[i].xyz;
+    let n0 = plateN(i);
+    let u0 = plateU(i);
+    let dn = dot(rd, n0);
+    let off = dot(c0 - ro, n0);
+    // Where the ray goes in and comes out of the sheet, and where it passes
+    // nearest the middle: a plate seen edge on is a line of its own thickness.
+    let tm = dot(c0 - ro, rd);
+    let inv = 1.0 / select(min(dn, -1e-4), max(dn, 1e-4), dn >= 0.0);
+    let ta = off * inv - 0.5 * THICK * abs(inv);
+    let tb = off * inv + 0.5 * THICK * abs(inv);
+    if (tb <= 0.0 || tb < tm - 0.5 || ta > tm + 0.5) { continue; }
+    let tc = clamp(tm, max(ta, tm - 0.5), min(tb, tm + 0.5));
+    let qa = ro + rd * max(ta, tm - 0.5) - c0;
+    let qb = ro + rd * min(tb, tm + 0.5) - c0;
+    let qc = ro + rd * tc - c0;
+    let fa = vec2f(dot(qa, u0), qa.y);
+    let da = plateSd(i, fa);
+    let db = plateSd(i, vec2f(dot(qb, u0), qb.y));
+    let dc = plateSd(i, vec2f(dot(qc, u0), qc.y));
+    let d = min(da, min(db, dc));
+    if (d > 0.03) { continue; }
     let hx = plateHit(ro, rdx, i);
     let hy = plateHit(ro, rdy, i);
-    var w = 1.0;
+    let h0 = plateHit(ro, rd, i);
+    let d0 = plateSd(i, h0.yz);
+    var w = pxa * tm;
     if (hx.x > 0.0 && hy.x > 0.0) {
-      w = max(abs(plateSd(i, hx.yz) - d) + abs(plateSd(i, hy.yz) - d), 1e-5);
+      w = clamp(abs(plateSd(i, hx.yz) - d0) + abs(plateSd(i, hy.yz) - d0), pxa * tm * 0.7, 0.05);
     }
-    let a = smoothstep(w * 0.7, -w * 0.7, d);
+    // Edge on, the pixel is wider than the sheet and only partly filled.
+    let fill = clamp((THICK + abs(dn) * 0.4) / (pxa * tm), 0.0, 1.0);
+    let a = smoothstep(w * 0.7, -w * 0.7, d) * fill;
     if (a <= 0.0) { continue; }
-    let p = ro + rd * h.x;
-    var n = plateN(i);
-    if (dot(n, rd) > 0.0) { n = -n; }
-    // Sheet steel under brushed enamel: a soft sheen across the strokes.
+    let p = c0 + qa;
+    var n = n0;
+    if (dn > 0.0) { n = -n; }
+    // How much of the pixel is the painted face, the rest being cut edge.
+    let front = smoothstep(w * 0.7, -w * 0.7, da) * step(ta, tm + 0.5) * step(tm - 0.5, ta);
+    // Sheet steel under enamel laid on with a broad brush: strokes that shift
+    // the tone and tip the sheen, thinner and darker round the rim.
     let pa = view.paint[i];
-    let brush = vnoise(vec2f(h.y * 6.0, h.z * 180.0) + f32(i) * 7.0);
-    let alb = pa.rgb * (0.94 + 0.08 * brush);
-    var c = alb * (vec3f(0.11, 0.105, 0.1) + lightAt(p + n * 0.002, n));
+    let turn = view.shape[i].w + 0.5;
+    let bq = vec2f(cos(turn) * fa.x + sin(turn) * fa.y, -sin(turn) * fa.x + cos(turn) * fa.y);
+    let brush = vnoise(vec2f(bq.x * 7.0, bq.y * 95.0) + f32(i) * 7.0) * 0.6 + vnoise(vec2f(bq.x * 16.0, bq.y * 260.0) + f32(i) * 3.0) * 0.4;
+    let rim = smoothstep(-0.007, -0.0005, da);
+    let alb = pa.rgb * (0.86 + 0.24 * brush) * (1.0 - 0.18 * rim);
+    let tilt = normalize(n + vec3f(0.0, 1.0, 0.0) * (brush - 0.5) * 0.11 + u0 * (vnoise(fa * 9.0) - 0.5) * 0.10 - u0 * fa.x * 1.5 - vec3f(0.0, 1.0, 0.0) * fa.y * 1.1);
+    // The sheet is dished a little by the hammer, so the light rolls off across it.
+    let lit = lightAt(p + n * 0.002, tilt);
+    var c = alb * (vec3f(0.11, 0.105, 0.1) + lit);
+    let edgeN = normalize(u0 * sign(dot(u0, -rd)) + vec3f(0.0, 0.35, 0.0));
+    var cut = vec3f(0.34, 0.33, 0.32) * (vec3f(0.20) + (L1COL * spot(p, edgeN, L1, L1AIM, 0.94, 0.78) * 1.6 + L2COL * spot(p, edgeN, L2, L2AIM, 0.9, 0.76)) * view.shift.z) + pa.rgb * 0.05;
     for (var k = 0; k < 2; k++) {
       let lp = select(L1, L2, k == 1);
       let lc = select(L1COL, L2COL, k == 1);
       let l = normalize(lp - p);
       let hv = normalize(l - rd);
-      let sp = pow(max(dot(n, hv), 0.0), 24.0) * pa.w * max(dot(n, l), 0.0);
-      c += lc * sp * 0.25 * view.shift.z;
+      let nh = max(dot(tilt, hv), 0.0);
+      c += lc * (pow(nh, 22.0) * 0.075 + pow(nh, 160.0) * 0.40) * pa.w * step(0.0, dot(n, l)) * view.shift.z;
     }
-    // A hair of bright edge where the cut steel catches the lamp.
-    c += vec3f(0.06) * smoothstep(-w * 2.0, 0.0, d) * a * max(dot(normalize(L1 - p), plateU(i)), 0.0);
-    if (m < 8) {
-      ts[m] = h.x;
+    // The bright room behind the eye, faint in the enamel at a slant.
+    c += vec3f(0.42, 0.42, 0.44) * (0.03 + 0.5 * pow(1.0 - abs(dn), 5.0)) * pa.w;
+    // The hole its wire goes through, with a worn ring of bare steel.
+    let hole = length(fa - vec2f(0.0, view.shape[i].y * 0.66)) ;
+    let hw = pxa * tm;
+    c = mix(c, vec3f(0.40, 0.385, 0.36) * (0.25 + lit), smoothstep(0.0115 + hw, 0.0115 - hw, hole) * 0.85);
+    c = mix(c, vec3f(0.02), smoothstep(0.0062 + hw, 0.0062 - hw, hole));
+    c = mix(cut, c, front);
+    if (m < 14) {
+      ts[m] = max(ta, tm - 0.3);
       cs[m] = vec4f(c, a);
       m++;
     }
@@ -236,15 +305,31 @@ fn aces(x: vec3f) -> vec3f {
   for (var k = 0; k < nw; k++) {
     let h = wireHit(ro, rd, k);
     if (h.x <= 0.0) { continue; }
+    let WR = view.wire[k * 2].w;
     let w = h.x * pxa;
-    let a = clamp(2.0 * WR / w, 0.0, 1.0) * clamp(1.0 - (h.y - WR) / w, 0.0, 1.0);
+    let a3 = view.wire[k * 2].xyz;
+    let b3 = view.wire[k * 2 + 1].xyz;
+    // The little eye turned at the end of each wire, where the next hooks on.
+    let toB = b3 - ro;
+    let eyeR = 0.0105;
+    let ring = abs(length(toB - rd * dot(toB, rd) + vec3f(0.0, eyeR * 0.6, 0.0)) - eyeR) - 0.0021;
+    let dist = select(h.y - WR, min(h.y - WR, ring), view.wire[k * 2 + 1].w > 0.5);
+    let a = clamp(2.0 * WR / w, 0.0, 1.0) * clamp(0.5 - dist / w, 0.0, 1.0);
     if (a <= 0.0) { continue; }
     let p = ro + rd * h.x;
-    // Black steel wire, a thin highlight from the warm lamp.
-    let c = vec3f(0.012) + L1COL * 0.03 * view.shift.z;
-    if (m < 8) {
-      ts[m] = h.x;
-      cs[m] = vec4f(c, a * 0.95);
+    // Black steel wire, round, so each lamp draws a thin line down it.
+    let ax = normalize(b3 - a3);
+    var side = p - a3 - ax * dot(p - a3, ax);
+    let sl = clamp(length(side) / WR, 0.0, 1.0);
+    let fv = normalize(-rd + ax * dot(rd, ax));
+    let n = normalize(normalize(side + fv * 1e-6) * sl + fv * sqrt(1.0 - sl * sl));
+    let l1 = normalize(L1 - p);
+    let l2 = normalize(L2 - p);
+    var c = vec3f(0.020, 0.019, 0.019) + vec3f(0.030) * max(dot(n, l1), 0.0);
+    c += L1COL * pow(max(dot(n, normalize(l1 - rd)), 0.0), 24.0) * 0.42 * view.shift.z + L2COL * pow(max(dot(n, normalize(l2 - rd)), 0.0), 24.0) * 0.4 * view.shift.z;
+    if (m < 14) {
+      ts[m] = h.x - 0.004;
+      cs[m] = vec4f(c, a);
       m++;
     }
   }

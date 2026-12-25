@@ -155,11 +155,15 @@ export function createEbru(setup: EffectSetup, src: EbruSources): EffectInstance
 
     // Bullseyes: a big drop, then smaller ones in the same place.
     const drops: [number, number, number][] = []
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 5; k++) {
+      // One in each corner of the picture and one between, so it closes up.
       const c = pick()
-      for (const R of [0.15, 0.12, 0.095, 0.07, 0.045]) drops.push([c[0] + (rnd() - 0.5) * 0.012, c[1] + (rnd() - 0.5) * 0.012, R * size * (0.85 + 0.3 * rnd())])
+      const cell: V2 = k < 4 ? [k % 2, k >> 1] : [0.5, 0.5]
+      c[0] = x[0] + (x[1] - x[0]) * (0.16 + 0.68 * cell[0]) + (c[0] - (x[0] + x[1]) / 2) * 0.28
+      c[1] = y[0] + (y[1] - y[0]) * (0.16 + 0.68 * cell[1]) + (c[1] - (y[0] + y[1]) / 2) * 0.28
+      for (const R of [0.185, 0.15, 0.12, 0.09, 0.055]) drops.push([c[0] + (rnd() - 0.5) * 0.012, c[1] + (rnd() - 0.5) * 0.012, R * size * (0.85 + 0.3 * rnd())])
     }
-    for (let k = 0; k < 9; k++) {
+    for (let k = 0; k < 7; k++) {
       const c = pick()
       drops.push([c[0], c[1], (0.035 + 0.04 * rnd()) * size])
     }
@@ -181,6 +185,8 @@ export function createEbru(setup: EffectSetup, src: EbruSources): EffectInstance
     // Wide waves pulled down through the stripes.
     at(s, (t) => addComb(aspect, [0, -1], 0.1 * size, 0.17 * size, 3, rnd(), t, 3.4, false))
     s += 3.8
+    // One long slow swell across, which takes the ruler out of it.
+    at(s - 2.2, (t) => addComb(aspect, [0.92, 0.39], 0.085 * size, 0.62 * size, 1.5, rnd(), t, 3.2, false))
     // Flowers: a drop, a smaller one inside it, and a stylus drawn up through both.
     for (let k = 0; k < 3; k++) {
       const c = pick()

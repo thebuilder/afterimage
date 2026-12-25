@@ -1,15 +1,17 @@
 import { effect, sampler, target as offscreen } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface FocusSources {
   readonly still: Wgsl
   readonly lens: Wgsl
+  readonly glow: Wgsl
 }
 
 /**
- * Two passes. The still street (facades, windows, lamps, road, skyline) is
+ * The still street (facades, windows, lamps, road, skyline) is
  * drawn into a half-float texture only when the focus or the lens changes;
  * the picture pass adds what moves (traffic, signals, string lights) every
  * frame. The focus puller lives here: focus is a distance in diopters that
@@ -27,7 +29,7 @@ const H0 = 0.56
 const CAM_H = 14
 const X_LEFT = -11
 const X_RIGHT = 21
-const PARAPET_Y = 0.17
+const PARAPET_Y = 0.115
 /** Depths in diopters. */
 const D_PARAPET = 1.3
 const D_SKYLINE = 0.0009
@@ -46,8 +48,8 @@ export function strings(aspect: number): { ends: V4[]; str: V4[] } {
         [a * 0.34, 1.06, a + 0.05, 0.56],
       ],
       str: [
-        [0.15, D_NEAR, 0.075, 0],
-        [0.07, D_FAR_STRING, 0.06, 2],
+        [0.15, D_NEAR, 0.115, 0],
+        [0.07, D_FAR_STRING, 0.088, 2],
       ],
     }
   }
@@ -57,8 +59,8 @@ export function strings(aspect: number): { ends: V4[]; str: V4[] } {
       [a * 0.2, 1.05, a + 0.05, 0.7],
     ],
     str: [
-      [0.08, D_NEAR, 0.07, 0],
-      [0.05, D_FAR_STRING, 0.055, 2],
+      [0.08, D_NEAR, 0.1, 0],
+      [0.05, D_FAR_STRING, 0.08, 2],
     ],
   }
 }
@@ -95,7 +97,7 @@ function depthAt(hand: V2, aspect: number): number {
 }
 
 /** Far end of the avenue, the near blocks, the far string, the near string. */
-const CYCLE = [1 / 260, 1 / 38, D_FAR_STRING, D_NEAR]
+const CYCLE = [1 / 260, D_FAR_STRING, 1 / 34, D_NEAR]
 
 export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstance {
   const { gpu, target, quality } = setup
@@ -105,16 +107,27 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
   }
   let size = dims(target.size[0], target.size[1])
   const still = offscreen(gpu, { size, format: "rgba16float" })
+  // While the lens racks the street is redrawn every frame, so it is drawn
+  // smaller then; the blur hides it, and the sharp one lands with the focus.
+  const small = (of: [number, number]): [number, number] => [Math.max(8, Math.round(of[0] * 0.62)), Math.max(8, Math.round(of[1] * 0.62))]
+  const rough = offscreen(gpu, { size: small(size), format: "rgba16float" })
+  let shown = still
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" })
   const stillFx = effect(gpu, src.still)
   const fx = effect(gpu, src.lens, { set: { samp: linear } })
+  const sixth = (of: [number, number]): [number, number] => [Math.max(8, Math.round(of[0] / 6)), Math.max(8, Math.round(of[1] / 6))]
+  const glow = offscreen(gpu, { size: sixth(size), format: "rgba16float" })
+  const glowFx = effect(gpu, src.glow, { set: { samp: linear } })
   let drawn = ""
+  const edges = smoothEdges(setup)
 
   // Opens on the near bulbs, then racks to the city.
   let focus = D_NEAR
   let vel = 0
   let want = D_NEAR
-  let nextRack = 1.6
+  let nextRack = 2.6
+  let wasPressed = false
+  let pulled = false
   let step = 0
 
   return {
@@ -126,13 +139,20 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
       const hand: V2 = [inputs.mouse[0] * aspect, 1 - inputs.mouse[1]]
 
       if (live || inputs.pressed) {
-        want = depthAt(hand, aspect)
+        const there = depthAt(hand, aspect)
+        // A press on what is already sharp pulls to the bulbs overhead, so
+        // the lens always has somewhere to go.
+        if (inputs.pressed && !wasPressed) pulled = Math.abs(there - focus) * APERTURE < 0.012
+        if (!inputs.pressed) pulled = false
+        want = pulled ? D_NEAR : there
         nextRack = t + 2.5
       } else if (t >= nextRack) {
         want = CYCLE[step % CYCLE.length]
         step++
         nextRack = t + 3.4
       }
+
+      wasPressed = !!inputs.pressed
 
       // A focus puller's hand: quick to start, settling without overshoot.
       const k = 34
@@ -150,13 +170,17 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
       const key = `${focus.toFixed(5)} ${aperture} ${size[0]}x${size[1]}`
       if (key !== drawn) {
         drawn = key
-        stillFx.set({ params: { res: size, aspect: size[0] / size[1], time: t, focus, aperture, breath, _p0: 0 } })
-        frame.pass(still, stillFx)
+        shown = vel === 0 && focus === want ? still : rough
+        stillFx.set({ params: { res: shown.size, aspect: size[0] / size[1], time: t, focus, aperture, breath, _p0: 0 } })
+        frame.pass(shown, stillFx)
+        glowFx.set({ still: shown.color, params: { aspect: size[0] / size[1], _p0: 0, _p1: 0, _p2: 0 } })
+        frame.pass(glow, glowFx)
       }
 
       const { ends, str } = strings(aspect)
       fx.set({
-        still: still.color,
+        still: shown.color,
+        glow: glow.color,
         params: {
           res: tgt.size,
           aspect,
@@ -169,16 +193,22 @@ export function createFocus(setup: EffectSetup, src: FocusSources): EffectInstan
           str,
         },
       })
-      frame.pass(tgt, fx)
+      frame.pass(edges.flat, fx)
+      edges.draw(frame, tgt)
     },
     resize(width, height) {
+      edges.resize(width, height)
       const next = dims(width, height)
       if (next[0] === size[0] && next[1] === size[1]) return
       size = next
       still.resize(size)
+      rough.resize(small(size))
+      glow.resize(sixth(size))
+      drawn = ""
     },
     dispose() {
-      release(still)
+      edges.dispose()
+      release(still, rough, glow)
     },
   }
 }

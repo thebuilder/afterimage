@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface VanishSources {
@@ -7,15 +8,17 @@ export interface VanishSources {
 }
 
 /**
- * One pass. Here lives the flight. The corridor is a row of frames every
- * half unit along a slowly winding path; the camera travels along it,
+ * One pass. Here lives the flight. The corridor is a row of walls every half
+ * unit along a slowly winding path over a pool; the camera travels along it,
  * cruising by itself and speeding up while you hold, and it drifts toward
  * the side of the screen the pointer is on, banking as it turns. Each frame,
- * the 28 frames ahead are placed on screen: their offset from the camera
- * divided by their depth.
+ * the 28 walls ahead are handed over as the offset of their openings from
+ * the eye and how far off they are.
  */
 const SPACING = 0.5
 const COUNT = 28
+/** How far the pool lies under the middle of the openings. */
+const WATER = 0.3
 
 interface Spring {
   x: number
@@ -33,11 +36,12 @@ const smooth = (e0: number, e1: number, x: number) => {
 }
 
 function path(w: number): [number, number] {
-  return [0.9 * Math.sin(w * 0.13) + 0.45 * Math.sin(w * 0.071 + 1.0), 0.5 * Math.sin(w * 0.109 + 2.0) + 0.18 * Math.sin(w * 0.23)]
+  return [0.9 * Math.sin(w * 0.13) + 0.45 * Math.sin(w * 0.071 + 1.0), 0.07 * Math.sin(w * 0.109 + 2.0) + 0.03 * Math.sin(w * 0.23)]
 }
 
 export function createVanish(setup: EffectSetup, src: VanishSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
+  const edges = smoothEdges(setup)
   let travel = 0
   const speed: Spring = { x: 1.1, v: 0 }
   const cx: Spring = { x: 0, v: 0 }
@@ -54,7 +58,7 @@ export function createVanish(setup: EffectSetup, src: VanishSources): EffectInst
 
     // Steering: lean toward the pointer, or wander a little by itself.
     const tx = live ? (inputs.mouse[0] - 0.5) * 0.7 : 0.12 * Math.sin(t * 0.21)
-    const ty = live ? (0.5 - inputs.mouse[1]) * 0.5 : 0.08 * Math.sin(t * 0.17 + 1)
+    const ty = live ? (0.5 - inputs.mouse[1]) * 0.34 : 0.05 * Math.sin(t * 0.17 + 1)
     const STEPS = 4
     const h = dt / STEPS
     for (let s = 0; s < STEPS; s++) {
@@ -75,30 +79,33 @@ export function createVanish(setup: EffectSetup, src: VanishSources): EffectInst
     const vp: [number, number] = [aspect * (0.5 + 0.14 * wide), 0.6 - 0.05 * wide]
     const scale = Math.min(1, aspect)
 
-    const frames: [number, number, number, number][] = []
+    const walls: [number, number, number, number][] = []
     const first = Math.floor(travel / SPACING) + 1
     for (let k = 0; k < COUNT; k++) {
       const idx = first + k
       const w = idx * SPACING
-      const z = (w - travel) / scale
       const p = path(w)
-      const ox = p[0] - here[0] - cx.x
-      const oy = p[1] - here[1] - cy.x
-      frames.push([vp[0] + ox / z, vp[1] + oy / z, z, idx])
+      walls.push([p[0] - here[0] - cx.x, p[1] - here[1] - cy.x, w - travel, idx])
     }
+    const rush = Math.min(1, Math.max(0, (speed.x - cruise) / 6))
+    // The sun wanders a little, and with it the crescents on the walls.
+    const sun = [-0.23 - 0.05 * Math.sin(t * 0.09), 0.075 + 0.03 * Math.sin(t * 0.07 + 1)]
 
     fx.set({
       view: {
         res: tgt.size,
         aspect,
         time: t,
-        cam: [vp[0] - cx.x * 0.1, vp[1] - cy.x * 0.1, travel, Math.min(1, Math.max(0, (speed.x - cruise) / 6))],
-        look: [cx.x, cy.x, roll, inputs.controls.glow ?? 1],
-        frames,
+        cam: [vp[0], vp[1], travel, rush],
+        look: [sun[0], sun[1], roll, inputs.controls.glow ?? 1],
+        // Speed opens the view a little wider.
+        pool: [here[1] + cy.x + WATER, (1.12 + 0.35 * rush) / scale, here[0] + cx.x, here[1] + cy.x],
+        walls,
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
   }
 
-  return { render }
+  return { render, resize: edges.resize, dispose: edges.dispose }
 }

@@ -1,5 +1,6 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
+import { smoothEdges } from "../edges.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface LatheSources {
@@ -7,13 +8,14 @@ export interface LatheSources {
 }
 
 /**
- * One pass. Here live the profile and the tool. The vessel is 32 radii up
- * its height, each on a spring toward a target. Pressing and dragging is the
- * cutting tool: the distance from the spindle to the pointer becomes the
+ * One pass. Here live the profile, its heat and the torch. The vessel is 32 radii up
+ * its height, each on a spring toward a target. Pressing and dragging lays the
+ * flame on the glass: the distance from the spindle to the pointer becomes the
  * radius at the pointer's height, brushed into the neighbouring samples, so
  * drawing down the side of the screen draws the vessel's silhouette and the
- * lathe turns it into a body. What you cut stays. Left alone, a new vessel
- * is turned every few seconds.
+ * lathe turns it into a body. Glass that was worked glows and cools over a few
+ * seconds. What you shape stays. Left alone, a new vessel is turned every few
+ * seconds.
  * Board units: x runs 0..aspect, y runs 0..1 up the screen.
  */
 const N = 32
@@ -41,6 +43,7 @@ function soften(a: number[], passes: number) {
 
 export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstance {
   const fx = effect(setup.gpu, src.scene)
+  const edges = smoothEdges(setup)
   let seed = 4242
   const rnd = () => {
     seed = (seed * 16807) % 2147483647
@@ -73,13 +76,16 @@ export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstan
   const target = design()
   const cur = target.slice()
   const vel = new Array<number>(N).fill(0)
+  const heat = new Array<number>(N).fill(0)
+  let hue = 0
+  let hueTo = 0
+  let side = 1
   let spin = 0
   let presence = 0
   let cutting = 0
   let nextDesign = 6
   let lastCut = -99
   let lastY: number | null = null
-  let toolH = 0.5
   let tx = 0
   let ty = 0.5
 
@@ -103,7 +109,9 @@ export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstan
     tx += (mx - tx) * k
     ty += (my - ty) * k
     const hy = 0.5 + (my - cy) / (s * Math.cos(TILT))
-    const reach = live && hy > -0.05 && hy < 1.05 && Math.abs(mx - ax) / s < RMAX + 0.15 ? 1 : 0
+    // The torch comes in from whichever side the hand is on, and only changes
+    // over once the hand is clearly past the axis.
+    if (Math.abs(mx - ax) > 0.05 * s) side += (Math.sign(mx - ax) - side) * (1 - Math.exp(-dt * 12))
 
     // Cutting: brush the radius at the pointer's height into the profile,
     // filling the heights between this frame and the last so a fast stroke
@@ -119,11 +127,11 @@ export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstan
           if (i < 0 || i >= N) continue
           const w = Math.exp(-(((i - f) / 1.1) ** 2))
           target[i] += (r - target[i]) * w * 0.6
+          heat[i] = Math.min(1, heat[i] + w * 0.22)
         }
       }
       lastY = hy
       lastCut = t
-      toolH = Math.min(1, Math.max(0, hy))
     } else {
       if (lastY !== null) soften(target, 1)
       lastY = null
@@ -134,6 +142,7 @@ export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstan
       if (t - lastCut > 14) {
         const d = design()
         for (let i = 0; i < N; i++) target[i] = d[i]
+        hueTo = hueTo > 0.5 ? 0.35 * rnd() : 0.65 + 0.35 * rnd()
       }
       nextDesign = t + 6.5
     }
@@ -153,12 +162,22 @@ export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstan
     // Keep the wall's slope gentle enough to march safely.
     for (let i = 0; i < N; i++) cur[i] = clampR(cur[i])
 
+    // Glass moving by itself is soft, so it glows as well; all of it cools.
+    for (let i = 0; i < N; i++) {
+      heat[i] = Math.max(heat[i] * Math.exp(-dt / 1.5), Math.min(0.5, Math.abs(vel[i]) * 1.6 - 0.04))
+    }
+    for (let i = 1; i < N - 1; i++) heat[i] += (heat[i - 1] + heat[i + 1] - 2 * heat[i]) * Math.min(0.24, dt * 5)
+    hue += (hueTo - hue) * (1 - Math.exp(-dt * 0.9))
+
     presence += ((live ? 1 : 0) - presence) * (1 - Math.exp(-dt * 5))
     cutting += ((pressed ? 1 : 0) - cutting) * (1 - Math.exp(-dt * (pressed ? 14 : 5)))
     spin += dt * (0.45 + 1.4 * cutting) * (inputs.controls.spin ?? 1)
 
-    const prof: [number, number, number, number][] = []
-    for (let i = 0; i < N; i += 4) prof.push([cur[i], cur[i + 1], cur[i + 2], cur[i + 3]])
+    const pack = (a: number[]) => {
+      const out: [number, number, number, number][] = []
+      for (let i = 0; i < N; i += 4) out.push([a[i], a[i + 1], a[i + 2], a[i + 3]])
+      return out
+    }
 
     fx.set({
       view: {
@@ -167,12 +186,14 @@ export function createLathe(setup: EffectSetup, src: LatheSources): EffectInstan
         time: t,
         frame: [ax, cy, s, TILT],
         look: [spin, inputs.controls.glow ?? 1, presence, cutting],
-        tool: [tx, ty, toolH, reach],
-        prof,
+        tool: [tx, ty, side < 0 ? -1 : 1, hue],
+        prof: pack(cur),
+        heat: pack(heat),
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
   }
 
-  return { render }
+  return { render, resize: edges.resize, dispose: edges.dispose }
 }

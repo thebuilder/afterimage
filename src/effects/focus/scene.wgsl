@@ -21,7 +21,7 @@ export const Z_END = 700.0;
 /** Blocks: a cross street at the start of every block. */
 export const BLOCK = 92.0;
 export const GAP = 17.0;
-export const PARAPET_Y = 0.17;
+export const PARAPET_Y = 0.115;
 export const D_PARAPET = 1.3;
 export const D_SKYLINE = 0.0009;
 
@@ -94,7 +94,10 @@ export fn lineOf(s: i32) -> f32 {
 /// face (0 the facade, 1 a side wall facing the camera, where the nearer
 /// neighbour is lower or set further back), the distance from the axis, and
 /// the height. z is negative when the ray reaches the road or the sky first.
-export fn traceSide(q: vec2f, s: i32) -> vec4f {
+export fn traceSide(q: vec2f, s: i32) -> vec4f { return traceFrom(q, s, CAM_H); }
+
+/// The same from any height: from minus the camera's it is what the wet road mirrors.
+export fn traceFrom(q: vec2f, s: i32, eyeH: f32) -> vec4f {
   let xs = select(1.0, -1.0, s == 0);
   let W = lineOf(s);
   let a = q.x * xs / F;
@@ -103,16 +106,16 @@ export fn traceSide(q: vec2f, s: i32) -> vec4f {
   var z = max(W / a, 8.0);
   for (var i = 0; i < 28; i++) {
     if (z > Z_END) { break; }
-    let y0 = CAM_H + sy * z;
-    if (y0 < 0.0 || (sy > 0.0 && y0 > 92.0)) { break; }
+    let y0 = eyeH + sy * z;
+    if ((sy < 0.0 && y0 < 0.0) || (sy > 0.0 && y0 > 92.0)) { break; }
     let sg = segment(z);
     let bd = building(f32(s), sg.x + 1.0);
     if (bd.x > 0.0) {
       let zf = (W + bd.y) / a;
       let ze = max(z, zf);
       if (ze < sg.y) {
-        let y = CAM_H + sy * ze;
-        if (y < 0.0) { break; }
+        let y = eyeH + sy * ze;
+        if (y < 0.0) { z = sg.y + 1e-3; if (sy < 0.0) { break; } continue; }
         if (y < bd.x) {
           return vec4f(ze, select(0.0, 1.0, zf < z - 1e-4), a * ze, y);
         }
@@ -140,6 +143,36 @@ export fn hiddenOnSide(s: i32, xa: f32, y: f32, z: f32) -> bool {
     zb = sg.x;
   }
   return false;
+}
+
+/// The evening sky over the end of the avenue: embers where the sun went
+/// down, rose above them, then deep blue, with thin cloud lit from below.
+export fn dusk(q: vec2f) -> vec3f {
+  let y = max(q.y, 0.0);
+  let side = exp(-q.x * q.x * 1.6);
+  var c = mix(vec3f(0.150, 0.165, 0.330), vec3f(0.022, 0.048, 0.135), smoothstep(0.04, 0.50, y));
+  c = mix(c, vec3f(0.46, 0.19, 0.20), exp(-y * 8.5) * (0.35 + 0.65 * side));
+  c = mix(c, vec3f(1.05, 0.40, 0.11), exp(-y * 21.0) * side);
+  var n = 0.0;
+  var a = 0.5;
+  var p = vec2f(q.x * 2.2 + 3.0, q.y * 11.0 + q.x * 0.7);
+  for (var i = 0; i < 4; i++) {
+    let c0 = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    n += a * mix(mix(hash21(c0), hash21(c0 + vec2f(1.0, 0.0)), u.x), mix(hash21(c0 + vec2f(0.0, 1.0)), hash21(c0 + vec2f(1.0, 1.0)), u.x), u.y);
+    p = p * vec2f(2.1, 2.0) + vec2f(5.2, 1.3);
+    a *= 0.5;
+  }
+  let cloud = smoothstep(0.47, 0.72, n);
+  c = mix(c, mix(vec3f(0.060, 0.062, 0.130), vec3f(0.80, 0.27, 0.17), exp(-y * 5.5) * (0.3 + 0.7 * side)), cloud * 0.75);
+  return c;
+}
+
+/// Evening haze down the avenue, blue at first and warm at its end.
+export fn haze(c: vec3f, z: f32) -> vec3f {
+  let k = 1.0 - exp(-max(z - 30.0, 0.0) / 330.0);
+  return mix(c, mix(vec3f(0.075, 0.075, 0.140), vec3f(0.42, 0.19, 0.13), k), k * 0.85);
 }
 
 /// Lamp light on the road at (x, z).
@@ -179,7 +212,9 @@ export fn bokeh(l: Lens, o0: vec2f, at: vec2f, r0: f32, front: f32, stretch: f32
   if (cov <= 0.0) { return 0.0; }
   let k = m / re;
   let rim = smoothstep(0.62, 1.0, k);
-  let profile = 0.85 + 0.4 * rim + 0.025 * sin(k * 26.0);
+  var profile = 0.85 + 0.4 * rim;
+  // Dragged out by the wet road a light has no edge left, only a core.
+  if (stretch > 1.0) { profile = 2.0 * pow(max(1.0 - k * k, 0.0), 1.5); }
   return cov * profile / (3.1416 * pow(max(re, 0.0035), 1.3) * stretch);
 }
 
@@ -187,6 +222,8 @@ export fn bokeh(l: Lens, o0: vec2f, at: vec2f, r0: f32, front: f32, stretch: f32
 export fn pointLight(l: Lens, p: vec2f, at: vec2f, d: f32, e: f32, col: vec3f, size: f32, stretch: f32, maxR: f32) -> vec3f {
   let r = min(max(coc(l, d), size), maxR);
   let o = p - at;
+  // Nothing to add beyond the disc and its glow; most lights end here.
+  if (length(vec2f(o.x, o.y / stretch)) > 1.12 * r + (0.003 + size * 1.2) * 7.0 + l.px) { return vec3f(0.0); }
   let sharp = 1.0 - smoothstep(size, size + 0.008, r);
   var c = bokeh(l, o, at, r, d - l.focus, stretch) * mix(1.0, 0.35, sharp);
   let og = vec2f(o.x, o.y / stretch);
@@ -227,8 +264,8 @@ export fn rowRange(l: Lens, p: vec2f, x: f32, y: f32, reachExtra: f32) -> vec3f 
 /// How much of the street the balcony parapet leaves visible, its edge
 /// softened by its own disc.
 export fn aboveParapet(l: Lens, p: vec2f) -> f32 {
-  let r = max(coc(l, D_PARAPET), l.px);
-  return smoothstep(PARAPET_Y - r, PARAPET_Y + r, p.y);
+  let r = max(min(coc(l, D_PARAPET), 0.06) * 0.6, l.px);
+  return smoothstep(PARAPET_Y - 0.2 * r, PARAPET_Y + 1.6 * r, p.y);
 }
 
 export fn onRoad(l: Lens, p: vec2f) -> bool {

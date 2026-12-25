@@ -1,6 +1,7 @@
 import { effect } from "vgpu"
 import type { Frame, Target } from "vgpu"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
+import { smoothEdges } from "../edges.ts"
 import { createDeckSound } from "./sound.ts"
 
 export interface VinylSources {
@@ -27,14 +28,16 @@ function layout(aspect: number): { C: V2; R: number; P: V2 } {
     const C: V2 = [aspect * 0.5 + 0.06, 0.5]
     return { C, R, P: [C[0] + R * 1.22, C[1] + R * 0.72] }
   }
-  const R = aspect * 0.47
-  const C: V2 = [aspect * 0.47, 0.56]
-  return { C, R, P: [C[0] + R * 1.22, C[1] + R * 0.72] }
+  // A narrow screen brings the record right to its left edge, so the arm and
+  // its pivot stay whole on the right.
+  const R = aspect * 0.455
+  const C: V2 = [aspect * 0.425, 0.54]
+  return { C, R, P: [C[0] + R * 1.08, C[1] + R * 0.86] }
 }
 
 /** The keys and the fader, placed exactly where the shader draws them. */
 function hardware(aspect: number, C: V2, R: number, P: V2) {
-  const bc: V2 = aspect >= 1 ? [C[0] - R * 1.22, C[1] + R * 0.86] : [C[0] - R * 0.5, C[1] + R * 1.25]
+  const bc: V2 = aspect >= 1 ? [C[0] - R * 1.22, C[1] + R * 0.86] : [C[0] - R * 0.36, C[1] + R * 1.25]
   const keys = [0, 1, 2].map((b) => ({
     at: [bc[0] + b * R * 0.22 - (b === 0 ? R * 0.08 : 0), bc[1]] as V2,
     sz: (b === 0 ? [R * 0.11, R * 0.065] : [R * 0.07, R * 0.045]) as V2,
@@ -46,12 +49,14 @@ function hardware(aspect: number, C: V2, R: number, P: V2) {
 export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstance {
   const { gpu } = setup
   const fx = effect(gpu, src.deck)
+  const edges = smoothEdges(setup)
 
   let angle = 0
   let omega = 0
   let held = false
   let wasPressed = false
   let handAngle = 0
+  let grip = 0
   let gaze: V2 | null = null // the viewer's head offset, in record radii
   let started = false
   let running = true
@@ -127,6 +132,7 @@ export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstan
       angle += omega * dt
     }
     handAngle = a
+    grip += ((held ? 1 : 0) - grip) * (1 - Math.exp(-dt * 18))
     if (angle > 1e4 || angle < -1e4) angle %= 2 * Math.PI
 
     // The lamp stands still. Your hand moves your head over the deck, so the
@@ -186,9 +192,11 @@ export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstan
         arm: [P[0], P[1], J[0], J[1]],
         head: [N[0], N[1], hd[0], hd[1]],
         eye: [C[0] + gaze[0] * R * 1.3, C[1] + gaze[1] * R * 1.3, R * 5, 0],
+        touch: [hand[0], hand[1], grip, 0],
       },
     })
-    frame.pass(tgt, fx)
+    frame.pass(edges.flat, fx)
+    edges.draw(frame, tgt)
 
     const muted = (inputs.controls.muted ?? 0) > 0.5
     // Turning the toggle on is a press too, so it may start the sound.
@@ -197,5 +205,12 @@ export function createVinyl(setup: EffectSetup, src: VinylSources): EffectInstan
     sound.update(armed && !muted ? (inputs.controls.volume ?? 0.6) : 0, omega / ((-100 / 3) * 2 * Math.PI / 60), drag)
   }
 
-  return { render, dispose: () => sound.dispose() }
+  return {
+    render,
+    resize: edges.resize,
+    dispose: () => {
+      sound.dispose()
+      edges.dispose()
+    },
+  }
 }

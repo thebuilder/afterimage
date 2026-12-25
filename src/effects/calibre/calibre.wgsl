@@ -3,6 +3,7 @@
 // gilt wheels, blued screws and rubies. The pointer is a small lamp, so every
 // finish lights up as it passes; the balance swings and the train ticks.
 import { hash21, filmic } from "../../shaders/common.wgsl";
+import { advance, glyph } from "../../shaders/type.wgsl";
 
 struct Params {
   res: vec2f,
@@ -35,6 +36,9 @@ const LDIR = vec2f(0.843, -0.538);
 // The round main plate the whole movement is built on.
 const PC = vec2f(0.02, 0.11);
 const PR = 0.68;
+
+const FOOT_A = vec2f(-0.036, 0.668);
+const FOOT_B = vec2f(0.252, 0.624);
 
 var<private> PX: f32;
 var<private> LAMP: vec3f;
@@ -137,8 +141,10 @@ fn trainBridge(p: vec2f) -> f32 {
   var d = capsule(p, CE, TW, 0.042);
   d = smin(d, capsule(p, TW, FW, 0.04), 0.08);
   d = smin(d, capsule(p, FW, EW, 0.038), 0.08);
-  d = smin(d, capsule(p, FW, vec2f(0.33, 1.0), 0.05), 0.08);
-  d = smin(d, capsule(p, CE, vec2f(-0.02, 1.0), 0.048), 0.08);
+  // Two long arms, each ending in a round foot screwed to the plate.
+  d = smin(d, capsule(p, FW, FOOT_B, 0.046), 0.08);
+  d = smin(d, capsule(p, CE, FOOT_A, 0.044), 0.08);
+  d = smin(d, min(length(p - FOOT_A), length(p - FOOT_B)) - 0.062, 0.05);
   // The small pallet bridge over the lever's pivot.
   d = min(d, capsule(p, LV, LV + vec2f(0.06, 0.13), 0.021));
   return d;
@@ -244,16 +250,59 @@ fn polished(base: vec3f, n: vec3f, p: vec2f, h: f32, e: f32) -> vec3f {
   let k = normalize(vec3f(-0.5, 0.6, 0.62));
   let hk = normalize(k + v);
   let R = reflect(-v, n);
-  let env = 0.05 + 0.4 * smoothstep(0.2, 0.95, dot(R, k)) + 0.12 * smoothstep(0.0, 1.0, R.z);
+  // A window in the room, so a polished slope flips from dark to bright.
+  let w = R.xy - vec2f(-0.46, 0.52);
+  let pane = smoothstep(0.30, 0.25, abs(w.x)) * smoothstep(0.24, 0.19, abs(w.y)) * smoothstep(0.012, 0.03, abs(w.x));
+  let env = 0.04 + 0.55 * pane + 0.4 * smoothstep(0.2, 0.95, dot(R, k)) + 0.12 * smoothstep(0.0, 1.0, R.z);
   let spec = pow(max(dot(n, hv), 0.0), e) * 3.0 * att + pow(max(dot(n, hk), 0.0), e) * 0.6;
   return base * (env + spec + max(dot(n, l), 0.0) * 0.08 * att);
 }
 
 // ---------------------------------------------------------------- finishes
 
+/// The scratches of a finish, x in movement units across them: two scales of
+/// fine line, each gone before it is finer than the pixels that carry it.
+fn scratch(x: f32, seed: f32) -> f32 {
+  var s = 0.0;
+  for (var i = 0; i < 2; i++) {
+    let f = select(420.0, 1150.0, i == 1);
+    let u = x * f + seed * 17.0;
+    let k = floor(u);
+    let t = fract(u);
+    s += (mix(hash21(vec2f(k, seed + 3.0)), hash21(vec2f(k + 1.0, seed + 3.0)), t * t * (3.0 - 2.0 * t)) - 0.5) * (1.0 - smoothstep(0.30, 0.65, PX * f));
+  }
+  return s;
+}
+
+/// SEVENTEEN JEWELS, ADJUSTED TO 5 POSITIONS, on an arc a little inside the
+/// plate's edge, read from below.
+fn engraved(p: vec2f) -> f32 {
+  let q = p - PC;
+  let r = length(q);
+  let base = 0.602;
+  let size = 0.030;
+  let y = (base - r) / size;
+  if (q.y > 0.0 || y < -0.3 || y > 1.3) { return 0.0; }
+  var text = array<i32, 39>(28,14,31,14,23,29,14,14,23,99,19,14,32,14,21,28,99,99,10,13,19,30,28,29,14,13,99,29,24,99,5,99,25,24,28,18,29,18,24);
+  // Angle from straight down, running left to right.
+  let x = atan2(q.x, -q.y) * base / size + 17.4 - 6.0;
+  var at = 0.0;
+  var d = 9.0;
+  for (var i = 0; i < 41; i++) {
+    var c = 23;
+    if (i < 39) { c = text[i]; }
+    if (i == 40) { c = 28; }
+    let w = advance(c) * 1.18;
+    if (x > at - 0.4 && x < at + w + 0.4 && c < 40) { d = min(d, glyph(vec2f(x - at, y), c)); }
+    at += w;
+  }
+  // Too small to read is too small to cut.
+  return cover((d - 0.062) * size) * smoothstep(15.0, 24.0, size / PX);
+}
+
 /// Perlage: overlapping spots of circular graining, each laid over the last.
 fn plate(p: vec2f) -> vec3f {
-  let s = 0.046;
+  let s = 0.034;
   let rad = s * 0.8;
   let cell = floor(p / s);
   var best = -1e9;
@@ -276,12 +325,42 @@ fn plate(p: vec2f) -> vec3f {
   let r = length(q);
   let rn = r / rad;
   let T = vec2f(-q.y, q.x) / max(r, 1e-5);
-  let n = normalize(vec3f(-q / rad * 0.12, 1.0));
-  let grain = 0.95 + 0.05 * sin(r * 1500.0 + bh * 6.0);
-  let seam = smoothstep(0.9, 1.0, rn);
-  let base = vec3f(0.3, 0.3, 0.315) * grain * (1.0 - 0.12 * seam);
+  let n = normalize(vec3f(-q / rad * 0.08, 1.0));
+  let grain = 0.95 + 0.13 * scratch(r, bh * 9.0);
+  let seam = smoothstep(0.86, 1.0, rn);
+  let base = vec3f(0.56, 0.375, 0.215) * grain * (1.0 - 0.18 * seam);
   // Kept quieter than the bridges: perlage is the backdrop, not the subject.
-  return mix(base * 0.3, brushed(base, T, n, p, 0.0, 140.0), 0.55);
+  return mix(base * 0.34, brushed(base, T, n, p, 0.0, 90.0), 0.46);
+}
+
+/// The case round the movement: a dark gap, a polished slope, a ring of
+/// brushed gold held by six screws, and a rounded bezel that falls away.
+fn caseRing(p: vec2f, pd: f32) -> vec3f {
+  let q = p - PC;
+  let r = length(q);
+  let out = q / r;
+  let along = vec2f(-out.y, out.x);
+  let gold = vec3f(0.98, 0.60, 0.36);
+  let dark = vec3f(0.010, 0.008, 0.008);
+  var c = dark;
+  // Slope down to the movement.
+  let slope = polished(gold, normalize(vec3f(-out * 0.85, 0.62)), p, 0.03, 120.0);
+  c = mix(c, slope, smoothstep(0.012 - PX, 0.012 + PX, pd));
+  let grain = 0.95 + 0.12 * scratch(r, 2.0);
+  let flat1 = brushed(gold * 0.82 * grain, along, vec3f(0.0, 0.0, 1.0), p, 0.05, 120.0);
+  c = mix(c, flat1, smoothstep(0.034 - PX, 0.034 + PX, pd));
+  c *= 1.0 - 0.55 * exp(-pow((pd - 0.034) / 0.0010, 2.0));
+  // A turned groove, then the bezel.
+  let u = clamp((pd - 0.128) / 0.105, 0.0, 1.0);
+  let nb = normalize(vec3f(out * (-0.65 + 2.3 * u), 0.72));
+  let bezel = polished(gold, nb, p, 0.05, 90.0) * mix(1.0, 0.12, smoothstep(0.15, 0.95, u));
+  c = mix(c, bezel, smoothstep(0.128 - PX, 0.128 + PX, pd));
+  c *= 1.0 - 0.85 * exp(-pow((pd - 0.126) / 0.0022, 2.0));
+  c = mix(c, dark, smoothstep(0.232 - PX, 0.232 + PX, pd));
+  // Six screws, let into the flat.
+  let a = atan2(out.y, out.x) + 0.62;
+  let k = round(a / (TAU / 6.0)) * (TAU / 6.0) - 0.62;
+  return screw(c, p, PC + vec2f(cos(k), sin(k)) * (PR + 0.081), 0.05, 0.026);
 }
 
 /// Côtes de Genève: wide bands, each brushed in shallow arcs and slightly crowned.
@@ -293,22 +372,23 @@ fn geneva(p: vec2f, h: f32, base: vec3f) -> vec3f {
   let f = fract(c) - 0.5;
   let T = rot2(f * 1.1) * D;
   let n = normalize(vec3f(P * f * 0.8, 1.0));
-  let seam = smoothstep(0.42, 0.5, abs(f));
-  let grain = 0.95 + 0.05 * sin(dot(p, T) * 2600.0 + floor(c) * 3.0);
+  let wide = max(PX / w, 0.02);
+  let seam = smoothstep(0.5 - 3.0 * wide, 0.5, abs(f));
+  let grain = 0.96 + 0.17 * scratch(dot(p, vec2f(-T.y, T.x)), floor(c) * 3.0);
   return brushed(base * grain * (1.0 - 0.35 * seam), T, n, p, h, 120.0);
 }
 
 /// A bridge: Geneva stripes on top, a polished bevel along every edge.
 fn bridgeShade(p: vec2f, d: f32, g: vec2f, h: f32) -> vec3f {
   let top = geneva(p, h, vec3f(0.74, 0.75, 0.78));
-  let bev = smoothstep(-0.0062, -0.0048, d);
+  let bev = smoothstep(-0.0088, -0.0074, d);
   if (bev <= 0.0) {
     return top;
   }
   let n = normalize(vec3f(g * 0.85, 0.55));
   let edge = polished(vec3f(0.9, 0.91, 0.94), n, p, h, 160.0);
   // A fine dark line where the bevel meets the stripes, and at the outer edge.
-  let lines = 1.0 - 0.5 * exp(-pow((d + 0.0055) / 0.0007, 2.0));
+  let lines = 1.0 - 0.5 * exp(-pow((d + 0.0081) / 0.0008, 2.0));
   return mix(top, edge, bev) * lines;
 }
 
@@ -377,13 +457,19 @@ fn contact(d: f32) -> f32 {
   let lc = normalize(LAMP - vec3f(p, 0.02));
   let o = lc.xy / max(lc.z, 0.3);
 
-  // Outside the movement: black velvet, shaded by the plate's edge.
+  // Outside the movement: the gold case that holds it.
   let pd = length(p - PC) - PR;
-  var col = vec3f(0.012, 0.011, 0.012) * (0.85 + 0.15 * hash21(floor(p * 900.0)));
-  col *= 1.0 - 0.7 * smoothstep(0.06, 0.0, pd);
+  var col = vec3f(0.0);
+  if (pd > -PX) { col = caseRing(p, pd); }
   var hc = 0.0;
   if (pd < PX) {
     var pc = plate(p);
+    // The maker's line, cut into the plate along its lower edge and gilt.
+    let word = engraved(p);
+    if (word > 0.0) {
+      let wn = normalize(vec3f((engraved(p + vec2f(0.0012, 0.0)) - word), (engraved(p + vec2f(0.0, 0.0012)) - word), 0.55));
+      pc = mix(pc, brushed(vec3f(0.10, 0.055, 0.03), vec2f(1.0, 0.0), wn, p, 0.0, 30.0) + 0.55 * polished(vec3f(0.9, 0.62, 0.32), wn, p, 0.0, 60.0) * (1.0 - wn.z), word);
+    }
     // The plate's turned edge: a polished chamfer catching the lamp.
     let bev = smoothstep(-0.011, -0.008, pd);
     if (bev > 0.0) {
@@ -504,8 +590,9 @@ fn contact(d: f32) -> f32 {
     let cv = cover(d);
     if (cv > 0.0) {
       let e = vec2f(0.0007, 0.0);
-      let g = normalize(vec2f(bridges(p + e.xy) - bridges(p - e.xy), bridges(p + e.yx) - bridges(p - e.yx)) + 1e-7);
-      col = mix(col, bridgeShade(p, d, g, hi), cv);
+      let g = vec2f(bridges(p + e.xy) - bridges(p - e.xy), bridges(p + e.yx) - bridges(p - e.yx)) / (2.0 * e.x);
+      // Where two edges all but touch the slope cancels: no facet to light there.
+      col = mix(col, bridgeShade(p, d, g / max(length(g), 0.6), hi), cv);
       hc = mix(hc, hi, cv);
     }
     let hr = 0.025;
@@ -530,6 +617,8 @@ fn contact(d: f32) -> f32 {
     col = jewel(col, p, LV + vec2f(0.0, 0.0), hi);
     col = screw(col, p, BR + vec2f(-0.2, 0.155), hi, 0.016);
     col = screw(col, p, vec2f(0.0065, 0.118), hi, 0.015);
+    col = screw(col, p, FOOT_A, hi, 0.024);
+    col = screw(col, p, FOOT_B, hi, 0.024);
     col = screw(col, p, vec2f(0.205, 0.39), hi, 0.016);
     col = screw(col, p, LV + vec2f(0.05, 0.11), hi, 0.012);
   }
@@ -545,6 +634,19 @@ fn contact(d: f32) -> f32 {
       let g = normalize(vec2f(cock(p + e.xy) - cock(p - e.xy), cock(p + e.yx) - cock(p - e.yx)) + 1e-7);
       col = mix(col, bridgeShade(p, d, g, hi), cv);
     }
+    // The stud that pins the hairspring's outer end, on its own small arm.
+    let sa = BAL + vec2f(-0.052, 0.107);
+    let arm = min(capsule(p, BAL + vec2f(-0.020, 0.040), sa, 0.0052), length(p - sa) - 0.0115);
+    let thrown = min(capsule(p + o * (hi - 0.018), BAL + vec2f(-0.020, 0.040), sa, 0.0052), length(p + o * (hi - 0.018) - sa) - 0.0115);
+    if (d > 0.0) { col *= shadowAt(thrown, hi - 0.018); }
+    let onArm = cover(arm) * (1.0 - cv);
+    if (onArm > 0.0) {
+      let e2 = 0.0007;
+      let g2 = normalize(vec2f(min(capsule(p + vec2f(e2, 0.0), BAL + vec2f(-0.020, 0.040), sa, 0.0052), length(p + vec2f(e2, 0.0) - sa) - 0.0115) - arm, min(capsule(p + vec2f(0.0, e2), BAL + vec2f(-0.020, 0.040), sa, 0.0052), length(p + vec2f(0.0, e2) - sa) - 0.0115) - arm) + 1e-7);
+      let slope = smoothstep(-0.0045, 0.0, arm);
+      col = mix(col, polished(steel, normalize(vec3f(g2 * slope * 1.1, 0.8)), p, hi, 140.0), onArm);
+    }
+    col = screw(col, p, sa, hi, 0.0062);
     col = jewel(col, p, BAL, hi);
     col = screw(col, p, BAL + vec2f(0.19, 0.052), hi, 0.015);
   }
@@ -552,7 +654,7 @@ fn contact(d: f32) -> f32 {
   // A soft falloff to the corners, as in a macro photograph.
   let vg = length(uv - 0.5);
   col *= 1.0 - 0.45 * smoothstep(0.35, 0.85, vg);
-  col = filmic(col * 1.3);
+  col = filmic(col * 1.35);
   col += (hash21(uv * params.res + fract(params.time) * 17.0) - 0.5) / 255.0;
   return vec4f(col, 1.0);
 }

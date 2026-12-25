@@ -21,6 +21,7 @@ interface Lantern {
   s: number
   water: number
   phase: number
+  hue: number
   born: number
 }
 
@@ -71,7 +72,8 @@ export function createLanterns(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
       y: Math.max(y, w + 0.01),
       vx: 0,
       vy: 0,
-      s: 0.012 + 0.07 * Math.pow(near, 1.5),
+      s: 0.014 + 0.115 * Math.pow(near, 1.6),
+      hue: rnd(),
       water: w,
       phase: rnd() * 100,
       born: t,
@@ -120,14 +122,14 @@ export function createLanterns(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
       lastGesture = gesture
 
       for (const L of lanterns) {
-        const rise = 0.018 + 0.9 * L.s
+        const rise = 0.018 + 0.62 * L.s
         const sway = 0.012 * Math.sin(t * 0.4 + L.phase) + 0.006 * Math.sin(t * 1.1 + L.phase * 2)
         const dx = L.x - hand[0]
         const dy = L.y - hand[1]
         const reach = live ? Math.exp(-(dx * dx + dy * dy) / (0.022 + L.s * 0.6)) : 0
         // The air pushes along the hand's path, and lifts what is under it.
-        const ax = v[0] * reach * 2.2 + (live ? (dx / (Math.hypot(dx, dy) + 0.02)) * reach * 0.25 : 0)
-        const ay = v[1] * reach * 2.2 + reach * 0.15
+        const ax = v[0] * reach * 1.3 + (live ? (dx / (Math.hypot(dx, dy) + 0.02)) * reach * 0.25 : 0)
+        const ay = v[1] * reach * 1.3 + reach * 0.15
         L.vx += (ax + (sway - L.vx) * 1.2) * dt
         L.vy += (ay + (rise - L.vy) * 1.2) * dt
         L.x += L.vx * dt
@@ -146,7 +148,8 @@ export function createLanterns(setup: EffectSetup, wgsl: Wgsl): EffectInstance {
         // A new lantern takes a moment to catch.
         const lit = Math.min(1, (t - L.born) / 0.8)
         lan[i] = [L.x, L.y, L.s, 0.25 + 0.75 * lit * lit]
-        aux[i] = [L.water, L.phase, 0, 0]
+        // Swings from its crown, so it leans the way it is carried.
+        aux[i] = [L.water, L.phase, Math.max(-0.5, Math.min(0.5, -L.vx * 2.2 + 0.05 * Math.sin(t * 0.8 + L.phase))), L.hue]
       })
 
       fx.set({

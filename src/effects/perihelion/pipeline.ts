@@ -1,15 +1,16 @@
-import { effect, pingPong, sampler } from "vgpu"
+import { effect, pingPong, sampler, target as makeTarget } from "vgpu"
 import type { Frame, Target } from "vgpu"
 import { release } from "../release.ts"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 export interface PerihelionSources {
   readonly draw: Wgsl
+  readonly sky: Wgsl
   readonly present: Wgsl
 }
 
 /**
- * Two passes over a long exposure plate. Here live the masses and the
+ * Two passes over a long exposure plate, and a sky painted once. Here live the masses and the
  * comets. Three masses drift very slowly; up to twelve comets fall round
  * them under plain inverse-square gravity, stepped many times a frame, and
  * each frame's flight becomes a segment of light on the plate. A comet
@@ -37,6 +38,8 @@ interface Comet {
   age: number
   hue: number
   alive: boolean
+  /** Its last few places, newest last. */
+  track: [number, number][]
 }
 
 const PAL: [number, number, number][] = [
@@ -62,6 +65,9 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
   const plate = pingPong(gpu, w0, h0, { format: "rgba16float" })
   const linear = sampler(gpu, { minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" })
   const draw = effect(gpu, src.draw)
+  const sky = effect(gpu, src.sky)
+  const night = makeTarget(gpu, { size: [w0, h0], format: "rgba16float" })
+  let painted = false
   const present = effect(gpu, src.present, { set: { samp: linear } })
   let lastDims: readonly [number, number] = [w0, h0]
 
@@ -92,7 +98,7 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
     ]
     return spots.map(([[x, y], m], i) => {
       const d = drift(i)
-      return [x + d[0], y + d[1], m, (0.008 + 0.006 * m) * (0.6 + 0.4 * u)] as V4
+      return [x + d[0], y + d[1], m, [0.056, 0.037, 0.026][i] * (0.55 + 0.45 * u)] as V4
     })
   }
 
@@ -105,7 +111,7 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       const dx = m[0] - x
       const dy = m[1] - y
       const r2 = dx * dx + dy * dy
-      if (r2 < m[3] * m[3]) hit = true
+      if (r2 < m[3] * m[3] * 0.8) hit = true
       const f = (G * scale * m[2]) / Math.pow(r2 + SOFT * SOFT, 1.5)
       ax += dx * f
       ay += dy * f
@@ -117,14 +123,14 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
     let c = comets.find((k) => !k.alive)
     if (!c) {
       if (comets.length < MAX) {
-        c = { x, y, vx, vy, age: 0, hue: 0, alive: true }
+        c = { x, y, vx, vy, age: 0, hue: 0, alive: true, track: [] }
         comets.push(c)
       } else {
         // Reuse the oldest.
         c = comets.reduce((a, b) => (a.age > b.age ? a : b))
       }
     }
-    Object.assign(c, { x, y, vx, vy, age: 0, hue: hue++ % PAL.length, alive: true })
+    Object.assign(c, { x, y, vx, vy, age: 0, hue: hue++ % PAL.length, alive: true, track: [] })
   }
 
   return {
@@ -162,7 +168,7 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       if (t > nextAuto) {
         const m = ms[Math.floor(rnd() * 2)]
         const ang = rnd() * Math.PI * 2
-        const r = 0.18 + 0.12 * rnd()
+        const r = 0.2 + 0.12 * rnd()
         const sx = m[0] + Math.cos(ang) * r
         const sy = m[1] + Math.sin(ang) * r
         const v = Math.sqrt((G * scale * m[2]) / r) * (0.85 + 0.45 * rnd())
@@ -174,12 +180,13 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       // Fly every comet and collect its stretch of this frame as light.
       const seg: V4[] = []
       const col: V4[] = []
+      const cut: V4[] = []
       const h = dt / SUB
       const bright = 0.9 * (inputs.controls.exposure ?? 1)
       for (const c of comets) {
         if (!c.alive) continue
-        const x0 = c.x
-        const y0 = c.y
+        const track = c.track
+        if (!track.length) track.push([c.x, c.y])
         let hit = false
         for (let s = 0; s < SUB && !hit; s++) {
           // Velocity Verlet: positions and speeds stay true round a close pass.
@@ -194,14 +201,34 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
         c.age += dt
         const p = PAL[c.hue]
         // Fades in over its first moments and out at the end of its life.
-        const life = smooth(0, 0.3, c.age) * (1 - smooth(22, 26, c.age))
-        const k = bright * life * 0.75
-        seg.push([x0, y0, c.x, c.y])
-        col.push([p[0] * k, p[1] * k, p[2] * k, 0.0034])
+        const life = smooth(0, 0.9, c.age) * (1 - smooth(22, 26, c.age))
+        const k = bright * life * 0.42
+        const line = 0.0026 * (0.45 + 0.55 * Math.min(1, aspect))
+        // Drawn one frame behind: only once the next stretch is known can the
+        // joint between two of them be mitred.
+        track.push([c.x, c.y])
+        if (track.length > 4) track.shift()
+        const run = (i: number): [number, number] => {
+          const a = track[Math.max(0, i - 1)]
+          const b = track[Math.min(track.length - 1, Math.max(1, i))]
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1
+          return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        }
+        const lay = (i: number) => {
+          const d0 = run(i - 1)
+          const d1 = run(i)
+          const d2 = run(i + 1)
+          seg.push([...track[i - 1], ...track[i]])
+          col.push([p[0] * k, p[1] * k, p[2] * k, line])
+          cut.push([d0[0] + d1[0], d0[1] + d1[1], d1[0] + d2[0], d1[1] + d2[1]])
+        }
+        if (track.length > 2) lay(track.length - 2)
         if (hit) {
           // A flare where it strikes.
+          lay(track.length - 1)
           seg.push([c.x, c.y, c.x, c.y])
           col.push([p[0] * 2.5, p[1] * 2.5, p[2] * 2.5, 0.02])
+          cut.push([0, 0, 0, 0])
           c.alive = false
         }
         if (c.age > 26 || c.x < -0.6 || c.x > aspect + 0.6 || c.y < -0.6 || c.y > 1.6) c.alive = false
@@ -209,11 +236,12 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       while (seg.length < 16) {
         seg.push([0, 0, 0, 0])
         col.push([0, 0, 0, 0])
+        cut.push([0, 0, 0, 0])
       }
 
       draw.set({
         plate: plate.read.color,
-        draw: { res: tgt.size, aspect, fade: Math.exp(-dt / (8 * (inputs.controls.exposure ?? 1))), seg: seg.slice(0, 16), col: col.slice(0, 16) },
+        draw: { res: tgt.size, aspect, fade: Math.exp(-dt / (8 * (inputs.controls.exposure ?? 1))), seg: seg.slice(0, 16), col: col.slice(0, 16), cut: cut.slice(0, 16) },
       })
       frame.pass(plate.write, draw)
       plate.swap()
@@ -248,8 +276,15 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
         head.push(c && c.alive ? [c.x, c.y, smooth(0, 0.3, c.age) * (1 - smooth(22, 26, c.age)), c.hue] : [0, 0, 0, 0])
       }
 
+      if (!painted) {
+        painted = true
+        sky.set({ sky: { sun: [ms[0][0], ms[0][1]], aspect, _p: 0 } })
+        frame.pass(night, sky)
+      }
+
       present.set({
         plate: plate.read.color,
+        sky: night.color,
         view: {
           res: tgt.size,
           aspect,
@@ -269,9 +304,11 @@ export function createPerihelion(setup: EffectSetup, src: PerihelionSources): Ef
       lastDims = [w, h]
       plate.read.resize([w, h])
       plate.write.resize([w, h])
+      night.resize([w, h])
+      painted = false
     },
     dispose() {
-      release(plate.read, plate.write)
+      release(plate.read, plate.write, night)
     },
   }
 }
