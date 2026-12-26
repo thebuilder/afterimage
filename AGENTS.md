@@ -167,6 +167,9 @@ compiled in the middle of a frame, and nothing notices the rest.
   nothing to call, so call it often. No single step should take over 20ms. Only
   one scene builds at a time, the one in view first. Any other `await` in a
   build goes through `meanwhile()`, or the scene loses its place in that order.
+  A turn asked for by one screen is dropped when that screen goes, so work that
+  is no one screen's, such as warming, asks with `ownTurn()`. Taken for another's
+  it would never resume, and every screen after it stays a blur, with no error.
 - The time a scene takes to build is what decides whether it is ready. Keep
   `create()` under about 300ms on a desktop. Sums that come out the same every
   time (noise fields, settled cloth, traced light) belong in a `*.bake.ts`

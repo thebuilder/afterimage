@@ -47,6 +47,9 @@ port1.onmessage = () => pump()
 
 /** One builder at a time, and first the one somebody is waiting for. */
 function pump() {
+  // The last turn is over. Kept, its job would be taken for that of whoever asks
+  // next, and when that screen is let go their work would be dropped with it.
+  current = null
   if (performance.now() >= until) {
     pumping = false
     schedule()
@@ -115,6 +118,9 @@ const turn = (job: Job | null) =>
 export function breathe(): Promise<void> | undefined {
   return performance.now() < until ? undefined : turn(current)
 }
+
+/** A turn for work that is no screen's own, whatever else is being built. It always comes. */
+export const ownTurn = (): Promise<void> => turn(null)
 
 /** Everything the caller does from here on, across its awaits, is part of `job`. */
 export function begin(job: Job): Promise<void> {

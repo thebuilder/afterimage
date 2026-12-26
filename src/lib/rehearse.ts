@@ -1,6 +1,6 @@
 import type { Effect, Draw, Frame, Gpu, Surface, Target, TargetSignature } from "vgpu"
 import type { FrameInputs, HeroEffect } from "@/effects/types"
-import { breathe } from "./breathe"
+import { ownTurn } from "./breathe"
 
 /** What has been compiled on each device. Its pipelines are kept, so once is enough. */
 const known = new WeakMap<Gpu, Set<string>>()
@@ -50,7 +50,7 @@ export async function rehearse(gpu: Gpu, surf: Surface, effect: HeroEffect, qual
     },
   } as unknown as Frame
 
-  await breathe()
+  await ownTurn()
   const standIn = effect.create({ gpu, target: surf, quality })
   const controls = Object.fromEntries(effect.controls.map((c) => [c.key, c.value]))
   try {
