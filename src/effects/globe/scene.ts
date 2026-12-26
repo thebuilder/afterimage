@@ -23,6 +23,26 @@ import { Snow, groundY, type Roof } from "./snow"
  * in the globe's velocity, never the pointer itself.
  */
 
+// ---- The room, to the globe's own scale. The glass is 12 cm across and 2 units
+// wide, so a unit is 6 cm: a mug is 8 cm wide, a book 20 cm tall, a taper 2 cm
+// thick, a window pane 30 cm. Whatever is added here has to be measured the
+// same way, or the globe turns into a fishbowl next to dollhouse furniture.
+const WZ = -7 // the room side of the wall
+const DEPTH = 1.5 // how deep the window sits in it
+const X0 = -7.4, X1 = 11.6, Y0 = 0.16, Y1 = 14 // the opening
+const FZ = WZ - DEPTH + 0.3 // the window frame
+const TY = 5.6 // the bar across, between the lower panes and the upper
+const POST = -3.45 // where the two casements close, clear of the globe so it has the night behind it
+const BARS = [POST, 4.1] // the post, then a glazing bar
+const HALF = [0.47, 0.17] // half as wide as each of them
+const DESK_BACK = -6
+const MUG = { z: -4.7, r: 0.7, h: 1.58 }
+const CANDLE = { k: 2.9, flame: 1.95 } // flame: how high it burns
+const BOOKS = { w: 2.1, d: 3.3, rot: 1.48, tops: [0.54, 0.95, 1.25] }
+
+/** A number as GLSL wants it. */
+const gl = (x: number) => x.toFixed(4)
+
 const VERT_FS = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -107,11 +127,29 @@ void main() {
 // Across the street through the window: a blue-hour sky, snowy rooftops with
 // lit windows, sodium street lamps, and snow falling in three layers.
 const OUTSIDE_FRAG = /* glsl */ `
+#define FRAME vec3(0.078, 0.066, 0.064)
 uniform float uTime;
 // 1 while drawn for the glass to refract: the glass sees the street as
 // out of focus as the camera does, so everything is pre-blurred.
 uniform float uSoft;
+uniform vec3 uBall; // the middle of the glass
 varying vec2 vP;
+varying vec3 vOW;
+float slab(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * smoothstep(b + s, b - s, x); }
+// The window wall as the glass sees it, out of focus like the street: the
+// real one is left out of the picture the glass refracts.
+vec3 windowWall(vec3 street, vec3 d) {
+  vec2 f = (cameraPosition + d * ((${gl(FZ + 0.2)} - cameraPosition.z) / d.z)).xy;
+  vec2 w = (cameraPosition + d * ((${gl(WZ + 0.2)} - cameraPosition.z) / d.z)).xy;
+  float s = 0.10;
+  float open = slab(f.x, ${gl(X0 + 0.5)}, ${gl(X1 - 0.5)}, s) * smoothstep(${gl(Y0 + 0.5)} - s, ${gl(Y0 + 0.5)} + s, f.y);
+${BARS.map((x, i) => `  open *= 1.0 - slab(f.x, ${gl(x - HALF[i])}, ${gl(x + HALF[i])}, s);`).join("\n")}
+  open *= 1.0 - slab(f.y, ${gl(TY - 0.17)}, ${gl(TY + 0.17)}, s);
+  vec3 c = mix(FRAME, street, open);
+  c = mix(FRAME * 0.88, c, smoothstep(${gl(Y0)} - s, ${gl(Y0)} + s, f.y));
+  c = mix(FRAME * 1.25, c, smoothstep(${gl(Y0)} - s, ${gl(Y0)} + s, w.y));
+  return mix(vec3(0.05, 0.043, 0.04), c, smoothstep(${gl(Y0 - 0.4)} - s, ${gl(Y0 - 0.4)} + s, w.y));
+}
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
 float h2(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float roofAt(float x) {
@@ -175,18 +213,35 @@ vec3 street(vec2 p) {
   return col;
 }
 void main() {
-  vec3 col = street(vP);
+  vec3 od = vOW - cameraPosition, oc = uBall - cameraPosition;
+  float off = length(oc - od * (dot(oc, od) / dot(od, od))), m = 1.0;
+  vec2 at = vP;
+  if (uSoft > 0.5 && uSoft < 1.5) {
+    // A ball of water is a strong lens: it draws the window and the street
+    // small, more and more so toward its edge. Up from the back of the desk,
+    // so that what is seen past it still meets the wood.
+    m = 1.75 + 1.1 * min(off * off, 2.0);
+    od /= -od.z; oc /= -oc.z;
+    float hy = -cameraPosition.y / (cameraPosition.z - ${gl(DESK_BACK)});
+    od.xy = vec2(oc.x, hy) + (od.xy - vec2(oc.x, hy)) * m;
+    at = cameraPosition.xy + od.xy * (cameraPosition.z + 60.0);
+  }
+  vec3 col = street(at);
   if (uSoft > 1.5) { gl_FragColor = vec4(min(col, vec3(4.0)), 1.0); return; }
   if (uSoft > 0.5) {
-    // A disc of taps as wide as the camera's blur on the street.
+    // A disc of taps as wide as the camera's blur on the street, but only
+    // behind the globe: nothing else of this picture is ever looked at.
+    if (off < 1.5) {
     float a0 = h2(gl_FragCoord.xy) * 6.2831;
-    for (int i = 0; i < 15; i++) {
-      float fi = float(i) + 0.5;
-      float r = sqrt(fi / 15.0) * 1.1;
+    for (int i = 0; i < 23; i++) {
+      float fi = float(i) + h2(gl_FragCoord.yx + 31.0);
+      float r = sqrt(fi / 23.0) * 1.1;
       float a = a0 + fi * 2.39996;
-      col += street(vP + vec2(cos(a), sin(a)) * r);
+      col += street(at + vec2(cos(a), sin(a)) * r * m * 0.45);
     }
-    col /= 16.0;
+    col /= 24.0;
+    }
+    col = windowWall(col, od) * vec3(1.15, 1.15, 1.2);
   }
   gl_FragColor = vec4(col, 1.0);
 }
@@ -405,6 +460,21 @@ function pagesTexture() {
   }, true, 17)
 }
 
+/** A leather label for a book's spine, its title stamped in gold. */
+function labelTexture(title: string, ground: string) {
+  return canvasTex(512, 96, (g) => {
+    g.fillStyle = ground
+    g.fillRect(0, 0, 512, 96)
+    g.strokeStyle = g.fillStyle = "rgb(222,172,84)"
+    g.lineWidth = 3
+    g.strokeRect(8, 8, 496, 80)
+    g.font = "600 40px Georgia, 'Times New Roman', serif"
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.fillText(title, 256, 50, 460)
+  }, true, 19)
+}
+
 /** A lit cottage window: warm glow, glazing bars, curtains. */
 function windowTexture() {
   const c = document.createElement("canvas")
@@ -564,15 +634,15 @@ export default async function createGlobe(canvas: HTMLCanvasElement): Promise<Th
   lamp.castShadow = true
   lamp.shadow.mapSize.set(1024, 1024)
   lamp.shadow.camera.near = 2.5
-  lamp.shadow.camera.far = 11
+  lamp.shadow.camera.far = 15
   lamp.shadow.bias = -0.0004
   lamp.shadow.normalBias = 0.015
   lamp.shadow.radius = 1.7
   scene.add(lamp, lamp.target)
-  const back = new THREE.DirectionalLight(new THREE.Color(0.45, 0.6, 1.0), 0.5)
+  const back = new THREE.DirectionalLight(new THREE.Color(0.58, 0.68, 0.95), 0.42)
   back.position.set(0.5, 3, -6)
   scene.add(back)
-  scene.add(new THREE.HemisphereLight(new THREE.Color(0.18, 0.22, 0.34), new THREE.Color(0.08, 0.05, 0.03), 0.35))
+  scene.add(new THREE.HemisphereLight(new THREE.Color(0.23, 0.225, 0.28), new THREE.Color(0.08, 0.05, 0.03), 0.35))
 
   await breathe()
   // ---- Room: a walnut desk pushed against a deep window wall, curtains,
@@ -593,7 +663,9 @@ export default async function createGlobe(canvas: HTMLCanvasElement): Promise<Th
   // lights across the street, and the globe standing on it, all softer the
   // farther they are from the wood.
   const street = new THREE.WebGLRenderTarget(256, 128, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter })
-  const deskU = { uGlobe: { value: new THREE.Vector3() }, tStreet: { value: street.texture } }
+  // Where the things on the desk stand (x, z). It depends on the screen's shape, see resize().
+  const mugAt = new THREE.Vector2(3.2, MUG.z), candleAt = new THREE.Vector2(-2.6, -2.8), booksAt = new THREE.Vector2(-4.35, -4.8)
+  const deskU = { uGlobe: { value: new THREE.Vector3() }, tStreet: { value: street.texture }, uMug: { value: mugAt }, uCandle: { value: candleAt }, uBooks: { value: booksAt } }
   deskMat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, deskU)
     sh.vertexShader = sh.vertexShader
@@ -605,31 +677,57 @@ export default async function createGlobe(canvas: HTMLCanvasElement): Promise<Th
         `#include <common>
 varying vec3 vDW; uniform vec3 uGlobe; uniform sampler2D tStreet;
 float slab(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * smoothstep(b + s, b - s, x); }
+uniform vec2 uMug, uCandle, uBooks;
+const vec2 BOOK_HALF = vec2(${gl(BOOKS.w / 2 + 0.08)}, ${gl(BOOKS.d / 2)});
+vec2 inBooks(vec2 v) { return vec2(v.x * ${gl(Math.cos(BOOKS.rot))} - v.y * ${gl(Math.sin(BOOKS.rot))}, v.x * ${gl(Math.sin(BOOKS.rot))} + v.y * ${gl(Math.cos(BOOKS.rot))}); }
+// Something round standing at a point: how far the ray passes from its middle,
+// how soft it is by then, and how high up that is.
+vec3 upright(vec3 p, vec3 r, vec2 at, float rough) {
+  vec2 q = at - p.xz; float l = max(length(r.xz), 1e-4); vec2 f = r.xz / l;
+  float b = max(dot(q, f), 0.0);
+  return vec3(length(q - f * b) + (b > 0.0 ? 0.0 : 9.0), 0.012 + b * 0.10 * rough, p.y + r.y / l * b);
+}
 vec3 mirrored(vec3 p, vec3 r, float rough) {
   vec3 c = vec3(0.020, 0.017, 0.016);
   if (r.z < -0.01) {
-    float t = (-4.8 - p.z) / r.z;
+    float t = (${gl(FZ)} - p.z) / r.z;
     vec3 h = p + r * t;
     float s = 0.03 + t * 0.10 * rough;
-    float open = slab(h.x, -4.5, 4.5, s) * slab(h.y, 0.42, 5.7, s);
-    float w = 0.05 / max(s, 0.05);
-    for (int i = -1; i <= 1; i++) open *= 1.0 - w * exp(-pow((h.x - 2.3 * float(i)) / s, 2.0) * 0.7);
+    float open = slab(h.x, ${gl(X0 + 0.4)}, ${gl(X1 - 0.4)}, s) * slab(h.y, ${gl(Y0 + 0.5)}, 13.0, s);
+${BARS.map((x, i) => `    open *= 1.0 - slab(h.x, ${gl(x - HALF[i])}, ${gl(x + HALF[i])}, s);`).join("\n")}
     vec3 far = p + r * ((-60.0 - p.z) / r.z);
     c = mix(c, textureLod(tStreet, vec2(far.x / 90.0 + 0.5, (far.y + 20.5) / 50.0), 1.0 + 6.0 * rough).rgb * 1.3, open);
     // The sill, painted white.
-    c += vec3(0.10, 0.11, 0.14) * slab(h.y, 0.22, 0.42, s) * slab(h.x, -3.6, 4.7, 0.9);
+    c += vec3(0.10, 0.11, 0.14) * slab(h.y, ${gl(Y0 - 0.35)}, ${gl(Y0 + 0.5)}, s) * slab(h.x, ${gl(X0 + 1.5)}, ${gl(X1)}, 0.9);
   }
   // The red curtain at its side, before the wall goes dark.
   if (r.z < -0.01) {
-    vec3 k = p + r * ((-4.4 - p.z) / r.z);
-    c += vec3(0.075, 0.022, 0.014) * slab(k.x, -7.4, -4.3, 0.5) * slab(k.y, 0.0, 6.0, 0.3);
+    vec3 k = p + r * ((${gl(WZ + 0.4)} - p.z) / r.z);
+    c += vec3(0.075, 0.022, 0.014) * slab(k.x, -10.5, -5.1, 0.5) * slab(k.y, 0.0, 14.0, 0.3);
   }
-  // The mug, standing on its own image.
+  // The books, the mug and the candle, each standing on its own image.
   {
-    vec2 mq = vec2(1.9, -2.95) - p.xz; float ml = length(r.xz); vec2 mf = r.xz / max(ml, 1e-4);
-    float mb = max(dot(mq, mf), 0.0), md = length(mq - mf * mb), ms = 0.012 + mb * 0.10 * rough;
-    float my = p.y + r.y / max(ml, 1e-4) * max(mb - sqrt(max(0.055 - md * md, 0.0)), 0.0);
-    c = mix(c, vec3(0.24, 0.25, 0.26) * (0.55 + 0.45 * smoothstep(0.0, 0.5, my)), smoothstep(0.235 + ms, 0.235 - ms, md) * step(0.001, mb) * slab(my, -0.1, 0.54, ms));
+    vec2 e = inBooks(vec2(r.x, r.z)), q = inBooks(p.xz - uBooks);
+    e += vec2(1e-4) * (step(0.0, e) * 2.0 - 1.0);
+    vec2 a = (-BOOK_HALF - q) / e, z = (BOOK_HALF - q) / e, lo = min(a, z), hi = max(a, z);
+    float tn = max(max(lo.x, lo.y), 0.0), tf = min(hi.x, hi.y), s = 0.03 + tn * 0.10 * rough;
+    float by = p.y + r.y * tn;
+    vec3 bc = mix(mix(vec3(0.012, 0.030, 0.026), vec3(0.075, 0.013, 0.011), smoothstep(-s, s, by - ${gl(BOOKS.tops[0])})), vec3(0.085, 0.066, 0.034), smoothstep(-s, s, by - ${gl(BOOKS.tops[1])}));
+    c = mix(c, bc, smoothstep(-s, 3.0 * s, tf - tn) * step(0.0, tf) * slab(by, -0.2, ${gl(BOOKS.tops[2])}, s));
+  }
+  vec3 up = upright(p, r, uMug, rough);
+  float uy = up.z - r.y / max(length(r.xz), 1e-4) * sqrt(max(${gl(MUG.r * MUG.r)} - up.x * up.x, 0.0));
+  float mr = ${gl(MUG.r)} * mix(0.76, 1.0, smoothstep(-0.05, 0.3, uy));
+  c = mix(c, mix(vec3(0.070, 0.042, 0.030), vec3(0.22, 0.23, 0.24) * (0.55 + 0.45 * smoothstep(0.0, 1.5, uy)), smoothstep(-0.06 - up.y, 0.06 + up.y, uy - 0.24)), smoothstep(mr + up.y, mr - up.y, up.x) * slab(uy, -0.2, ${gl(MUG.h)}, 0.03 + up.y));
+  // The candle: stem, cup, then the wax with the light in it.
+  up = upright(p, r, uCandle, rough);
+  float cw = mix(0.14 + 0.20 * exp(-pow((up.z - 1.09) / 0.12, 2.0)) + 0.05 * exp(-pow((up.z - 0.45) / 0.1, 2.0)), 0.19, step(1.15, up.z));
+  c = mix(c, mix(vec3(0.17, 0.095, 0.03), vec3(0.62, 0.36, 0.16), slab(up.z, 1.13, 1.67, 0.05)), smoothstep(cw + up.y, cw - up.y, up.x) * slab(up.z, -0.2, 1.67, 0.05));
+  float dy = up.z - r.y / max(length(r.xz), 1e-4) * sqrt(max(0.6 - up.x * up.x, 0.0));
+  c = mix(c, vec3(0.075, 0.040, 0.014), smoothstep(0.76 + 2.0 * up.y, 0.76 - 2.0 * up.y, up.x) * slab(dy, -0.2, 0.12, 0.07));
+  {
+    vec3 fl = vec3(uCandle.x, ${gl(CANDLE.flame)}, uCandle.y) - p; float fb = max(dot(fl, r), 0.0); vec3 fd = fl - r * fb; float fs = 0.09 + fb * 0.05 * rough;
+    c += vec3(2.6, 1.25, 0.40) * exp(-(fd.x * fd.x + fd.z * fd.z + fd.y * fd.y * 0.2) / (fs * fs)) * smoothstep(8.5, 2.5, fb);
   }
   // The glass, then the turned foot with its collar.
   vec3 o = vec3(uGlobe.x, uGlobe.y + 1.12, uGlobe.z) - p;
@@ -652,42 +750,50 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     vec3 dn = normalize(vec3((texture2D(map, vMapUv * 0.5).r - 0.2) * 0.012, 1.0, (smear - 0.28) * 0.05));
     vec3 dr = reflect(dv, dn);
     float fr = 0.035 + 0.90 * pow(1.0 - max(-dv.y, 0.0), 5.0);
+    // The ball gathers the lamp into a warm pool inside its own shadow.
+    vec2 ca = vDW.xz - uGlobe.xz - vec2(1.04, -0.79) * (1.12 + uGlobe.y) - vec2(0.42, -0.32);
+    vec2 cl = vec2(dot(ca, vec2(0.794, -0.608)), dot(ca, vec2(0.608, 0.794)));
+    vec3 pool = vec3(2.7, 1.7, 0.55) * exp(-dot(cl * vec2(1.7, 3.2), cl * vec2(1.7, 3.2))) + vec3(1.0, 0.62, 0.22) * exp(-dot(cl * vec2(0.9, 1.5), cl * vec2(0.9, 1.5)));
+    pool /= 1.0 + 2.5 * uGlobe.y;
     // Sky and lamplight kept off the wood by the foot standing on it.
     float gap = length(vDW.xz - uGlobe.xz) - 1.0;
     float lift = clamp(uGlobe.y / 0.6, 0.0, 1.0);
     float shut = exp(-max(gap, 0.0) * mix(4.5, 1.4, lift)) * mix(0.82, 0.25, lift);
     outgoingLight *= 1.0 - shut;
-    outgoingLight *= 1.0 - 0.8 * exp(-max(length(vDW.xz - vec2(1.9, -2.95)) - 0.20, 0.0) * 9.0);
-    outgoingLight += mirrored(vDW, dr, 0.30 + smear * 0.45) * fr * 1.7 * mix(1.0, 0.5, shut);
+    // And darker where the other things touch it, reflection and all.
+    float touch = 1.0 - 0.6 * exp(-max(length(vDW.xz - uCandle) - 0.76, 0.0) * 9.0);
+    touch *= 1.0 - 0.6 * exp(-max(length(vDW.xz - uMug) - ${gl(MUG.r * 0.8)}, 0.0) * 9.0);
+    outgoingLight *= 1.0 - exp(-max(length(vDW.xz - uMug) - ${gl(MUG.r * 0.8)}, 0.0) * 3.4) * 0.6 - 0.35 * exp(-max(length(vDW.xz - uMug) - ${gl(MUG.r * 0.8)}, 0.0) * 14.0);
+    outgoingLight *= 1.0 - 0.45 * exp(-max(length(vDW.xz - uCandle) - 0.72, 0.0) * 2.4) - 0.45 * exp(-max(length(vDW.xz - uCandle) - 0.76, 0.0) * 13.0);
+    outgoingLight *= 1.0 - 0.8 * exp(-length(max(abs(inBooks(vDW.xz - uBooks)) - BOOK_HALF, 0.0)) * 3.2);
+    outgoingLight += diffuseColor.rgb * pool;
+    outgoingLight += mirrored(vDW, dr, 0.30 + smear * 0.45) * fr * 1.7 * mix(1.0, 0.5, shut) * touch;
   }
 #include <opaque_fragment>`
       )
   }
   softShadow(deskMat)
-  const desk = new THREE.Mesh(new THREE.PlaneGeometry(22, 11), deskMat)
+  const desk = new THREE.Mesh(new THREE.PlaneGeometry(34, 13), deskMat)
   {
     // Boards run left to right; tile in the UVs.
     const uv = desk.geometry.attributes.uv as THREE.BufferAttribute
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2.2, uv.getY(i) * 2.2)
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3.4, uv.getY(i) * 2.6)
   }
   desk.rotation.x = -Math.PI / 2
-  desk.position.z = 1
+  desk.position.z = DESK_BACK + 6.5
   desk.receiveShadow = true
   scene.add(desk)
 
-  const WZ = -4.5 // the room side of the wall
-  const DEPTH = 0.45 // wall thickness
-  const X0 = -4.6, X1 = 4.6, Y0 = 0.3, Y1 = 5.8
   await breathe()
   const plaster = await plasterTexture()
-  plaster.repeat.set(0.22, 0.22)
+  plaster.repeat.set(0.1, 0.1)
   await breathe()
   const paint = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.62, 0.6, 0.55), map: plaster, roughness: 0.92, envMapIntensity: 0.4 })
   const wallShape = new THREE.Shape()
-  wallShape.moveTo(-16, -1)
-  wallShape.lineTo(16, -1)
-  wallShape.lineTo(16, 11)
-  wallShape.lineTo(-16, 11)
+  wallShape.moveTo(-24, -4)
+  wallShape.lineTo(24, -4)
+  wallShape.lineTo(24, 20)
+  wallShape.lineTo(-24, 20)
   wallShape.closePath()
   const hole = new THREE.Path()
   hole.moveTo(X0, Y0)
@@ -700,6 +806,7 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
   wall.position.z = WZ
   wall.receiveShadow = true
   scene.add(wall)
+  const windowParts: THREE.Object3D[] = [wall]
   // The reveals: the wall's depth around the opening, so the window sits in it.
   const reveal = (w: number, h: number, x: number, y: number, rx: number, ry: number) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paint)
@@ -710,9 +817,8 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
   }
   reveal(DEPTH, Y1 - Y0, X0, (Y0 + Y1) / 2, 0, Math.PI / 2)
   reveal(DEPTH, Y1 - Y0, X1, (Y0 + Y1) / 2, 0, -Math.PI / 2)
-  reveal(X1 - X0, DEPTH, 0, Y1, Math.PI / 2, 0)
+  reveal(X1 - X0, DEPTH, (X0 + X1) / 2, Y1, Math.PI / 2, 0)
 
-  const windowParts: THREE.Object3D[] = []
   const frameMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.7, 0.68, 0.63), roughness: 0.5, envMapIntensity: 0.6 })
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material = frameMat) => {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m)
@@ -722,24 +828,34 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     windowParts.push(b)
     return b
   }
-  // Inside sill: a painted board across the reveal with a little overhang.
-  box(X1 - X0 + 0.3, 0.07, DEPTH + 0.12, 0, Y0 - 0.035, WZ - DEPTH / 2 + 0.06)
-  // Frame set back in the reveal: stiles, head, bottom rail, mullions, transom.
-  const FZ = WZ - DEPTH + 0.1
-  const FW = 0.14
-  box(FW, Y1 - Y0, 0.12, X0 + FW / 2, (Y0 + Y1) / 2, FZ)
-  box(FW, Y1 - Y0, 0.12, X1 - FW / 2, (Y0 + Y1) / 2, FZ)
-  box(X1 - X0, FW, 0.12, 0, Y1 - FW / 2, FZ)
-  box(X1 - X0, FW * 1.3, 0.14, 0, Y0 + FW * 0.65, FZ)
-  const TY = 4.25
-  for (const x of [-2.3, 0, 2.3]) box(0.07, Y1 - Y0, 0.09, x, (Y0 + Y1) / 2, FZ)
-  box(X1 - X0, 0.08, 0.09, 0, TY, FZ)
+  // Inside sill: a painted board across the reveal with a rounded nose.
+  const XM = (X0 + X1) / 2, YM = (Y0 + Y1) / 2, WIDE = X1 - X0, HIGH = Y1 - Y0
+  const sill = box(WIDE + 0.8, 0.4, DEPTH + 0.2, XM, Y0 - 0.2, WZ - DEPTH / 2 + 0.1)
+  sill.geometry.dispose()
+  sill.geometry = new RoundedBoxGeometry(WIDE + 0.8, 0.4, DEPTH + 0.2, 3, 0.12)
+  // Frame set back in the reveal: two casements closing on a post, each with
+  // its own stiles and rails, and thinner bars between the panes.
+  const FW = 0.5
+  const bar = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+    const b = box(w, h, d, x, y, z)
+    b.geometry.dispose()
+    b.geometry = new RoundedBoxGeometry(w, h, d, 2, Math.min(w, h) * 0.18)
+  }
+  await breathe()
+  bar(FW, HIGH, 0.5, X0 + FW / 2, YM, FZ)
+  bar(FW, HIGH, 0.5, X1 - FW / 2, YM, FZ)
+  bar(WIDE, FW, 0.5, XM, Y1 - FW / 2, FZ)
+  bar(WIDE, FW, 0.55, XM, Y0 + FW * 0.5, FZ)
+  BARS.forEach((x, i) => bar(HALF[i] * 2, HIGH, i === 0 ? 0.6 : 0.4, x, YM, FZ))
+  bar(0.34, HIGH, 0.2, POST, YM, FZ + 0.36) // the strip that covers the joint
+  bar(WIDE, 0.34, 0.4, XM, TY, FZ)
+  await breathe()
   // Glass with frost creeping in from each pane's lower edge.
   const frost = await frostTexture()
   const paneMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.75, 0.82, 0.95), map: frost, transparent: true, depthWrite: false, roughness: 0.35, envMapIntensity: 0.5 })
-  const cols = [X0 + FW, -2.3, 0, 2.3, X1 - FW]
-  const rows = [Y0 + FW * 1.3, TY, Y1 - FW]
-  for (let c = 0; c < 4; c++)
+  const cols = [X0 + FW, ...BARS, X1 - FW]
+  const rows = [Y0 + FW, TY, Y1 - FW]
+  for (let c = 0; c < cols.length - 1; c++)
     for (let r = 0; r < 2; r++) {
       const w = cols[c + 1] - cols[c], h = rows[r + 1] - rows[r]
       const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paneMat)
@@ -770,11 +886,11 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
       const fold = (Math.pow(0.5 + 0.5 * w, 0.75) - 0.5) * (0.17 + 0.17 * (1 - k)) * (0.75 + 0.25 * Math.sin(x * 1.7))
       const fine = Math.sin(ph * 2.7 + y * 0.8) * 0.014 * (0.4 + k)
       p.setZ(i, fold + fine)
-      p.setX(i, x + Math.cos(ph) * 0.045 * (1 - k))
+      p.setX(i, x + Math.cos(ph) * 0.045 * (1 - k) + (Math.sin(y * 1.5 + 0.6) * 0.03 + Math.sin(y * 3.7) * 0.011) * (1 - k * 0.6))
       p.setY(i, y + (k < 0.01 ? w * 0.03 : 0))
       uv.setXY(i, uv.getX(i) * 6, uv.getY(i) * 14)
       // Light does not reach the bottom of a fold; the hem is doubled cloth.
-      const ao = 0.34 + 0.66 * Math.pow(0.5 + 0.5 * w, 1.1)
+      const ao = 0.42 + 0.58 * Math.pow(0.5 + 0.5 * w, 1.1)
       const hem = k < 0.045 ? 0.82 : 1
       col.set([ao * hem, ao * hem * (0.9 + 0.1 * ao), ao * hem * (0.86 + 0.14 * ao)], i * 3)
     }
@@ -785,25 +901,28 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
   await breathe()
   for (const side of [-1, 1]) {
     const c = new THREE.Mesh(curtainGeo, curtainMat)
-    c.position.set(side * 5.35, 0.12 + 6.35 / 2, WZ + 0.34)
-    c.scale.x = side
+    // It hangs past the back of the desk, between it and the wall.
+    c.position.set(XM + side * (WIDE / 2 + 0.4), -0.9 + 6.35 * 1.15, WZ + 0.62)
+    c.scale.set(side * 2.3, 2.3, 2.0)
     c.castShadow = c.receiveShadow = true
     scene.add(c)
   }
-  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 13.6, 16), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.89, 0.72, 0.36), metalness: 1, roughness: 0.3 }))
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 26, 16), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.89, 0.72, 0.36), metalness: 1, roughness: 0.3 }))
   rod.rotation.z = Math.PI / 2
-  rod.position.set(0, 6.62, WZ + 0.36)
+  rod.position.set(XM, 13.8, WZ + 0.42)
   scene.add(rod)
 
   // On the desk: two cloth-bound books and a glazed mug.
+  const books = new THREE.Group(), candle = new THREE.Group(), mugGroup = new THREE.Group()
+  scene.add(books, candle, mugGroup)
   const pages = await pagesTexture()
   const pageMat = new THREE.MeshStandardMaterial({ map: pages, roughness: 0.9 })
   const gilt = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.95, 0.7, 0.3), metalness: 1, roughness: 0.35, envMapIntensity: 1.4 })
-  const book = (x: number, y: number, z: number, w: number, h: number, d: number, rot: number, col: THREE.Color) => {
+  const book = (dx: number, y: number, dz: number, w: number, h: number, d: number, turn: number, col: THREE.Color, label: THREE.Texture) => {
     const g = new THREE.Group()
     const cloth = new THREE.MeshStandardMaterial({ color: col, map: linen, roughness: 0.8, envMapIntensity: 0.5 })
-    const t = 0.022
-    const cover = new RoundedBoxGeometry(w, t, d, 3, 0.009)
+    const t = 0.055 // boards 3 mm thick
+    const cover = new RoundedBoxGeometry(w, t, d, 3, 0.022)
     const top = new THREE.Mesh(cover, cloth)
     top.position.y = h - t / 2
     const bot = new THREE.Mesh(cover, cloth)
@@ -812,48 +931,67 @@ vec3 mirrored(vec3 p, vec3 r, float rough) {
     const spine = new THREE.Mesh(new THREE.CylinderGeometry(h / 2, h / 2, d, 24, 1, false, Math.PI, Math.PI), cloth)
     spine.rotation.x = Math.PI / 2
     spine.scale.set(0.35, 1, 1)
-    spine.position.set(-w / 2 + 0.004, h / 2, 0)
+    spine.position.set(-w / 2 + 0.01, h / 2, 0)
     const parts = [top, bot, spine]
     for (const k of [-0.38, -0.2, 0.2, 0.38])
-      for (const [o, r, len, m] of [[0, 1.05, 0.02, cloth], [0.022, 1.012, 0.007, gilt], [-0.022, 1.012, 0.007, gilt]] as const) {
+      for (const [o, r, len, m] of [[0, 1.05, 0.055, cloth], [0.06, 1.012, 0.018, gilt], [-0.06, 1.012, 0.018, gilt]] as const) {
         const band = new THREE.Mesh(new THREE.CylinderGeometry((h / 2) * r, (h / 2) * r, len, 24, 1, false, Math.PI, Math.PI), m)
         band.rotation.x = Math.PI / 2
         band.scale.set(0.37, 1, 1)
-        band.position.set(-w / 2 + 0.004, h / 2, d * k + o)
+        band.position.set(-w / 2 + 0.01, h / 2, d * k + o)
         parts.push(band)
       }
-    const block = new THREE.Mesh(new THREE.BoxGeometry(w - 0.05, h - 2 * t, d - 0.06), pageMat)
+    // The label sits proud of the cloth, between the middle cords, reading along the spine.
+    const lab = new THREE.Mesh(new THREE.CylinderGeometry((h / 2) * 1.015, (h / 2) * 1.015, d * 0.34, 24, 1, true, Math.PI * 1.2, Math.PI * 0.6), new THREE.MeshStandardMaterial({ map: label, roughness: 0.55, envMapIntensity: 0.6 }))
+    {
+      const uv = lab.geometry.attributes.uv as THREE.BufferAttribute
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i), 1 - uv.getX(i))
+    }
+    lab.rotation.x = Math.PI / 2
+    lab.scale.set(0.36, 1, 1)
+    lab.position.set(-w / 2 + 0.01, h / 2, 0)
+    parts.push(lab)
+    const block = new THREE.Mesh(new THREE.BoxGeometry(w - 0.13, h - 2 * t, d - 0.16), pageMat)
     block.position.set(0.0, h / 2, 0)
     for (const m of [...parts, block]) {
       m.castShadow = m.receiveShadow = true
       g.add(m)
     }
-    g.position.set(x, y, z)
-    g.rotation.y = rot
-    scene.add(g)
+    g.position.set(dx, y, dz)
+    g.rotation.y = BOOKS.rot + turn
+    books.add(g)
   }
+  const labels = [labelTexture("THE WINTER ATLAS", "rgb(58,14,12)"), labelTexture("FIRESIDE TALES", "rgb(24,14,12)"), labelTexture("FIRST FROST", "rgb(40,26,14)")]
   await breathe()
-  book(-2.85, 0, -3.05, 0.85, 0.2, 1.25, 1.42, new THREE.Color(0.06, 0.15, 0.13))
+  book(0, 0, 0, BOOKS.w, BOOKS.tops[0], BOOKS.d, 0, new THREE.Color(0.06, 0.15, 0.13), await labels[0])
   await breathe()
-  book(-2.9, 0.2, -3.05, 0.76, 0.15, 1.08, 1.74, new THREE.Color(0.36, 0.06, 0.05))
+  book(-0.1, BOOKS.tops[0], 0, 1.9, BOOKS.tops[1] - BOOKS.tops[0], 2.95, 0.2, new THREE.Color(0.36, 0.06, 0.05), await labels[1])
   await breathe()
-  book(-2.8, 0.35, -3.08, 0.62, 0.11, 0.9, 1.5, new THREE.Color(0.42, 0.33, 0.17))
+  book(0.12, BOOKS.tops[1], -0.05, 1.6, BOOKS.tops[2] - BOOKS.tops[1], 2.45, 0.04, new THREE.Color(0.42, 0.33, 0.17), await labels[2])
 
   // A candle in a brass stick, burning down.
-  const flameVert = /* glsl */ `varying vec2 vQ; void main() { vQ = position.xy; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy; gl_Position = projectionMatrix * c; }`
+  const flameVert = /* glsl */ `varying vec2 vQ; void main() { vQ = position.xy; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy * ${gl(CANDLE.k)}; gl_Position = projectionMatrix * c; }`
   const flameTime = { value: 0 }
   await breathe()
   // The flame itself holds its place in depth, so the lens keeps it whole; its glow does not.
   const flameMat = new THREE.ShaderMaterial({
+    transparent: true,
     uniforms: { uTime: flameTime },
     vertexShader: flameVert,
     fragmentShader: /* glsl */ `varying vec2 vQ; uniform float uTime;
 void main() {
   vec2 q = vQ; q.x += (sin(uTime * 1.7) + 0.6 * sin(uTime * 2.9 + 1.0)) * 0.010 * smoothstep(-0.02, 0.16, q.y);
-  float w = 0.036 * sqrt(clamp((q.y + 0.03) / 0.05, 0.0, 1.0)) * pow(clamp((0.17 - q.y) / 0.16, 0.0, 1.0), 0.8);
+  // Round at the wick, drawn out to a point.
+  float u = clamp((q.y + 0.035) / 0.205, 0.0, 1.0);
+  float w = 0.0315 * pow(sin(3.14159 * pow(u, 0.62)), 0.85) * (1.0 - 0.35 * u);
   if (abs(q.x) > w) discard;
   float in1 = 1.0 - abs(q.x) / max(w, 1e-4);
-  gl_FragColor = vec4(mix(vec3(1.6, 0.55, 0.12), mix(vec3(3.2, 1.6, 0.5), vec3(4.2, 3.0, 1.5), smoothstep(0.0, 0.07, q.y)), smoothstep(0.0, 0.6, in1)), 1.0);
+  // Thin and orange at its skin, brightest above the middle, a dim hollow
+  // round the wick and blue where it starts.
+  vec3 c = mix(vec3(1.5, 0.42, 0.06), vec3(2.7, 1.5, 0.50), smoothstep(0.0, 0.75, in1));
+  c = mix(c, vec3(0.95, 0.40, 0.10), smoothstep(0.35, 0.9, in1) * smoothstep(0.05, 0.005, q.y));
+  c = mix(vec3(0.05, 0.12, 0.55), c, smoothstep(-0.03, 0.012, q.y));
+  gl_FragColor = vec4(c, smoothstep(0.0, 0.30, in1) * mix(0.55, 1.0, smoothstep(-0.03, 0.03, q.y)));
 }`,
   })
   const glowMat = new THREE.ShaderMaterial({
@@ -864,29 +1002,63 @@ void main() {
     fragmentShader: /* glsl */ `varying vec2 vQ;
 void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26, 0.08) * exp(-dot(q, q) * 26.0) * smoothstep(0.5, 0.3, length(vQ)), 1.0); }`,
   })
-  const candleLight = new THREE.PointLight(new THREE.Color(1, 0.62, 0.28), 1.1, 5, 2)
+  const waxGlow = await canvasTex(4, 64, (g) => {
+    const grd = g.createLinearGradient(0, 0, 0, 64)
+    grd.addColorStop(0, "rgb(235,235,235)")
+    grd.addColorStop(0.35, "rgb(165,165,165)")
+    grd.addColorStop(1, "rgb(70,70,70)")
+    g.fillStyle = grd
+    g.fillRect(0, 0, 4, 64)
+  })
+  waxGlow.wrapT = THREE.ClampToEdgeWrapping
+  const candleLight = new THREE.PointLight(new THREE.Color(1, 0.62, 0.28), 5, 14, 2)
   {
     const g = new THREE.Group()
-    const stick = new THREE.Mesh(
-      new THREE.LatheGeometry(
-        [[0, 0], [0.24, 0], [0.26, 0.012], [0.255, 0.03], [0.12, 0.045], [0.06, 0.07], [0.045, 0.12], [0.07, 0.15], [0.05, 0.18], [0.042, 0.3], [0.06, 0.33], [0.085, 0.36], [0.115, 0.37], [0.115, 0.385], [0, 0.385]].map(([r, y]) => new THREE.Vector2(r, y)),
-        40
-      ),
-      gilt
+    const stickGeo = new THREE.LatheGeometry(
+      [[0, 0], [0.24, 0], [0.262, 0.01], [0.27, 0.03], [0.266, 0.04], [0.256, 0.038], [0.245, 0.02], [0.13, 0.016], [0.1, 0.022], [0.07, 0.045], [0.05, 0.075], [0.044, 0.11], [0.062, 0.13], [0.072, 0.15], [0.062, 0.17], [0.046, 0.19], [0.042, 0.26], [0.05, 0.31], [0.078, 0.35], [0.112, 0.37], [0.116, 0.378], [0.112, 0.386], [0.075, 0.378], [0, 0.376]].map(([r, y]) => new THREE.Vector2(r, y)),
+      64
     )
-    const wax = new THREE.Mesh(
-      new THREE.LatheGeometry([[0, 0], [0.066, 0], [0.064, 0.42], [0.056, 0.445], [0.03, 0.43], [0, 0.425]].map(([r, y]) => new THREE.Vector2(r, y)), 32),
-      new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.78, 0.62), emissive: new THREE.Color(0.30, 0.13, 0.04), roughness: 0.5 })
-    )
-    wax.position.y = 0.38
+    // The stem and cup keep the flame's light off the dish round its foot.
+    const sp = stickGeo.attributes.position
+    const tone = new Float32Array(sp.count * 3)
+    for (let i = 0; i < sp.count; i++) tone.fill(0.3 + 0.7 * THREE.MathUtils.smoothstep(sp.getY(i) > 0.05 ? 1 : Math.hypot(sp.getX(i), sp.getZ(i)), 0.12, 0.27), i * 3, i * 3 + 3)
+    stickGeo.setAttribute("color", new THREE.BufferAttribute(tone, 3))
+    const stickMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.93, 0.56, 0.17), vertexColors: true, metalness: 1, roughness: 0.27, envMapIntensity: 1.4 })
+    // Brass keeps its colour at a glancing angle; three.js would turn the dish grey.
+    stickMat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\n  material.specularF90 = 0.2;")
+    }
+    const stick = new THREE.Mesh(stickGeo, stickMat)
+    // A stub burnt halfway down: light soaks into the wax from the top, and a
+    // few runs have set down its side.
+    const TOP = 0.2
+    const waxParts: THREE.BufferGeometry[] = [
+      new THREE.LatheGeometry([[0.068, 0], [0.067, 0.05], [0.066, 0.1], [0.0665, 0.15], [0.066, TOP - 0.012], [0.062, TOP], [0.055, TOP - 0.002], [0.046, TOP - 0.016], [0.02, TOP - 0.024], [0, TOP - 0.025]].map(([r, y]) => new THREE.Vector2(r, y)), 40),
+    ]
+    for (const [a, len, w] of [[0.5, 0.11, 0.011], [0.95, 0.055, 0.008], [-0.7, 0.15, 0.012], [2.4, 0.09, 0.01], [-1.5, 0.045, 0.009]]) {
+      const run = new THREE.CapsuleGeometry(w, len, 4, 10)
+      run.translate(Math.sin(a) * 0.0635, TOP - 0.012 - len / 2, Math.cos(a) * 0.0635)
+      const bead = new THREE.SphereGeometry(w * 1.16, 12, 10)
+      bead.scale(1, 1.7, 0.9)
+      bead.translate(Math.sin(a) * 0.0635, TOP - 0.014 - len, Math.cos(a) * 0.065)
+      waxParts.push(run, bead)
+    }
+    const waxGeo = mergeGeometries(waxParts)!
+    const wp = waxGeo.attributes.position, wuv = waxGeo.attributes.uv as THREE.BufferAttribute
+    for (let i = 0; i < wuv.count; i++) wuv.setXY(i, 0.5, wp.getY(i) / TOP)
+    const wax = new THREE.Mesh(waxGeo, new THREE.MeshStandardMaterial({ color: new THREE.Color(0.8, 0.7, 0.52), emissive: new THREE.Color(0.95, 0.42, 0.12), emissiveMap: waxGlow, roughness: 0.42 }))
+    wax.position.y = 0.375
+    const wick = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0045, 0.05, 6), new THREE.MeshStandardMaterial({ color: 0x0a0605, roughness: 1 }))
+    wick.position.y = 0.375 + TOP - 0.004
+    wick.rotation.z = 0.18
     stick.castShadow = wax.castShadow = true
-    const flame = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.4), flameMat)
+    const flame = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.5), flameMat)
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.1), glowMat)
-    flame.position.y = glow.position.y = 0.87
-    candleLight.position.y = 0.95
-    g.add(stick, wax, flame, glow, candleLight)
-    g.position.set(-1.72, 0, -2.75)
-    scene.add(g)
+    flame.position.y = glow.position.y = CANDLE.flame / CANDLE.k - 0.05
+    candleLight.position.y = CANDLE.flame / CANDLE.k + 0.03
+    g.add(stick, wax, wick, flame, glow, candleLight)
+    g.scale.setScalar(CANDLE.k)
+    candle.add(g)
   }
   await breathe()
   {
@@ -908,22 +1080,46 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
       [0, 0.03],
     ].map(([r, y]) => new THREE.Vector2(r, y))
     const glaze = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(0.55, 0.62, 0.66), roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1 })
-    const mug = new THREE.Mesh(new THREE.LatheGeometry(prof, 48), glaze)
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.02, 10, 24, Math.PI * 1.2), glaze)
+    // Dipped by hand: bare clay at the foot, the glaze thin and brown on the rim.
+    glaze.vertexColors = true
+    const dip = (geo: THREE.BufferGeometry, lift: number) => {
+      const p = geo.attributes.position
+      const col = new Float32Array(p.count * 3)
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i) + lift, a = Math.atan2(p.getZ(i), p.getX(i))
+        const line = 0.062 + 0.008 * Math.sin(a * 2 + 1) + 0.004 * Math.sin(a * 5)
+        const clay = lift ? 0 : 1 - THREE.MathUtils.smoothstep(y, line - 0.009, line + 0.009)
+        const rim = lift ? 0 : THREE.MathUtils.smoothstep(y, 0.362, 0.374) * 0.6
+        const k = Math.max(clay, rim)
+        col.set([1 + (0.75 - 1) * k, 1 + (0.42 - 1) * k, 1 + (0.24 - 1) * k], i * 3)
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3))
+      return geo
+    }
+    const fine: THREE.Vector2[] = []
+    prof.forEach((a, i) => {
+      const b = prof[i + 1]
+      const n = b ? Math.ceil(a.distanceTo(b) / 0.012) : 1
+      for (let k = 0; k < n; k++) fine.push(b ? a.clone().lerp(b, k / n) : a)
+    })
+    const mug = new THREE.Mesh(dip(new THREE.LatheGeometry(fine, 72), 0), glaze)
+    const handle = new THREE.Mesh(dip(new THREE.TorusGeometry(0.085, 0.02, 14, 36, Math.PI * 1.2), 0.2), glaze)
+    const cocoa = new THREE.Mesh(new THREE.CircleGeometry(0.15, 40), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.1, 0.045, 0.022), roughness: 0.2 }))
+    cocoa.rotation.x = -Math.PI / 2
+    cocoa.position.y = 0.325
     handle.rotation.z = -Math.PI * 0.6
     handle.position.set(0.16, 0.2, 0)
     const g = new THREE.Group()
-    g.add(mug, handle)
+    g.add(mug, handle, cocoa)
     mug.castShadow = handle.castShadow = true
-    g.position.set(1.9, 0, -2.95)
     g.rotation.y = 2.4
-    g.scale.setScalar(1.45)
-    scene.add(g)
+    g.scale.setScalar(MUG.r / 0.1677)
+    mugGroup.add(g)
   }
 
   const outMat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uSoft: { value: 0 } },
-    vertexShader: /* glsl */ `varying vec2 vP; void main() { vP = position.xy + vec2(0.0, 4.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    uniforms: { uTime: { value: 0 }, uSoft: { value: 0 }, uBall: { value: new THREE.Vector3() } },
+    vertexShader: /* glsl */ `varying vec2 vP; varying vec3 vOW; void main() { vOW = (modelMatrix * vec4(position, 1.0)).xyz; vP = position.xy + vec2(0.0, 4.5); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: OUTSIDE_FRAG,
   })
   const outside = new THREE.Mesh(new THREE.PlaneGeometry(170, 80), outMat)
@@ -933,8 +1129,8 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
   // The glass refracts a copy of the opaque scene drawn before depth of
   // field, which would show the street and the window bars pin sharp
   // through the globe. When three.js draws that copy (any target other than
-  // ours), the street switches to its blurred version and the window bars,
-  // which are as far out of focus, are left out.
+  // ours), the street switches to its blurred version with the window wall
+  // painted into it, and the wall and window themselves are left out.
   outside.onBeforeRender = (r) => {
     const rt = r.getRenderTarget()
     outMat.uniforms.uSoft.value = rt === hdr ? 0 : rt === street ? 2 : 1
@@ -1020,10 +1216,12 @@ void main() { vec2 q = vQ - vec2(0.0, 0.05); gl_FragColor = vec4(vec3(0.55, 0.26
   // The room mirrored in the glass, crisp: a tall window behind you, the
   // shaded desk lamp up to the left, soft at its edges, and the street window round the rim.
   glassMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uCandle = deskU.uCandle
     sh.fragmentShader = sh.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
+uniform vec2 uCandle;
 float gslab(float x, float a, float b, float s) { return smoothstep(a - s, a + s, x) * smoothstep(b + s, b - s, x); }
 vec3 roomIn(vec3 p, vec3 r) {
   vec3 c = vec3(0.030, 0.026, 0.026) + vec3(0.07, 0.035, 0.016) * smoothstep(0.1, -0.5, r.y);
@@ -1035,7 +1233,7 @@ vec3 roomIn(vec3 p, vec3 r) {
     float s = 0.018 + fwidth(h.y);
     float pane = gslab(h.x, -0.34, 0.34, s) * gslab(h.y, -0.52, 0.52, s);
     pane *= 1.0 - gslab(h.x, -0.022, 0.022, s); pane *= 1.0 - gslab(h.y, 0.10, 0.145, s); pane *= 1.0 - gslab(h.y, -0.24, -0.195, s);
-    c += mix(vec3(1.7, 1.25, 0.85), vec3(1.9, 2.5, 3.9), smoothstep(-0.4, 0.3, h.y)) * pane * (0.55 + 0.45 * smoothstep(-0.5, 0.6, h.y + h.x * 0.4));
+    c += mix(vec3(1.2, 0.8, 0.5), vec3(0.85, 1.25, 2.3), smoothstep(-0.4, 0.3, h.y)) * pane * (0.55 + 0.45 * smoothstep(-0.5, 0.6, h.y + h.x * 0.4));
   }
   // The shade is a drum with light spilling out above and below.
   vec3 L = vec3(-4.6, 4.6, 3.4) - p; float b = dot(L, r);
@@ -1047,11 +1245,11 @@ vec3 roomIn(vec3 p, vec3 r) {
     c += vec3(0.5, 0.26, 0.10) * exp(-dot(q, q) * 0.35);
   }
   if (r.z < -0.05) {
-    vec3 h = p + r * ((-4.8 - p.z) / r.z);
-    c += vec3(0.09, 0.12, 0.22) * gslab(h.x, -4.5, 4.5, 0.4) * gslab(h.y, 0.4, 5.7, 0.4);
+    vec3 h = p + r * ((${gl(FZ)} - p.z) / r.z);
+    c += vec3(0.09, 0.12, 0.22) * gslab(h.x, ${gl(X0 + 0.4)}, ${gl(X1 - 0.4)}, 0.6) * smoothstep(${gl(Y0)}, ${gl(Y0 + 1)}, h.y) * smoothstep(20.0, 3.0, h.y);
   }
   // The candle beside it runs up the near edge as a warm line.
-  vec3 fl = vec3(-1.72, 0.95, -2.75) - p;
+  vec3 fl = vec3(uCandle.x, ${gl(CANDLE.flame)}, uCandle.y) - p;
   c += vec3(3.4, 1.7, 0.55) * pow(max(dot(normalize(fl), r), 0.0), 26.0) + vec3(0.30, 0.14, 0.05) * pow(max(dot(normalize(fl), r), 0.0), 4.0);
   return c;
 }
@@ -1394,6 +1592,18 @@ varying vec3 vGW;`
     const vfovFromH = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(hfov / 2) / aspect))
     camera.fov = Math.max(31, vfovFromH)
     camera.updateProjectionMatrix()
+    // The mug runs out of the frame on purpose, never just touching its edge.
+    const look0 = Math.atan2(-1.05 * (1 - tallR) - 0.3, 6.3 + tallR * 0.5)
+    const half = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * aspect)
+    const edge = 0.3 + Math.tan(look0 + half) * (6.3 + tallR * 0.5 - MUG.z)
+    mugAt.x = edge > 4.3 ? 3.3 : Math.max(edge - 0.35, 2.56 - 0.35 * (1 - tallR))
+    // On a phone the candle steps back into the gap beside the globe and the
+    // books, which would only show a corner, are off to the side.
+    candleAt.set(-2.8 + 0.47 * tallR, -2.8 - 2.2 * tallR)
+    booksAt.x = -4.35 - 3 * Math.min(1, tallR * 2)
+    mugGroup.position.set(mugAt.x, 0, mugAt.y)
+    candle.position.set(candleAt.x, 0, candleAt.y)
+    books.position.set(booksAt.x, 0, booksAt.y)
   }
 
   return {
@@ -1457,7 +1667,7 @@ varying vec3 vGW;`
         held += dt
         target.copy(hand).add(grab)
         target.y += 0.35 * Math.min(1, held / 0.18)
-        target.x = THREE.MathUtils.clamp(target.x, -1.7, 1.7)
+        target.x = THREE.MathUtils.clamp(target.x, -1.35, 1.7)
         target.y = THREE.MathUtils.clamp(target.y, 0, 0.52)
         target.z = 0
         // Held still, the wrist keeps it turning so the snow never drops at once.
@@ -1524,10 +1734,11 @@ varying vec3 vGW;`
 
       tmp.set(0, C_Y, 0).applyMatrix4(globe.matrixWorld)
       finalMat.uniforms.uFocus.value = camera.position.distanceTo(tmp)
+      outMat.uniforms.uBall.value.copy(tmp)
       finalMat.uniforms.uAperture.value = 100 * (hdr.height / 900) * blur
 
       flameTime.value = t
-      candleLight.intensity = 1.1 + 0.05 * Math.sin(t * 2.3) + 0.03 * Math.sin(t * 5.1)
+      candleLight.intensity = 5 + 0.23 * Math.sin(t * 2.3) + 0.14 * Math.sin(t * 5.1)
       renderer.setRenderTarget(street)
       renderer.render(streetScene, streetCam)
       renderer.setRenderTarget(hdr)
@@ -1546,6 +1757,7 @@ varying vec3 vGW;`
       out.draw()
     },
     dispose() {
+      for (const l of labels) void l.then((x) => x.dispose())
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh
         mesh.geometry?.dispose()
@@ -1553,7 +1765,7 @@ varying vec3 vGW;`
         if (Array.isArray(mat)) mat.forEach((x) => x.dispose())
         else mat?.dispose()
       })
-      for (const tex of [wood.map, wood.rough, plaster, linen, frost, pages, winTex, env]) tex.dispose()
+      for (const tex of [wood.map, wood.rough, plaster, linen, frost, pages, winTex, env, waxGlow]) tex.dispose()
       pmrem.dispose()
       streetCard.geometry.dispose()
       for (const rt of [hdr, bloomA, bloomB, street]) rt.dispose()

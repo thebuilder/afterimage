@@ -15,5 +15,7 @@ Each flake reads the eddies at its own offset: settling particles in a steady ce
 
 - start · a turned walnut base and brass collar, a snowy mound, church, houses with lit windows and ragged firs, a reflection environment of a dark room with the window and the lamp
 - cpu · the globe on a spring to your hand while pressed, tilting with its motion; its change in velocity in its own frame feeds a slosh, a decaying swirl and eddies; flakes follow the water, sink, slide on the glass and rest on the mound and roofs
+- scale · the glass is 12 cm across and 2 units wide, so a unit is 6 cm; the mug, books, candle, window and curtain are all measured from that, and anything added has to be, or the globe reads as a fishbowl among dollhouse furniture
+- layout · the candle, books and mug stand in different places on wide and tall screens (resize), and the desk and glass shaders read those places from shared uniforms, so their reflections follow
 - three.js · a lamp with one shadow map, a transmissive glass sphere that refracts the opaque scene, instanced flakes and glitter, a winter street outside the window
 - post · depth of field with an in-focus band round the globe, bloom, ACES tone mapping, sRGB and dither
