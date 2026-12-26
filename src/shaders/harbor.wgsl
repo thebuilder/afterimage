@@ -83,7 +83,6 @@ var<private> MOON: vec2f;
 var<private> LAMP: vec2f;
 var<private> ROT: f32;
 var<private> T: f32;
-var<private> PAR: f32;
 
 fn h2(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
 
@@ -250,7 +249,7 @@ fn above(q: vec2f) -> vec3f {
     if (thick > PU * 2.0 && d > -thick * 0.30 && d < thick) {
       let v = d / max(thick, 1e-4);
       col = mix(mix(DUSK[7], DUSK[8], 0.35 - 0.2 * fk), mix(DUSK[4], DUSK[5], 0.6 - 0.25 * fk), smoothstep(-0.40, 0.35, v));
-      if (v > 0.72 && md < 0.45) { col = mix(col, DUSK[8], 0.5); }
+      if (v > 0.72) { col = mix(col, DUSK[8], 0.5 * smoothstep(0.62, 0.30, md)); }
     }
   }
 
@@ -284,7 +283,7 @@ fn above(q: vec2f) -> vec3f {
   // down from the crest, so one side of each catches the moon.
   for (var i = 0; i < 3; i++) {
     let fi = f32(i);
-    let x = q.x + PAR * (0.015 + 0.035 * fi);
+    let x = q.x;
     let hy = layerH(i, x);
     if (q.y < hy) {
       let down = hy - q.y;
@@ -310,16 +309,14 @@ fn above(q: vec2f) -> vec3f {
   var far = 1e3;
 
   // The town: a wooded hill, two rows of houses up it, a church, and the quay.
-  let tx = q.x + PAR * 0.10;
-  let tq = vec2f(tx, q.y);
-  let hill = hillH(tx);
-  if (tx > A * 0.80 - 0.62) {
-    if (q.y < hill + 0.010 * n1(tx * 60.0)) {
-      col = mix(DUSK[1], DUSK[2], step(0.62, n1(tx * 70.0 + q.y * 190.0)) * step(0.0, hill - q.y));
+  let hill = hillH(q.x);
+  if (q.x > A * 0.80 - 0.62) {
+    if (q.y < hill + 0.010 * n1(q.x * 60.0)) {
+      col = mix(DUSK[1], DUSK[2], step(0.62, n1(q.x * 70.0 + q.y * 190.0)) * step(0.0, hill - q.y));
       far = CHURCH + 0.04;
     }
     // The church: a square tower with a clock, and a spire.
-    let ch = (tx - (A * 0.80 - 0.155)) / 1.45;
+    let ch = (q.x - (A * 0.80 - 0.155)) / 1.45;
     let cb = hillH(A * 0.80 - 0.155) - 0.01;
     let cyy = (q.y - cb) / 1.35;
     let onSpire = cyy >= 0.088 && abs(ch) < 0.0145 * (1.0 - (cyy - 0.088) / 0.085);
@@ -336,28 +333,28 @@ fn above(q: vec2f) -> vec3f {
     if (onTower || onSpire || onVane) {
       far = CHURCH;
       // The beam strikes the church as it swings past, its near side most.
-      let near = (tx - (A * 0.80 - 0.155)) * sign(LX - tx) > PU * 0.4;
+      let near = (q.x - (A * 0.80 - 0.155)) * sign(LX - q.x) > PU * 0.4;
       let clock = length(vec2f(ch, cyy - 0.070)) < 0.0062;
       // It comes up through the dither, never through the colour of the sky.
-      let hit = beamHits(tx, CHURCH) * smoothstep(0.17, 0.05, abs(q.y - LAMP.y));
+      let hit = beamHits(q.x, CHURCH) * smoothstep(0.17, 0.05, abs(q.y - LAMP.y));
       if (near && !clock && !onVane && hit > bayer4(floor(q / PU)) * 0.85 + 0.08) { col = DUSK[select(7, 8, onTower)]; }
     }
-    let span = smoothstep(0.40, 0.36, abs(tx - A * 0.80));
-    if (span > 0.5) {
-      let up1 = houses(tq + vec2f(0.013, 0.0), H + 0.082 + 0.052 * exp(-pow((tx - A * 0.80) / 0.20, 2.0)), 0.064, 0.050, 3.0, 1);
+    // Both rows end on a whole house, so the test is on the plot, not the pixel.
+    if (abs((floor((q.x + 0.013) / 0.064) + 0.5) * 0.064 - 0.013 - A * 0.80) < 0.37) {
+      let up1 = houses(q + vec2f(0.013, 0.0), H + 0.082 + 0.052 * exp(-pow((q.x - A * 0.80) / 0.20, 2.0)), 0.064, 0.050, 3.0, 1);
       if (up1.a > 0.5 && q.y > H + 0.03) { col = mix(up1.rgb, DUSK[5], 0.10); far = 0.16; }
     }
-    if (abs(tx - A * 0.80) < 0.50) {
-      let down1 = houses(tq, H + 0.016, 0.082, 0.078, 11.0, 0);
+    if (abs((floor(q.x / 0.082) + 0.5) * 0.082 - A * 0.80) < 0.49) {
+      let down1 = houses(q, H + 0.016, 0.082, 0.078, 11.0, 0);
       if (down1.a > 0.5) { col = down1.rgb; far = 0.12; }
     }
     // The quay wall, its lamps, and what is moored there.
-    if (q.y < H + 0.017 && abs(tx - A * 0.80) < 0.56) {
-      col = mix(DUSK[2], DUSK[1], step(0.5, fract(q.y / PU * 0.25 + floor(tx / (PU * 7.0)) * 0.5)));
+    if (q.y < H + 0.017 && abs(q.x - A * 0.80) < 0.56) {
+      col = mix(DUSK[2], DUSK[1], step(0.5, fract(q.y / PU * 0.25 + floor(q.x / (PU * 7.0)) * 0.5)));
       if (q.y > H + 0.0135) { col = DUSK[4]; }
     }
-    let lk = round(tx / 0.115);
-    let lx = tx - lk * 0.115;
+    let lk = round(q.x / 0.115);
+    let lx = q.x - lk * 0.115;
     if (abs(lk * 0.115 - A * 0.80) < 0.56) {
       if (abs(lx) < PU * 0.55 && q.y > H + 0.017 && q.y < H + 0.050) { col = DUSK[0]; }
       let bulb = length(vec2f(lx, q.y - H - 0.053));
@@ -365,15 +362,15 @@ fn above(q: vec2f) -> vec3f {
       col += DUSK[15] * exp(-bulb * 85.0) * 0.32;
     }
     // Fishing boats: hull, wheelhouse, mast and stays, riding the swell.
-    let bk = round((tx - 0.03) / 0.150);
+    let bk = round((q.x - 0.03) / 0.150);
     let bh = hash11(bk * 5.3 + 2.0);
-    let bxx = tx - 0.03 - bk * 0.150 - (bh - 0.5) * 0.05;
+    let bxx = q.x - 0.03 - bk * 0.150 - (bh - 0.5) * 0.05;
     let sway = floor(sin(T * 1.1 + bk * 2.0) * 1.2) * PU;
     let by2 = q.y - H - sway;
     if (abs(bk * 0.150 + 0.03 - A * 0.80) < 0.47) {
       if (by2 < 0.017 && by2 > -0.01 && abs(bxx) < 0.031 + by2 * 0.6) {
         col = select(DUSK[0], select(DUSK[6], DUSK[13], bh > 0.5), by2 > 0.006);
-        if (by2 > 0.0135) { col = DUSK[9]; }
+        if (by2 > 0.017 - PU) { col = DUSK[9]; }
       }
       if (by2 >= 0.017 && by2 < 0.033 && abs(bxx + 0.012) < 0.0085) {
         col = DUSK[8];
@@ -381,7 +378,7 @@ fn above(q: vec2f) -> vec3f {
         if (by2 > 0.030) { col = DUSK[5]; }
       }
       let mast = 0.075 + 0.03 * bh;
-      if (by2 >= 0.017 && by2 < mast && abs(bxx - 0.006) < PU * 0.55) { col = DUSK[0]; }
+      if (by2 >= 0.017 && by2 < mast && abs(bxx - 0.006) < PU * 0.5) { col = DUSK[0]; }
       let stay = abs(abs(bxx - 0.006) - (mast - by2) * 0.40);
       if (by2 >= 0.017 && by2 < mast && stay < PU * 0.45 && abs(bxx) < 0.031) { col = mix(col, DUSK[1], 0.55); }
     }
@@ -496,8 +493,7 @@ fn bayer4(a: vec2f) -> f32 { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
   LAMP = vec2f(LX, Y1 + 0.021);
 
   let m = vec2f(params.mouse.x * A, 1.0 - params.mouse.y);
-  PAR = params.mouse.x - 0.5;
-  MOON = vec2f(A * select(0.77, 0.66, A < 1.0) + sin(T * 0.04) * 0.015 - PAR * 0.008, select(0.76, 0.815, A < 1.0));
+  MOON = vec2f(A * select(0.77, 0.66, A < 1.0) + sin(T * 0.04) * 0.015, select(0.76, 0.815, A < 1.0));
   // One full turn of the lamp every twelve seconds.
   ROT = T * 0.5236;
 
@@ -561,7 +557,7 @@ fn bayer4(a: vec2f) -> f32 { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
     col = mix(col, DUSK[8], clamp(rb * 0.55, 0.0, 0.75));
 
     // A boat crossing on the swell, lantern lit.
-    let bx = (T * 0.014) % (A + 0.3) - 0.15 + PAR * 0.06;
+    let bx = (T * 0.014) % (A + 0.3) - 0.15;
     let by = H - 0.085 + floor(sin(T * 1.3) * 1.5) * PU;
     let yy = q.y - by;
     if (yy > 0.0 && yy < 0.011 && abs(q.x - bx) < 0.021 + yy * 1.3) { col = DUSK[0]; }

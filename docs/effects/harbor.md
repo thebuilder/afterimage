@@ -13,4 +13,6 @@ Swapping a palette by slot number recolours the whole scene the way old consoles
 
 Every fragment is snapped to its art-pixel cell first, so the whole scene evaluates once per cell and edges stay hard at any screen size. Houses are cells along the quay: a hash decides each one's width, height, gable or eaves, chimney and which windows are lit, and a slow clock re-rolls one now and then. Mountain flanks compare the ridge height on either side of a point, further apart the deeper it lies, which reads as gullies and gives each spur a side for the moon. The water evaluates the scene a second time at the mirrored point, with a per-row offset, squashed ripple rings and short dashes of swell. Colour is computed loosely, then a 4x4 Bayer threshold is added and the result matched to the nearest of sixteen Dusk slots; the output is that slot's colour in whichever palette is selected, so Frost and Ember are pure lookups.
 
+Nothing shifts with the pointer. Layers that slide on this coarse grid either crawl, as every window and roof edge is redrawn at each step, or jump a whole art pixel at a time. Neither reads as depth.
+
 - single pass · procedural town, mountains and sky at art-pixel resolution, mirrored water, ripple rings, Bayer dither, indexed palette
