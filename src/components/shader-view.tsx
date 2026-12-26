@@ -6,6 +6,14 @@ import { cn } from "@/lib/utils"
 import type { HeroEffect } from "@/effects/types"
 import { mountStage, releaseCanvas, type StageHandle } from "@/lib/stage"
 
+/**
+ * How much of a screen has to show before it draws. Never zero: the screens
+ * above and below touch the edge of the view, and an observer calls touching
+ * intersecting. They would go on drawing, and sounding, at the cost of the one
+ * being looked at.
+ */
+const SHOWING = 0.01
+
 interface ShaderViewProps extends React.ComponentProps<"div"> {
   effect: HeroEffect
   /** Internal render scale relative to the CSS box. */
@@ -16,6 +24,8 @@ interface ShaderViewProps extends React.ComponentProps<"div"> {
   controls?: Readonly<Record<string, number>>
   /** Master switch from the page: paused, or not the effect on screen. */
   enabled?: boolean
+  /** Whether it may be heard. Off as soon as the feed moves on, while it can still be seen leaving. */
+  audible?: boolean
   onFps?: (fps: number) => void
   /** Called once, when the effect's first frame is on the canvas, or when there will never be one. */
   onReady?: () => void
@@ -37,6 +47,7 @@ export function ShaderView({
   fps = 0,
   controls,
   enabled = true,
+  audible = true,
   onFps,
   onReady,
   rootMargin = "160px",
@@ -50,7 +61,7 @@ export function ShaderView({
   const [visible, setVisible] = useState<boolean | null>(null)
   const [failed, setFailed] = useState(false)
   // The desired state, readable by the async mount once the device resolves.
-  const latest = useRef({ effect, controls, active: false })
+  const latest = useRef({ effect, controls, active: false, audible })
 
   // Mount once. Swapping effects later goes through setEffect so the surface,
   // and every pipeline the gpu has already compiled, survive the change.
@@ -75,6 +86,7 @@ export function ShaderView({
         // null handle and was dropped. Replay the latest desired state now.
         handle.setEffect(latest.current.effect)
         if (latest.current.controls) handle.setControls(latest.current.controls)
+        handle.setAudible(latest.current.audible)
         handle.setActive(latest.current.active)
         handle.prime()
       })
@@ -100,6 +112,11 @@ export function ShaderView({
   }, [controls])
 
   useEffect(() => {
+    latest.current.audible = audible
+    handleRef.current?.setAudible(audible)
+  }, [audible])
+
+  useEffect(() => {
     latest.current.active = (visible ?? false) && enabled
     handleRef.current?.setActive(latest.current.active)
   }, [visible, enabled])
@@ -107,8 +124,9 @@ export function ShaderView({
   useEffect(() => {
     const el = canvasRef.current
     if (!el) return
-    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.intersectionRatio >= SHOWING), {
       rootMargin,
+      threshold: SHOWING,
     })
     io.observe(el)
     return () => io.disconnect()

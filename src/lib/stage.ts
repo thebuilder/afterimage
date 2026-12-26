@@ -26,6 +26,8 @@ export interface StageHandle {
   setEffect(effect: HeroEffect): void
   setControls(values: Readonly<Record<string, number>>): void
   setActive(active: boolean): void
+  /** Off turns the effect's volume down to nothing, whatever its controls say. */
+  setAudible(audible: boolean): void
   /** Draw a few frames off screen, spread out, so the screen arrives with a picture on it. */
   prime(): void
   /** Frames per second, averaged over the last second. */
@@ -43,6 +45,7 @@ interface Entry {
   instance: EffectInstance
   opts: ResolvedOptions
   active: boolean
+  audible: boolean
   /** Frames still to draw for `prime()`. */
   priming: number
   controls: Record<string, number>
@@ -83,7 +86,8 @@ function draw(e: Entry, dt: number): boolean {
     pointer: e.pointer,
     gesture: e.gesture,
     pressed: e.pressed,
-    controls: e.controls,
+    // Not `muted`: an effect takes that being lifted for a hand on the sound toggle.
+    controls: e.effect.sound && !e.audible ? { ...e.controls, volume: 0 } : e.controls,
   }
   try {
     frame(e.gpu, (f) => e.instance.render(f, e.surface, inputs))
@@ -291,6 +295,7 @@ export async function mountStage(
     instance,
     opts,
     active: false,
+    audible: true,
     priming: 0,
     controls: Object.fromEntries(effect.controls.map((c) => [c.key, c.value])),
     time: Math.random() * 40, // stagger, so a grid of cards is not in lockstep
@@ -496,6 +501,9 @@ export async function mountStage(
     },
     setActive(active) {
       entry.active = active
+    },
+    setAudible(audible) {
+      entry.audible = audible
     },
     prime() {
       entry.priming = PRIME_FRAMES

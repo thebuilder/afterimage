@@ -566,6 +566,7 @@ function Screen({
     >
       {live ? (
         <ShaderView
+          audible={active}
           className="absolute inset-0 size-full"
           controls={controls}
           effect={effect}

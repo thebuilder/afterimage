@@ -179,6 +179,14 @@ compiled in the middle of a frame, and nothing notices the rest.
 - WGSL is parsed by the build too (`reflectPlugin` in `vite.config.ts`), which
   hands vgpu the answer through `src/lib/reflect.ts`.
 - The stage draws one effect per tick, so two on screen take turns.
+- An `IntersectionObserver` calls a screen that only touches the edge of the view
+  intersecting. Compare `intersectionRatio`, as `ShaderView` does, or the
+  neighbours keep drawing at rest: they take turns with the one in view, which
+  gets a third of the frames, and their sound plays on.
+- A scene with sound turns itself down when it moves off: the stage gives it
+  `volume: 0` once another screen is the active one. So let the volume govern
+  everything heard, echoes too, and have it fade when frames stop, because the
+  last frame may come before the volume does. See `rondo/sound.ts`.
 - The blur shown until an effect has drawn is its Archive thumb. The built HTML
   carries the same one, so keep `index.html` and `Screen` in step.
 
