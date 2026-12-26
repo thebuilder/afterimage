@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer } from "../three/ahead"
+import { compileAhead, openRenderer, pen } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -487,7 +487,7 @@ void main() {
     const page = document.createElement("canvas")
     page.width = S * 4
     page.height = S
-    const ctx = page.getContext("2d") as CanvasRenderingContext2D
+    const ctx = pen(page)
     ctx.strokeStyle = "#fff"
     ctx.lineCap = "round"
     const grow = (x: number, y: number, a: number, len: number, wd: number, left: number) => {

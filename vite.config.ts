@@ -5,6 +5,9 @@ import { defineConfig, type Plugin } from "vite"
 import react from "@vitejs/plugin-react"
 import tailwindcss from "@tailwindcss/vite"
 import { wgslVitePlugin } from "@vgpu/wgsl/loader-vite"
+import { reflectSource } from "@vgpu/wgsl/reflect-source"
+import { fullscreenSource } from "./node_modules/vgpu/dist/effect.js"
+import { bakePlugin } from "./scripts/lib/bake.mjs"
 import { parseEffects } from "./scripts/lib/registry.mjs"
 
 /**
@@ -162,16 +165,48 @@ const ogPlugin: Plugin = {
   },
 }
 
+/**
+ * Parse every shader at build time, so that the page does not have to.
+ *
+ * vgpu needs to know a shader's bindings before it can use it, and finds out by
+ * parsing it in the browser: up to a tenth of a second of standing still for the
+ * big ones. Here each `.wgsl` module hands over the answer along with its text.
+ * `src/lib/reflect.ts` passes it on to vgpu.
+ */
+const reflectPlugin: Plugin = {
+  name: "afterimage:reflect",
+  transform(code, id) {
+    if (!id.endsWith(".wgsl")) return null
+    const literal = /^export default \{ version: 1, wgsl: (".*") \};$/s.exec(code)?.[1]
+    if (!literal) this.error("the shader loader's output has changed, see reflectPlugin")
+    const wgsl = JSON.parse(literal) as string
+    const { entryPoints } = reflectSource(wgsl, id)
+    // Only helpers, imported by other shaders.
+    if (entryPoints.length === 0) return null
+    const fragmentOnly = entryPoints.every((e) => e.stage === "fragment")
+    // vgpu never looks at the lists of types; the bindings carry their own.
+    const full = { ...reflectSource(fragmentOnly ? fullscreenSource(wgsl) : wgsl, id), aliases: [], structs: [], hostShareableLayouts: [] }
+    const json = JSON.stringify(full)
+    return {
+      code: `import { rememberShader } from "@/lib/reflect"
+const wgsl = ${literal}
+rememberShader(wgsl, ${fragmentOnly}, ${JSON.stringify(json)})
+export default { version: 1, wgsl }`,
+      map: null,
+    }
+  },
+}
+
 export default defineConfig({
   // Shader comments are ~17% of the shipped bundle, so minify the WGSL.
-  plugins: [ogPlugin, wgslVitePlugin({ minify: true }), react(), tailwindcss()],
+  plugins: [ogPlugin, wgslVitePlugin({ minify: true }), reflectPlugin, bakePlugin(), react(), tailwindcss()],
   define: { __THUMBS__: JSON.stringify(thumbs) },
   // One port everywhere: launch.json, shots.sh and the README all assume it.
   server: { port: 5177, strictPort: true },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      // vgpu parses every shader anew on each mount. Ours remembers.
+      // vgpu parses every shader anew on each mount. Ours asks the build.
       "@vgpu/wgsl/reflect-source": fileURLToPath(new URL("./src/lib/reflect.ts", import.meta.url)),
     },
   },

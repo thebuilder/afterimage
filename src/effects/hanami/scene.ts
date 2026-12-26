@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer } from "../three/ahead"
+import { compileAhead, openRenderer, pen } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -283,7 +283,7 @@ function flowerTexture(): THREE.DataTexture {
   const c = document.createElement("canvas")
   c.width = S
   c.height = S
-  const ctx = c.getContext("2d")!
+  const ctx = pen(c)
   const r = rng(4)
   ctx.translate(S / 2, S / 2)
   const R = S * 0.49
@@ -323,7 +323,7 @@ function petalTexture(): THREE.DataTexture {
   const c = document.createElement("canvas")
   c.width = 256
   c.height = 256
-  const ctx = c.getContext("2d")!
+  const ctx = pen(c)
   ctx.translate(128, 4)
   paintPetal(ctx, 248, rng(8))
   return cutout(ctx, c.width)

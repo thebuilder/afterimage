@@ -99,6 +99,16 @@ function draw(e: Entry, dt: number): boolean {
   return true
 }
 
+/**
+ * Get an effect that is not on the page yet as far as it goes without a canvas:
+ * its code downloaded and its pipelines compiled. Needs one that is on the page.
+ */
+export async function warmEffect(effect: HeroEffect): Promise<void> {
+  effect.create.preload?.()
+  const [host] = entries
+  if (host) await rehearse(host.gpu, host.surface, effect, host.opts.quality)
+}
+
 /** Longest side of a photograph. It only has to survive one trip across the screen. */
 const PHOTO_MAX = 2560
 
@@ -260,11 +270,13 @@ export async function mountStage(
   const surf = surface(gpu, canvas, { dpr: [1, opts.maxDpr] })
   live = () => surf.dispose()
 
+  const view: { entry?: Entry } = {}
+  const watched = () => view.entry?.active === true
   let instance: EffectInstance
   try {
     await rehearse(gpu, surf, effect, opts.quality)
     if (cancelled) return null
-    instance = effect.create({ gpu, target: surf, quality: opts.quality })
+    instance = effect.create({ gpu, target: surf, quality: opts.quality, watched })
   } catch (err) {
     if (cancelled) return null
     teardown()
@@ -454,6 +466,7 @@ export async function mountStage(
     resizeTimer = window.setTimeout(() => entry.instance.resize?.(width, height), 150)
   })
 
+  view.entry = entry
   entries.add(entry)
   ensureLoop()
 
@@ -472,7 +485,7 @@ export async function mountStage(
       entry.instance.dispose?.()
       entry.effect = next
       applyTouchAction()
-      entry.instance = next.create({ gpu, target: surf, quality: opts.quality })
+      entry.instance = next.create({ gpu, target: surf, quality: opts.quality, watched })
       entry.instance.resize?.(surf.size[0], surf.size[1])
       entry.controls = Object.fromEntries(next.controls.map((c) => [c.key, c.value]))
       entry.time = 0

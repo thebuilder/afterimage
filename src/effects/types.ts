@@ -50,6 +50,8 @@ export interface EffectSetup {
   readonly target: Target
   /** Scale factor for internal buffers relative to the target. */
   readonly quality: number
+  /** Whether this screen is in view right now. A long build goes first if it is. */
+  readonly watched?: () => boolean
 }
 
 /**

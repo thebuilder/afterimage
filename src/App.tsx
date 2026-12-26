@@ -10,7 +10,7 @@ import { ShaderView } from "@/components/shader-view"
 import { EFFECTS } from "@/effects"
 import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
-import { photograph } from "@/lib/stage"
+import { photograph, warmEffect } from "@/lib/stage"
 import { thumbUrl } from "@/lib/thumb"
 import { useLanding } from "@/lib/use-landing"
 import { useMounted } from "@/lib/use-mounted"
@@ -88,6 +88,12 @@ const fadeCopies = (host: HTMLElement | null, parts: ReadonlyArray<Element | nul
   })
 }
 
+/** Everything that can be done for a screen well before it is reached. */
+const warm = async (index: number) => {
+  new Image().src = thumbUrl(FEED[index].id)
+  await warmEffect(FEED[index])
+}
+
 const canTransition = () =>
   typeof document.startViewTransition === "function" && !prefersReducedMotion()
 
@@ -135,14 +141,14 @@ export default function App() {
 
   // Building effects while someone is browsing is what made the Archive stutter,
   // so while it is open only the one they choose is built, by `mount`.
-  const [mounted, mount] = useMounted({ active, count: FEED.length, feed: feedRef, drawn, held: archiveOpen })
+  const [mounted, mount] = useMounted({ active, count: FEED.length, feed: feedRef, drawn, held: archiveOpen, warm })
 
   // A three.js screen needs its code downloaded before it can draw. Start that
   // for the screen we open on alongside the GPU, and for its neighbours once
   // this one is up.
   const up = drawn.has(active)
   useEffect(() => {
-    for (const i of up ? [active + 1, active - 1] : [active]) FEED[i]?.create.preload?.()
+    for (const i of up ? [active + 1, active + 2, active - 1] : [active]) FEED[i]?.create.preload?.()
   }, [active, up])
 
   useEffect(() => {
@@ -377,10 +383,10 @@ export default function App() {
             effect={e}
             index={i}
             key={e.id}
-            // Only the screen in view and its neighbours hold a canvas, so a
+            // Only the screen in view and a few round it hold a canvas, so a
             // year of daily effects never means a year of GPU surfaces.
             live={mounted.has(i)}
-            near={Math.abs(i - active) <= 1}
+            near={Math.abs(i - active) <= 2}
             onDrawn={onDrawn}
             ref={(el) => {
               sections.current[i] = el
@@ -533,7 +539,7 @@ function Screen({
   active: boolean
   /** Holds a canvas. */
   live: boolean
-  /** In view, or one away from it. */
+  /** In view, or not far from it. */
   near: boolean
   running: boolean
   controls: Readonly<Record<string, number>> | undefined
@@ -597,7 +603,7 @@ function Screen({
           aria-hidden
           className={cn(
             "pointer-events-none absolute inset-0 overflow-clip contain-strict",
-            active && "transition-opacity duration-700",
+            active && "transition-opacity duration-300",
             ready ? "opacity-0" : "opacity-100"
           )}
         >

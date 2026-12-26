@@ -11,6 +11,17 @@ export const FRONT_Z = 10
 export const BACK_Z = -10
 export const WATER_Y = 0.12
 
+/** The land's grid: steps across and back, and its size. */
+export const NX = 380
+export const NZ = 230
+export const W = HALF_X * 2
+export const D = FRONT_Z - BACK_Z
+
+/** What carries the track. */
+export const GROUND = 0
+export const BRIDGE = 1
+export const TUNNEL = 2
+
 type P3 = [number, number, number]
 // x, height, z. The first and last two of each are in line, so the joints are smooth.
 const PLAN: Record<Stretch, P3[]> = {
@@ -93,4 +104,16 @@ export function noise(x: number, y: number) {
 export function seeded(seed: number) {
   let s = seed
   return () => ((s = (s * 16807) % 2147483647) / 2147483647)
+}
+
+/** A value kept on the land's grid, at any place on it. */
+export function readGrid(f: Float32Array, x: number, z: number) {
+  const u = Math.min(Math.max(((x + HALF_X) / W) * NX, 0), NX - 1e-3)
+  const v = Math.min(Math.max(((z - BACK_Z) / D) * NZ, 0), NZ - 1e-3)
+  const i = Math.floor(u)
+  const j = Math.floor(v)
+  const a = u - i
+  const b = v - j
+  const k = j * (NX + 1) + i
+  return (f[k] * (1 - a) + f[k + 1] * a) * (1 - b) + (f[k + NX + 1] * (1 - a) + f[k + NX + 2] * a) * b
 }

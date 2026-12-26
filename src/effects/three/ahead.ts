@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import { breathe } from "@/lib/breathe"
+import { breathe, meanwhile } from "@/lib/breathe"
 
 /** Something a scene draws: a whole scene, or one material on a full-frame quad, and where it goes. */
 export type Pass = readonly [what: THREE.Object3D | THREE.Material, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null]
@@ -22,10 +22,19 @@ export function openRenderer(canvas: HTMLCanvasElement, options: THREE.WebGLRend
   return renderer
 }
 
+/**
+ * For a texture drawn once with canvas 2D. Kept off the GPU: a page of fine
+ * strokes can hold that up for longer than the rest of the scene takes to load,
+ * and the effect on screen with it.
+ */
+export const pen = (canvas: HTMLCanvasElement) => canvas.getContext("2d", { willReadFrequently: true })!
+
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** Resolves once the GPU has finished what it was given, without holding the page while it does. */
-async function gpuIdle(renderer: THREE.WebGLRenderer, limit = 4000) {
+const gpuIdle = (renderer: THREE.WebGLRenderer) => meanwhile(idle(renderer))
+
+async function idle(renderer: THREE.WebGLRenderer, limit = 4000) {
   const gl = renderer.getContext() as WebGL2RenderingContext
   const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
   if (!fence) return
@@ -124,7 +133,10 @@ export async function compileAhead(renderer: THREE.WebGLRenderer, passes: readon
 /** Waits for every program linked so far, and has three look each one over now rather than in a frame. */
 export async function programsReady(renderer: THREE.WebGLRenderer) {
   const programs = () => (renderer.info.programs ?? []) as unknown as Program[]
-  while (!renderer.getContext().isContextLost() && !programs().every((p) => p.isReady())) await pause(8)
+  const linked = async () => {
+    while (!renderer.getContext().isContextLost() && !programs().every((p) => p.isReady())) await pause(8)
+  }
+  await meanwhile(linked())
   await gpuIdle(renderer)
   for (const p of [...programs()]) {
     p.getUniforms()

@@ -1,9 +1,10 @@
 import * as THREE from "three"
 import { breathe } from "@/lib/breathe"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
-import { BRIDGE, GROUND, runs, TUNNEL, type Ground } from "./ground"
-import { BACK_Z, FRONT_Z, HALF_X, LINES, noise, seeded, smooth, STEP, WATER_Y, type Stretch } from "./layout"
+import type { Ground } from "./ground"
+import { BACK_Z, BRIDGE, FRONT_Z, GROUND, HALF_X, LINES, noise, seeded, smooth, STEP, TUNNEL, WATER_Y, type Stretch } from "./layout"
 import { dress, LEAVES, MASONRY, OAK, PAINTED, TABLE } from "./look"
+import { pen } from "../three/ahead"
 
 type RGB = string | THREE.Color
 
@@ -342,7 +343,7 @@ export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THRE
   await breathe()
   for (const name of names) {
     for (const kind of [GROUND, BRIDGE])
-      for (const [a, b] of runs(name, kind)) {
+      for (const [a, b] of ground.runs(name, kind)) {
         const lo = Math.max(a - 6, 0)
         const hi = Math.min(b + 6, LINES[name].count - 1)
         for (const s of [-G, G]) {
@@ -376,7 +377,7 @@ export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THRE
   const steel = new Kit()
   await breathe()
   for (const name of names)
-    for (const [a, b] of runs(name, BRIDGE)) {
+    for (const [a, b] of ground.runs(name, BRIDGE)) {
       if (name !== "lake") {
         works.push(arches(name, a, b, ground, rings))
         for (const s of [-1, 1]) {
@@ -451,7 +452,7 @@ export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THRE
   const dark = own(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.006, 0.006, 0.007) }))
   await breathe()
   for (const name of names)
-    for (const [a, b] of runs(name, TUNNEL))
+    for (const [a, b] of ground.runs(name, TUNNEL))
       for (const [i, dir] of [[a, -1], [b, 1]] as const) {
         const p = [...walk(name, i, i, 1)][0]
         const wall = new THREE.Shape()
@@ -565,7 +566,7 @@ export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THRE
       const c = document.createElement("canvas")
       c.width = 512
       c.height = 84
-      const g = c.getContext("2d")!
+      const g = pen(c)
       g.fillStyle = "#1f4468"
       g.fillRect(0, 0, 512, 84)
       g.strokeStyle = g.fillStyle = "#f5f1e6"
@@ -679,7 +680,7 @@ export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THRE
     for (const f of flats) if (Math.hypot(x - f.x, z - f.z) < f.r + r) return false
     for (const name of names) {
       const { pts, count } = LINES[name]
-      const beds = runs(name, TUNNEL)
+      const beds = ground.runs(name, TUNNEL)
       for (let i = 0; i < count; i += 8) {
         if (Math.hypot(pts[i * 3] - x, pts[i * 3 + 2] - z) < 0.62 + r && !beds.some(([a, b]) => i > a + 14 && i < b - 14)) return false
       }
@@ -871,7 +872,7 @@ export async function buildScenery(scene: THREE.Scene, ground: Ground, env: THRE
     const c = document.createElement("canvas")
     c.width = 1024
     c.height = 224
-    const g = c.getContext("2d")!
+    const g = pen(c)
     g.fillStyle = "#c99a45"
     g.fillRect(0, 0, 1024, 224)
     g.strokeStyle = "#2a1a08"

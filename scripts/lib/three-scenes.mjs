@@ -6,6 +6,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { build } from "vite"
+import { bakePlugin } from "./bake.mjs"
 import { root } from "./registry.mjs"
 
 /** Every effect drawn by three.js, by id: the scene module's path. */
@@ -36,6 +37,7 @@ async function bundle(id) {
     configFile: false,
     logLevel: "silent",
     root,
+    plugins: [bakePlugin()],
     // Shader errors are only reported while developing; see openRenderer().
     define: { "import.meta.env.DEV": "true" },
     resolve: { alias: { "@": path.join(root, "src") } },

@@ -1,6 +1,6 @@
 import * as THREE from "three"
-import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer } from "../three/ahead"
+import { breathe, meanwhile } from "@/lib/breathe"
+import { compileAhead, openRenderer, pen } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
@@ -348,7 +348,7 @@ function ripstopTexture() {
   const c = document.createElement("canvas")
   c.width = 1024
   c.height = 512
-  const g = c.getContext("2d")!
+  const g = pen(c)
   const W = 1024, H = 512
   // u runs wingtip to wingtip, v tail (bottom) to nose (top).
   const panel = (pts: [number, number][], col: string) => {
@@ -1144,7 +1144,7 @@ void main() {
       // The clouds, a strip at a time so nothing else waits long for them.
       while (cloudsTo < cloudMap.width) {
         drawClouds(64)
-        await new Promise((r) => setTimeout(r))
+        await meanwhile(new Promise((r) => setTimeout(r)))
       }
       renderer.setRenderTarget(null)
     },

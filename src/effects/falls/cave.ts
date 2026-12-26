@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { breathe } from "@/lib/breathe"
-import { fbm3, noise3, NOISE_GLSL } from "./noise"
+import { NOISE_GLSL } from "./noise"
+import { floorSheet, wall, wallSheet } from "./shape"
 import { MOUTH_GLSL } from "./water"
 
 /** The cave round the viewer: a displaced arch of wet limestone, a rocky floor, ferns and hanging roots at the mouth. */
@@ -127,179 +128,10 @@ void main() {
 }
 `
 
-/** Point on the cave wall: a from 0 (right foot) to 1 (left foot) over the roof, z back from the mouth. */
-function wall(a: number, z: number, out = new THREE.Vector3()) {
-  const th = -0.12 + a * (Math.PI + 0.24)
-  const c = Math.cos(th)
-  const s = Math.sin(th)
-  const W = 5.7 + Math.max(z, 0) * 0.12
-  const H = 5.3 + Math.max(z, 0) * 0.05
-  const p = 0.8
-  const bx = c * Math.pow(c * c + 0.02, (p - 1) / 2) * W
-  const by = Math.sign(s) * Math.pow(Math.abs(s), p) * H - 0.3
-  // Big shoulders of rock, then beds that step in and out, then lumps.
-  const big = (fbm3(bx * 0.33 + 4, by * 0.4, z * 0.36, 3) - 0.42) * 3.4 * (s > 0 ? 0.3 + 0.7 * THREE.MathUtils.smoothstep(Math.abs(bx + 0.2), 0.3, 2.2) : 1)
-  const w = by * 2.1 + noise3(bx * 0.5, by * 0.3, z * 0.5) * 2.5
-  const fr = w - Math.floor(w)
-  const step = (Math.floor(w) + THREE.MathUtils.smoothstep(fr, 0, 0.6)) * 0.35 - w * 0.35
-  const lump = (fbm3(bx * 1.5, by * 1.9, z * 1.5 + 8, 5) - 0.5) * 1.1
-  // Rock hangs lower here and there along the roof.
-  const hang = Math.pow(Math.max(0, fbm3(bx * 0.9 + 9, 2, z * 0.8, 4) - 0.42), 1.5) * 4.2 * (0.25 + 0.75 * THREE.MathUtils.smoothstep(Math.abs(bx + 0.2), 0.4, 2.4)) * Math.max(0, s - 0.55)
-  const rough = (fbm3(bx * 5, by * 5, z * 5, 3) - 0.5) * 0.24
-  const d = Math.max(-0.7, big) + step * 0.8 + lump * 0.7 + hang + rough
-  const l = Math.hypot(c, s) || 1
-  return out.set(bx - (c / l) * d, by - (s / l) * d, z)
-}
-
-/** One stone set by hand, for the near corners. */
-function stone(x: number, z: number, cx: number, cz: number, r: number, h: number, a: number) {
-  const wx = x + (noise3(x * 1.6, 3, z * 1.6) - 0.5) * r * 0.7 + (noise3(x * 4.5, 5, z * 4.5) - 0.5) * r * 0.26 - cx
-  const wz = z + (noise3(x * 1.6, 8, z * 1.6) - 0.5) * r * 0.7 + (noise3(x * 4.5, 11, z * 4.5) - 0.5) * r * 0.26 - cz
-  const u = (wx * Math.cos(a) + wz * Math.sin(a)) / r
-  const v = (wz * Math.cos(a) - wx * Math.sin(a)) / (r * 0.75)
-  const e = Math.pow(Math.abs(u), 2.1) + Math.pow(Math.abs(v), 2.1)
-  return e < 1 ? Math.pow(1 - e, 0.62) * (h + 0.3) * (1 + u * 0.2) : 0
-}
-
-// Rounded stones, one to a cell where there is one at all: worn domes, squashed and turned.
-function boulders(x: number, z: number, cell: number, k: number, chance: number) {
-  const wx = x + (noise3(x * 1.1, k, z * 1.1) - 0.5) * cell * 0.5 + (noise3((x * 6) / cell, k + 3, (z * 6) / cell) - 0.5) * cell * 0.16
-  const wz = z + (noise3(x * 1.1, k + 9, z * 1.1) - 0.5) * cell * 0.5 + (noise3((x * 6) / cell, k + 13, (z * 6) / cell) - 0.5) * cell * 0.16
-  const cx = Math.floor(wx / cell)
-  const cz = Math.floor(wz / cell)
-  let best = 0
-  for (let j = -1; j <= 1; j++)
-    for (let i = -1; i <= 1; i++) {
-      const gx = cx + i
-      const gz = cz + j
-      const h = (n: number) => noise3(gx * 7 + n * 13, k * 5, gz * 7 + n * 3)
-      if (h(1) > chance) continue
-      const a = h(2) * 3.1
-      const dx = wx - (gx + 0.25 + 0.5 * h(3)) * cell
-      const dz = wz - (gz + 0.25 + 0.5 * h(4)) * cell
-      const r = cell * (0.42 + 0.24 * h(5))
-      // None that would only just break the surface, and none cut by the falling water.
-      if (k < 3 && r * (0.7 + 0.5 * h(7)) < 0.66) continue
-      if ((gz + 0.25 + 0.5 * h(4)) * cell - (k === 3 ? 5 : 0) < r + 0.35) continue
-      const u = (dx * Math.cos(a) + dz * Math.sin(a)) / r
-      const v = (dz * Math.cos(a) - dx * Math.sin(a)) / (r * (0.62 + 0.3 * h(6)))
-      const e = Math.pow(Math.abs(u), 2.1) + Math.pow(Math.abs(v), 2.1)
-      if (e < 1) best = Math.max(best, Math.pow(1 - e, 0.58) * r * (0.7 + 0.5 * h(7)) * (1 + u * 0.22))
-    }
-  return best
-}
-
-function rawFloor(x: number, z: number) {
-  const side = Math.pow(Math.abs(x) / 5.4, 3) * 1.1
-  // Fallen boulders, three sizes, thick along the walls and few in the open water.
-  const edge = THREE.MathUtils.smoothstep(Math.abs(x + 0.6), 1.6, 4.6)
-  const right = THREE.MathUtils.smoothstep(x, 0.8, 3.4)
-  const b = Math.max(
-    boulders(x, z, 1.9, 1, 0.85 * edge * edge + 0.15 * right),
-    boulders(x + 3, z, 0.95, 2, 0.62 * edge),
-    boulders(x, z + 5, 0.42, 3, side > 0.42 ? 0.7 : 0),
-    stone(x, z, -4.35, 1.75, 1.0, 1.05, 0.5),
-    stone(x, z, -3.55, 2.7, 0.62, 0.5, 1.3),
-    stone(x, z, -4.75, 3.35, 0.95, 0.95, 2.2),
-    stone(x, z, -3.45, 1.15, 0.45, 0.3, 0.2),
-    stone(x, z, -2.35, 6.9, 0.85, 0.7, 0.4),
-    stone(x, z, -3.2, 5.7, 0.8, 0.85, 1.9),
-    stone(x, z, -0.95, 7.0, 0.6, 0.5, 2.3),
-    stone(x, z, 1.15, 7.5, 0.55, 0.45, 0.4),
-    stone(x, z, 2.75, 6.7, 0.8, 0.85, 0.9)
-  )
-  return -0.42 + side + b + (fbm3(x * 2.2, 9, z * 2.2, 3) - 0.5) * 0.22
-}
-
-/** The floor on a grid, worn smooth, shared by the mesh and by the pool that has to know where the stones are. */
-export const FLOOR_N = 288
-export async function floorGrid() {
-  const N = FLOOR_N
-  let a = new Float32Array(N * N)
-  for (let j = 0; j < N; j++) {
-    await breathe()
-    for (let i = 0; i < N; i++) a[j * N + i] = rawFloor(((i + 0.5) / N - 0.5) * 15, ((j + 0.5) / N) * 11 - 0.5)
-  }
-  for (let pass = 0; pass < 3; pass++) {
-    await breathe()
-    const b = new Float32Array(N * N)
-    for (let j = 0; j < N; j++)
-      for (let i = 0; i < N; i++) {
-        const at = (di: number, dj: number) => a[Math.min(N - 1, Math.max(0, j + dj)) * N + Math.min(N - 1, Math.max(0, i + di))]
-        b[j * N + i] = 0.25 * at(0, 0) + 0.125 * (at(1, 0) + at(-1, 0) + at(0, 1) + at(0, -1)) + 0.0625 * (at(1, 1) + at(-1, 1) + at(1, -1) + at(-1, -1))
-      }
-    a = b
-  }
-  return a
-}
-
-function sampleFloor(a: Float32Array, x: number, z: number) {
-  const N = FLOOR_N
-  const u = Math.min(N - 1.001, Math.max(0, (x / 15 + 0.5) * N - 0.5))
-  const v = Math.min(N - 1.001, Math.max(0, ((z + 0.5) / 11) * N - 0.5))
-  const i = Math.floor(u)
-  const j = Math.floor(v)
-  const k = j * N + i
-  const top = a[k] + (a[k + 1] - a[k]) * (u - i)
-  const low = a[k + N] + (a[k + N + 1] - a[k + N]) * (u - i)
-  return top + (low - top) * (v - j)
-}
-
-async function aoFrom(g: THREE.BufferGeometry, nu: number, nv: number) {
-  // Hollows darken: compare each point with the average of its neighbours along the normal.
-  const p = g.attributes.position as THREE.BufferAttribute
-  const n = g.attributes.normal as THREE.BufferAttribute
-  const ao = new Float32Array(p.count)
-  for (let j = 0; j <= nv; j++) {
-    if (j % 4 === 0) await breathe()
-    for (let i = 0; i <= nu; i++) {
-      const k = j * (nu + 1) + i
-      let s = 0
-      let c = 0
-      for (const r of [3, 7])
-        for (const [di, dj] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r], [r, -r], [-r, r]]) {
-          const ii = Math.min(nu, Math.max(0, i + di))
-          const jj = Math.min(nv, Math.max(0, j + dj))
-          const q = jj * (nu + 1) + ii
-          const dx = p.getX(q) - p.getX(k)
-          const dy = p.getY(q) - p.getY(k)
-          const dz = p.getZ(q) - p.getZ(k)
-          const l = Math.hypot(dx, dy, dz) || 1
-          s += Math.max(0, (dx * n.getX(k) + dy * n.getY(k) + dz * n.getZ(k)) / l)
-          c++
-        }
-      ao[k] = Math.max(0.12, 1 - (s / c) * 2.1)
-    }
-  }
-  g.setAttribute("aAo", new THREE.BufferAttribute(ao, 1))
-}
-
-async function sheetGeo(nu: number, nv: number, at: (u: number, v: number, out: THREE.Vector3) => THREE.Vector3, flip: boolean) {
-  const pos = new Float32Array((nu + 1) * (nv + 1) * 3)
-  const v = new THREE.Vector3()
-  for (let j = 0; j <= nv; j++) {
-    await breathe()
-    for (let i = 0; i <= nu; i++) {
-      at(i / nu, j / nv, v)
-      v.toArray(pos, (j * (nu + 1) + i) * 3)
-    }
-  }
-  const idx: number[] = []
-  for (let j = 0; j < nv; j++)
-    for (let i = 0; i < nu; i++) {
-      const a = j * (nu + 1) + i
-      const b = a + 1
-      const c = a + nu + 1
-      const d = c + 1
-      if (flip) idx.push(a, b, c, b, d, c)
-      else idx.push(a, c, b, b, c, d)
-    }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3))
-  g.setIndex(idx)
+async function lit(g: THREE.BufferGeometry, ao: Float32Array) {
   await breathe()
   g.computeVertexNormals()
-  await aoFrom(g, nu, nv)
+  g.setAttribute("aAo", new THREE.BufferAttribute(ao, 1))
   return g
 }
 
@@ -365,26 +197,19 @@ function leafGeo() {
   return g
 }
 
-export async function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUniform>, floor: Float32Array) {
+/** What `cave.bake.ts` has worked out. */
+export type Baked = Record<"floor" | "floorAo" | "wall" | "wallAo", Float32Array>
+
+export async function buildCave(scene: THREE.Scene, uniforms: Record<string, THREE.IUniform>, baked: Baked) {
   const trash: { dispose(): void }[] = []
   let seed = 11
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
 
   const rock = new THREE.ShaderMaterial({ vertexShader: ROCK_VERT, fragmentShader: ROCK_FRAG, uniforms, side: THREE.DoubleSide })
-  const zOf = (v: number) => -1.1 + Math.pow(v, 1.35) * 11.5
   await breathe()
-  const wallG = await sheetGeo(520, 190, (u, v, o) => wall(u, zOf(v), o), true)
+  const wallG = await lit(wallSheet(baked.wall), baked.wallAo)
   await breathe()
-  const floorG = await sheetGeo(
-    260,
-    200,
-    (u, v, o) => {
-      const x = (u - 0.5) * 15
-      const z = -0.5 + Math.pow(v, 1.3) * 11
-      return o.set(x, sampleFloor(floor, x, z), z)
-    },
-    false
-  )
+  const floorG = await lit(floorSheet(baked.floor), baked.floorAo)
   await breathe()
   for (const g of [wallG, floorG]) {
     const m = new THREE.Mesh(g, rock)

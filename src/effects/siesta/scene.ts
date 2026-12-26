@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer } from "../three/ahead"
+import { compileAhead, openRenderer, pen } from "../three/ahead"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js"
 import type { FrameInputs } from "../types"
@@ -886,7 +886,7 @@ export default async function createSiesta(canvas: HTMLCanvasElement): Promise<T
     seat.computeVertexNormals()
     const c = document.createElement("canvas"), b = document.createElement("canvas")
     c.width = c.height = b.width = b.height = 512
-    const g = c.getContext("2d")!, gb = b.getContext("2d")!
+    const g = pen(c), gb = pen(b)
     g.fillStyle = "#8a6a3c"
     g.fillRect(0, 0, 512, 512)
     gb.fillStyle = "#000"
@@ -941,7 +941,7 @@ export default async function createSiesta(canvas: HTMLCanvasElement): Promise<T
     const c = document.createElement("canvas"), b = document.createElement("canvas")
     c.width = b.width = 2048
     c.height = b.height = 1024
-    const g = c.getContext("2d")!, gb = b.getContext("2d")!
+    const g = pen(c), gb = pen(b)
     const rr = rng(41)
     const inks = { ground: [214, 199, 170], red: [186, 122, 92], blue: [112, 122, 132], ochre: [205, 168, 112], dark: [58, 42, 36] } as const
     // Bands across the short way, mirrored about the middle; stepped diamonds in the wide ones.
@@ -1027,7 +1027,7 @@ export default async function createSiesta(canvas: HTMLCanvasElement): Promise<T
     const c = document.createElement("canvas")
     c.width = 640
     c.height = 800
-    const g = c.getContext("2d")!
+    const g = pen(c)
     const rr = rng(5)
     g.fillStyle = "#e7dcc4"
     g.fillRect(0, 0, 640, 800)

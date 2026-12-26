@@ -1,5 +1,6 @@
 import { effect, sampler } from "vgpu"
 import type { Frame, Gpu, Target, TargetSignature } from "vgpu"
+import { begin } from "@/lib/breathe"
 import type { EffectInstance, EffectSetup, FrameInputs, Wgsl } from "../types"
 
 /**
@@ -38,7 +39,7 @@ export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, 
   let module: Promise<ThreeSceneFactory> | null = null
   const fetchModule = () => (module ??= load())
 
-  const create = ({ gpu, target }: EffectSetup): EffectInstance => {
+  const create = ({ gpu, target, watched = () => true }: EffectSetup): EffectInstance => {
     const device = (gpu as unknown as { gpu: GPUDevice }).gpu
     const glCanvas = document.createElement("canvas")
     let scene: ThreeScene | null = null
@@ -51,6 +52,7 @@ export function threeEffect(load: () => Promise<ThreeSceneFactory>, blit: Wgsl, 
 
     const build = async () => {
       const factory = await fetchModule()
+      await begin({ watched, dropped: () => disposed })
       if (disposed) return
       const s = await factory(glCanvas)
       if (disposed) {
