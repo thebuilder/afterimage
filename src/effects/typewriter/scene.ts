@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer } from "../three/ahead"
+import { compileAhead, openRenderer, pen } from "../three/ahead"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
@@ -418,7 +418,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
     const cv = document.createElement("canvas")
     cv.width = 1024
     cv.height = 128
-    const g = cv.getContext("2d")!
+    const g = pen(cv)
     g.fillStyle = "#000"
     g.fillRect(0, 0, 1024, 128)
     g.fillStyle = "#fff"
@@ -445,7 +445,7 @@ float peel(vec3 p) { return tn(p.xz * 0.9 + p.y * 0.6) + tn(p.xy * 0.9 + p.z * 0
   glyphCv.height = 384
   await breathe()
   {
-    const g = glyphCv.getContext("2d")!
+    const g = pen(glyphCv)
     g.fillStyle = "#050505"
     g.fillRect(0, 0, 512, 384)
     g.fillStyle = "#f3efe4"

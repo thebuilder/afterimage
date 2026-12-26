@@ -1,6 +1,6 @@
 import * as THREE from "three"
-import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer } from "../three/ahead"
+import { breathe, meanwhile } from "@/lib/breathe"
+import { compileAhead, openRenderer, pen } from "../three/ahead"
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import type { FrameInputs } from "../types"
@@ -8,7 +8,8 @@ import type { ThreeScene } from "../three/bridge"
 import { softShadow } from "../three/shadow"
 import { smoothOut } from "../three/smooth"
 import { createCradleSound } from "../cradle/sound"
-import { CAUSTIC_HEIGHTS, traceCaustics } from "./caustics"
+import { loadCaustics } from "./caustics"
+import { CAUSTIC_HEIGHTS, SUN_DIR } from "./sun"
 
 /**
  * Cat's Eye. A wooden tray of glass marbles on an oak table in a patch of
@@ -372,7 +373,7 @@ function swirlAtlas(): THREE.CanvasTexture {
   const cv = document.createElement("canvas")
   cv.width = W
   cv.height = RH * SWIRLS.length
-  const g = cv.getContext("2d")!
+  const g = pen(cv)
   const r = rng(31)
   SWIRLS.forEach((d, row) => {
     const y0 = row * RH
@@ -427,7 +428,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   const camera = new THREE.PerspectiveCamera(28, 16 / 9, 10, 900)
 
   // Toward the sun: low from the back left, through a window.
-  const L = new THREE.Vector3(-0.3, 0.58, -0.76).normalize()
+  const L = SUN_DIR
 
   // ---- The room the glass reflects: a dark room, the window with its bars
   // in the sun's direction, a pale ceiling, a warm table below.
@@ -789,11 +790,9 @@ varying vec3 vBall; flat varying vec3 vEye; flat varying vec3 vSunB; flat varyin
   const aCausVane = new THREE.InstancedBufferAttribute(new Float32Array(nGlass * 3), 3)
   causGeo.setAttribute("aVane", aCausVane)
   for (const mb of marbles) if (mb.vane) aCausVane.setXYZ(mb.slot, mb.vane.r, mb.vane.g, mb.vane.b)
-  // Traced for the sun's height over the level tray; the lean changes it by a few degrees at most.
   const sinE = L.y
   const cosE = Math.hypot(L.x, L.z)
-  await breathe()
-  const cmaps = await traceCaustics(sinE, cosE)
+  const cmaps = await meanwhile(loadCaustics())
   const causMat = new THREE.ShaderMaterial({
     vertexShader: CAUSTIC_VERT,
     fragmentShader: CAUSTIC_FRAG,

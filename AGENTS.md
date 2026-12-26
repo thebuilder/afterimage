@@ -155,15 +155,29 @@ page or the GPU while loading shows up as a stutter in the wrong effect. All of
 this looks right when it is broken; only `npm run check:browser` notices a shader
 compiled in the middle of a frame, and nothing notices the rest.
 
-- `useMounted` decides which screens hold an effect: the one in view first and by
-  itself, then its neighbours one at a time, only while the feed is at rest.
+- `useMounted` decides which screens hold an effect: the one in view, two ahead
+  and one behind, so that a quick swipe finds the next ones ready. When those
+  have drawn, the four after them are warmed: code fetched and, for vgpu
+  effects, pipelines compiled, with no canvas yet. Four live screens is the
+  most a phone's memory should be asked for.
 - `breathe()` lets the page have a turn once a slice of work is used up. It costs
-  nothing to call, so call it often. No single step should take over 20ms.
+  nothing to call, so call it often. No single step should take over 20ms. Only
+  one scene builds at a time, the one in view first. Any other `await` in a
+  build goes through `meanwhile()`, or the scene loses its place in that order.
+- The time a scene takes to build is what decides whether it is ready. Keep
+  `create()` under about 300ms on a desktop. Sums that come out the same every
+  time (noise fields, settled cloth, traced light) belong in a `*.bake.ts`
+  module: import it with `?baked`, and the build runs it and ships the answer
+  (`scripts/lib/bake.mjs`). It runs in node, so no DOM and no `breathe()`.
+- Draw canvas 2D textures with `pen()`. On the GPU, thousands of strokes hold up
+  the effect on screen.
 - vgpu effects are rehearsed (`src/lib/rehearse.ts`): a stand-in plays three
   frames that draw nothing, so their pipelines compile off the page's thread.
   `create()` therefore runs twice and `render()` gets a frame with only `pass()`.
   Do not start sound or touch the page from either. A pass that first appears
   later than those three frames is compiled in the middle of a frame after all.
+- WGSL is parsed by the build too (`reflectPlugin` in `vite.config.ts`), which
+  hands vgpu the answer through `src/lib/reflect.ts`.
 - The stage draws one effect per tick, so two on screen take turns.
 - The blur shown until an effect has drawn is its Archive thumb. The built HTML
   carries the same one, so keep `index.html` and `Screen` in step.

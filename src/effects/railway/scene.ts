@@ -3,8 +3,8 @@ import { breathe } from "@/lib/breathe"
 import { compileAhead, openRenderer } from "../three/ahead"
 import type { ThreeScene } from "../three/bridge"
 import type { FrameInputs } from "../types"
-import { buildGround, runs, TUNNEL } from "./ground"
-import { LINES, pointOn, type Stretch, type Way } from "./layout"
+import { buildGround } from "./ground"
+import { LINES, pointOn, TUNNEL, type Stretch, type Way } from "./layout"
 import { dress, LAND, SQUEEZE } from "./look"
 import { createLens } from "./post"
 import { buildScenery, Kit } from "./scenery"
@@ -264,7 +264,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
     const k = 1000 / Math.min(size[0], size[1])
     return Math.hypot((c.x * 0.5 + 0.5 - mouse.x) * size[0], (0.5 - c.y * 0.5 - mouse.y) * size[1]) * k
   }
-  const tunnels: Record<Way, [number, number][]> = { lake: runs("lake", TUNNEL), viaduct: runs("viaduct", TUNNEL) }
+  const tunnels: Record<Way, [number, number][]> = { lake: ground.runs("lake", TUNNEL), viaduct: ground.runs("viaduct", TUNNEL) }
 
   let speed = CRUISE
   let grab: number | null = null // how far behind the nose the hand has hold

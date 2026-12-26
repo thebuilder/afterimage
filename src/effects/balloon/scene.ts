@@ -1,6 +1,6 @@
 import * as THREE from "three"
-import { breathe } from "@/lib/breathe"
-import { compileAhead, openRenderer, type Pass } from "../three/ahead"
+import { breathe, meanwhile } from "@/lib/breathe"
+import { compileAhead, openRenderer, pen, type Pass } from "../three/ahead"
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
@@ -736,7 +736,7 @@ function envelopeTexture() {
   const W = 2048, ROW = 256
   c.width = W
   c.height = ROW * DESIGNS.length
-  const g = c.getContext("2d")!
+  const g = pen(c)
   DESIGNS.forEach((cols, d) => {
     const y0 = d * ROW
     const gores = 24
@@ -826,7 +826,7 @@ function envelopeGeometry() {
 function wickerTexture() {
   const c = document.createElement("canvas")
   c.width = c.height = 256
-  const g = c.getContext("2d")!
+  const g = pen(c)
   g.fillStyle = "#2c1a0c"
   g.fillRect(0, 0, 256, 256)
   // Willow, over and under upright stakes, each rod its own colour.
@@ -1253,7 +1253,7 @@ export default async function createBalloon(canvas: HTMLCanvasElement): Promise<
       /** The first placement, read back without waiting on the GPU. */
       async settle(cx: number, cz: number) {
         this.update(cx, cz, true)
-        await asked
+        if (asked) await meanwhile(asked)
       },
       /**
        * Re-place only when the camera has moved a whole cell. The list comes

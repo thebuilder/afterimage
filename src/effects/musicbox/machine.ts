@@ -5,6 +5,7 @@ import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.j
 import { BRUSHED, finish, LAPPED, PERLAGE, RINGING, TURNED, VELVET, WOOD, WORN } from "./metal"
 import { NOTES, STEPS, TEETH } from "./tune"
 import { BACK_Z, BED_Y, COMB_BACK, COMB_Y, CRANK, FLOOR_Y, HALF, PIN, PINION_N, PINION_R, PITCH, R, RATIO, TIP_Z, toothLen, toothX, WHEEL_N, WHEEL_R, WHEEL_X } from "./layout"
+import { pen } from "../three/ahead"
 
 /** The movement in its box. Everything that turns is moved by `pose`. */
 export async function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
@@ -193,7 +194,7 @@ export async function buildMachine(scene: THREE.Scene, env: THREE.Texture) {
   const words = document.createElement("canvas")
   words.width = 2048
   words.height = 256
-  const g2 = words.getContext("2d")!
+  const g2 = pen(words)
   g2.textAlign = "center"
   g2.textBaseline = "middle"
   await breathe()

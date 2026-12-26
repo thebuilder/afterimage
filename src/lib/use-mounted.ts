@@ -4,17 +4,25 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 const STILL_MS = 160
 /** A screen has to stay in view this long to be built, so a dash through the feed builds none. */
 const STAY_MS = 120
-/** After everything has settled, wait this long before starting on a neighbour. */
-const LULL_MS = 250
+/** How many screens hold an effect at once. Each 3D scene is 50 to 180MB of graphics memory. */
+const MOST = 4
+/** How many screens past those are warmed. */
+const WARM = 4
+
+/** The screens to have ready, soonest needed first: this one, the next two, the one before. */
+const wanted = (active: number, heading: number, count: number) =>
+  [active, active + heading, active + 2 * heading, active - heading].slice(0, MOST).filter((i) => i >= 0 && i < count)
 
 /**
  * Which screens of the feed hold a live effect.
  *
  * Building an effect takes the GPU, and some of the page's time, wherever it
- * is done. So it is done when nobody can feel it: the screen in view comes
- * first and gets the machine to itself, and its neighbours follow one at a
- * time, the next one along first, while the feed is at rest. Screens left
- * behind are taken down at rest too.
+ * is done, and a 3D scene can need seconds of both on a phone. So it is done
+ * well before anyone gets there. The screen in view comes first and gets the
+ * machine to itself. Then the next two in the direction of travel and the one
+ * behind, one at a time, starting as soon as the feed is at rest. When those
+ * stand, the ones further along are warmed. What is left behind goes only when
+ * its place is needed, so turning round finds it still there.
  */
 export function useMounted({
   active,
@@ -22,6 +30,7 @@ export function useMounted({
   feed,
   drawn,
   held,
+  warm,
 }: {
   active: number
   count: number
@@ -30,6 +39,8 @@ export function useMounted({
   drawn: ReadonlySet<number>
   /** Change nothing for now: something else has the page's attention. */
   held: boolean
+  /** Prepare a screen that is still too far off to hold an effect. */
+  warm: (index: number) => Promise<void>
 }): readonly [ReadonlySet<number>, (index: number) => void] {
   const [mounted, setMounted] = useState<ReadonlySet<number>>(() => new Set([active]))
   const [still, setStill] = useState(true)
@@ -68,17 +79,30 @@ export function useMounted({
 
   useEffect(() => {
     if (!still || held || !here) return
-    const isNear = (i: number) => Math.abs(i - active) <= 1
-    const busy = [...mounted].some((i) => isNear(i) && !drawn.has(i))
-    const next = [active + heading.current, active - heading.current].find((i) => i >= 0 && i < count && !mounted.has(i))
-    const left = [...mounted].some((i) => !isNear(i))
-    if (!left && (busy || next === undefined)) return
-    const timer = window.setTimeout(() => {
-      const keep = [...mounted].filter(isNear)
-      setMounted(new Set(busy || next === undefined ? keep : [...keep, next]))
-    }, LULL_MS)
-    return () => window.clearTimeout(timer)
-  }, [still, held, here, active, mounted, drawn, count])
+    const want = wanted(active, heading.current, count)
+    const inReach = (i: number) => Math.abs(i - active) <= 2
+    const next = want.find((i) => !mounted.has(i))
+    const isBusy = want.some((i) => mounted.has(i) && !drawn.has(i))
+    const add = isBusy ? undefined : next
+    const keep = [...mounted].filter((i) => want.includes(i) || (inReach(i) && add === undefined))
+    if (add !== undefined) keep.push(add)
+    if (add !== undefined || keep.length < mounted.size) {
+      const timer = window.setTimeout(() => setMounted(new Set(keep)))
+      return () => window.clearTimeout(timer)
+    }
+    if (isBusy) return
+    let over = false
+    const warmOn = async () => {
+      for (let n = 3; n < 3 + WARM && !over; n++) {
+        const i = active + n * heading.current
+        if (i >= 0 && i < count) await warm(i)
+      }
+    }
+    warmOn().catch(() => {})
+    return () => {
+      over = true
+    }
+  }, [still, held, here, active, mounted, drawn, count, warm])
 
   return [mounted, mount]
 }

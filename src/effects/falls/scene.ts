@@ -1,10 +1,12 @@
 import * as THREE from "three"
-import { breathe } from "@/lib/breathe"
+import { breathe, meanwhile } from "@/lib/breathe"
 import { compileAhead, openRenderer } from "../three/ahead"
 import type { FrameInputs } from "../types"
 import type { ThreeScene } from "../three/bridge"
 import { smoothOut } from "../three/smooth"
-import { buildCave, FLOOR_N, floorGrid } from "./cave"
+import { buildCave, type Baked } from "./cave"
+import loadCave from "./cave.bake.ts?baked"
+import { FLOOR_N } from "./shape"
 import { BG_RECT, EYE, HEIGHT_FRAG, VALLEY_FRAG } from "./valley"
 import { CURTAIN_FRAG, CURTAIN_VERT, DROP_FRAG, DROP_VERT, HALF_W, LIP, POOL_FRAG, SHAFT_FRAG, SIM_FRAG, SPLASH_FRAG } from "./water"
 
@@ -130,9 +132,8 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
 
   await breathe()
   // The floor's height, for the pool: depth, ripples round the stones and their reflections.
-  const floor = await floorGrid()
-  await breathe()
-  const floorTex = new THREE.DataTexture(Uint16Array.from(floor, THREE.DataUtils.toHalfFloat), FLOOR_N, FLOOR_N, THREE.RedFormat, THREE.HalfFloatType)
+  const baked = await meanwhile(loadCave<Baked>())
+  const floorTex = new THREE.DataTexture(Uint16Array.from(baked.floor, THREE.DataUtils.toHalfFloat), FLOOR_N, FLOOR_N, THREE.RedFormat, THREE.HalfFloatType)
   floorTex.magFilter = floorTex.minFilter = THREE.LinearFilter
   floorTex.needsUpdate = true
 
@@ -147,7 +148,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
     uHalf: { value: new THREE.Vector2(640, 400) },
   }
 
-  const disposeCave = await buildCave(scene, U, floor)
+  const disposeCave = await buildCave(scene, U, baked)
   const geos: THREE.BufferGeometry[] = []
   const add = (g: THREE.BufferGeometry, frag: string) => {
     const m = new THREE.ShaderMaterial({ vertexShader: CURTAIN_VERT, fragmentShader: frag, uniforms: U })
@@ -270,7 +271,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
       ])
       while (tile < TILES) {
         drawValley(2)
-        await new Promise((r) => setTimeout(r, 16))
+        await meanwhile(new Promise((r) => setTimeout(r, 16)))
       }
       renderer.setRenderTarget(null)
     },
