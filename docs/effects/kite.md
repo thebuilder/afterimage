@@ -11,6 +11,8 @@
 
 A dual-line kite is just a point on a sphere round your hands with a heading: speed comes from where it is in the wind window, and steering only turns the heading.
 
+The rim of the wind window never turns the kite against the hand. Speed out of the window dies away there, a pull brings the kite round quicker while it points outward and lets it run once it points back in, so no corner can hold it, whichever way it is steered. (It used to push the heading at the sides and overhead, and where two rims met the pushes cancelled out and pinned it for good, the idle flyer too.) Check `fly()` from every place and heading against constant steers before changing it. A held turn is let out a little while the kite heads the way the hand points, so its loops travel that way across the sky. The grip follows the hand past full lock, so moving back turns the kite back at once.
+
 The camera picks its own pitch and yaw from the kite, then is pushed just enough to keep the kite inside the middle of the frame, so loops near the edge of the window never leave the picture.
 
 - start · a sail of ripstop panels painted on a canvas, carbon spars, a rippled beach heightfield, 7000 marram blades in clumps, a groyne, cumulus ray marched into a panorama, one static shadow map from the sun

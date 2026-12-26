@@ -1055,6 +1055,8 @@ void main() {
   let size: [number, number] = [0, 0]
   let shown = 0
   let wasPressed = false
+  /** Where the hand came down, and the point it steers from. */
+  let downX = 0.5
   let pressX = 0.5
   let pressT = 0
   let lastInput = -99
@@ -1106,6 +1108,13 @@ void main() {
       }
       position.needsUpdate = aNext.needsUpdate = true
     })
+  }
+
+  /** How far the camera may be behind the kite: free at first, then held short of `room`. */
+  function trail(behind: number, room: number) {
+    const over = Math.abs(behind) - room * 0.55
+    if (over <= 0) return behind
+    return Math.sign(behind) * room * (0.55 + 0.45 * Math.tanh(over / (room * 0.45)))
   }
 
   function resize(w: number, h: number) {
@@ -1162,7 +1171,7 @@ void main() {
         first = false
         for (let i = 0; i < 240; i++) {
           simT += 1 / 60
-          stepWorld(1 / 60, simT - 4, autopilot(f, simT - 4), 0)
+          stepWorld(1 / 60, simT - 4, autopilot(f), 0)
         }
         renderer.shadowMap.needsUpdate = true
       }
@@ -1171,18 +1180,22 @@ void main() {
       // hold for power; a quick tap is a tug.
       const pressed = inputs.pressed ?? false
       if (pressed && !wasPressed) {
-        pressX = inputs.mouse[0]
+        pressX = downX = inputs.mouse[0]
         pressT = t
       }
-      if (!pressed && wasPressed && t - pressT < 0.25 && Math.abs(inputs.mouse[0] - pressX) < 0.02) tug = 1
+      if (!pressed && wasPressed && t - pressT < 0.25 && Math.abs(inputs.mouse[0] - downX) < 0.02) tug = 1
       wasPressed = pressed
-      if (pressed || (inputs.pointer ?? 0) > 0.05) lastInput = t
+      if (pressed) lastInput = t
       let steer = 0
       let pull = 0
       if (pressed) {
-        steer = THREE.MathUtils.clamp((inputs.mouse[0] - pressX) * 5.5, -1, 1)
+        // Full lock is a thumb's travel. Past that the grip comes along with the
+        // hand, so moving back turns the kite back at once.
+        const reach = Math.min(0.18, 130 / w)
+        pressX = THREE.MathUtils.clamp(pressX, inputs.mouse[0] - reach, inputs.mouse[0] + reach)
+        steer = (inputs.mouse[0] - pressX) / reach
         pull = Math.min(1, (t - pressT) / 0.3)
-      } else if (t - lastInput > 3.5) steer = autopilot(f, t)
+      } else if (t - lastInput > 3.5) steer = autopilot(f)
       tug *= Math.exp(-dt * 3)
       pull = Math.max(pull, tug)
 
@@ -1211,7 +1224,12 @@ void main() {
       const pitchK = Math.min(Math.max(pitch, elev - vh * 0.62), vh * (0.70 + 0.1 * tall))
       look.set(Math.sin(yaw) * Math.cos(pitchK), Math.sin(pitchK), -Math.cos(yaw) * Math.cos(pitchK)).multiplyScalar(30).add(camera.position)
       lookS.lerp(look, 1 - Math.exp(-dt * 4))
-      camera.lookAt(lookS)
+      // The camera trails a fast kite, but never so far that a wing is cut off.
+      tmp.subVectors(lookS, camera.position)
+      const lookAz = az - trail(az - Math.atan2(tmp.x, -tmp.z), Math.max(0.05, hh - 0.19))
+      const lookUp = elev - trail(elev - Math.atan2(tmp.y, Math.hypot(tmp.x, tmp.z)), vh - 0.17)
+      tmp.set(Math.sin(lookAz) * Math.cos(lookUp), Math.sin(lookUp), -Math.cos(lookAz) * Math.cos(lookUp))
+      camera.lookAt(tmp.add(camera.position))
       camera.updateMatrixWorld()
       for (const tl of tails) tl.draw(t, camera.position)
       ;(oceanMat.uniforms.uCam.value as THREE.Vector3).copy(camera.position)
