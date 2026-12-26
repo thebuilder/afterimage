@@ -37,10 +37,10 @@ type Hue = keyof typeof GLASS
 type Kind = Exclude<keyof typeof CUTS, "shard"> | "shard" | "bead" | "ring" | "ball"
 /** layer, kind, colour, size against the cell, where, how far turned. */
 const HANDFUL: readonly (readonly [number, Kind, Hue, number, number, number, number])[] = [
-  [0, "shard", "sky", 0.7, 0.1, 0.2, 0],
-  [0, "shard", "rose", 0.66, -0.5, -0.4, 1],
-  [0, "shard", "sea", 0.56, -0.2, 0.9, 3],
-  [0, "shard", "amber", 0.44, -0.9, 0.1, 3],
+  [0, "shard", "sky", 0.55, 0.1, 0.2, 0],
+  [0, "shard", "rose", 0.5, -0.5, -0.4, 1],
+  [0, "shard", "sea", 0.42, -0.2, 0.9, 3],
+  [0, "shard", "amber", 0.34, -0.9, 0.1, 3],
   [1, "round", "ruby", 0.56, 0, 0, 0.3],
   [1, "baguette", "cobalt", 0.36, 0.8, -0.3, 1.2],
   [1, "triangle", "amber", 0.42, -0.7, -0.4, 0.5],
@@ -180,6 +180,8 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   const spot = new THREE.Vector2()
   const euler = new THREE.Euler()
   let size: readonly [number, number] = [0, 0]
+  /** The hand, eased a little: touches arrive less evenly than frames do. */
+  const hand = new THREE.Vector2()
   let held = false
   let travelled = 0
   let shown = 0
@@ -266,13 +268,13 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
     placed.forEach((p, i) => {
       const b = tumble.pieces[i]
       // It tumbles on a flat floor; the globe is round. Out towards the corners everything is a little closer together.
-      pull.set(b.x, b.y, LAYERS[p.layer])
+      pull.set(b.at.x, b.at.y, LAYERS[p.layer])
       const near = LAYERS[p.layer] / pull.length()
       p.uSize.value = p.size * near ** 1.4
       pull.normalize()
       p.uPos.value.copy(pull).multiplyScalar(LAYERS[p.layer] + b.lift)
       q.setFromUnitVectors(OUT, pull)
-      p.uRot.value.setFromMatrix4(home.makeRotationFromQuaternion(q).multiply(m4.makeRotationFromEuler(euler.set(b.lean.x, b.lean.y, b.turn, "XYZ"))))
+      p.uRot.value.setFromMatrix4(home.makeRotationFromQuaternion(q).multiply(m4.makeRotationFromEuler(euler.set(b.lean.x, b.lean.y, b.at.z, "XYZ"))))
     })
   }
   // Let it settle before anyone looks.
@@ -300,11 +302,13 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
       if (pressed) {
         if (!held) {
           grip(x, y, from)
+          hand.set(x, y)
           travelled = 0
           armed = true
           sound.wake()
         } else {
-          grip(x, y, to)
+          hand.lerp(spot.set(x, y), 1 - Math.exp(-dt * 38))
+          grip(hand.x, hand.y, to)
           const a = from.angleTo(to)
           travelled += a
           q.setFromUnitVectors(from, to)

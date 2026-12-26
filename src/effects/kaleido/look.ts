@@ -67,7 +67,7 @@ float groove(vec2 q) {
   return l * 6.2832;
 }
 float engraved(vec2 q, float w) {
-  return cos(groove(q)) * (1.0 - smoothstep(0.25, 0.7, w * 70.0)) * smoothstep(0.03, 0.12, length(q - ROSE));
+  return cos(groove(q)) * (1.0 - smoothstep(0.14, 0.42, w * 70.0)) * smoothstep(0.03, 0.12, length(q - ROSE));
 }
 // The core glows from the middle of each face, a little less towards the mirrors. w: the size of a pixel on it.
 vec3 core(vec2 q, float w) {
@@ -180,7 +180,7 @@ void main() {
   // Whatever is still bouncing about inside comes out as the glass's own colour.
   got += left * exp(-uSoak * way) * 0.25;
   // Polished by hand, so no facet is quite flat and a reflection has an edge and a slope.
-  vec3 world = vCell * (uRot * reflect(v, normalize(vN + (vPos - vN * dot(vPos, vN)) * 0.12 + (face - vN) * 0.5)));
+  vec3 world = vCell * (uRot * reflect(v, normalize(vN + (vPos - vN * dot(vPos, vN)) * 0.12 + (face - vN) * 0.12)));
   // At the rim the lamp is behind the stones, and they glow of themselves.
   float rim = 1.0 - max(dot(vUp, -(vCell * (uRot * v))), 0.0);
   got += exp(-uSoak * uSize * 0.8) * 0.4 * rim * rim;
