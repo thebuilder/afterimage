@@ -26,6 +26,7 @@ export const THREE_SCENES = {
   honey: "src/effects/honey/scene.ts",
   musicbox: "src/effects/musicbox/scene.ts",
   railway: "src/effects/railway/scene.ts",
+  kaleido: "src/effects/kaleido/scene.ts",
 }
 
 async function bundle(id) {

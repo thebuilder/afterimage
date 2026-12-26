@@ -115,6 +115,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 66 | **Slow Pour** | three.js breakfast: honey as a thick film flowing on a height field of waffles and plate, ray marched with refraction and absorption by depth, drips that swell and creep as they are fed, a thread that lags and coils under the dipper | warmth, pour |
 | 67 | **Silent Night** | three.js music box: the carol as pins on a brass cylinder that lift and slip the teeth of a steel comb, a gear train you can crank by hand, metals that trace reflections of the machine itself, tufted velvet, tones synthesized from the partials of a clamped steel bar | volume, pace |
 | 68 | **Branch Line** | three.js model railway on a table: a train you push by hand along two routes through an alpine valley, land cut and filled around the track, stone viaducts, steel truss, layered limestone crags, planar lake reflection, signal lamps, steam and synthesized railway sounds | volume, pace |
+| 69 | **Three Mirrors** | three.js kaleidoscope: three leaning mirrors make 120 pictures of one cell of loose cut glass, closing into a globe; stones traced from plane to plane with absorption and dispersion, a small rigid body simulation in three layers, glowing enamel core, its pattern thrown on the wall, synthesized glass sounds | volume, pace |
 
 ## Copy
 
@@ -223,7 +224,7 @@ npm run typecheck           # tsc -b --noEmit
 npm run lint                # oxlint
 npm run build               # tsc -b && vite build
 npm run check:browser       # mounts every effect in real Chromium WebGPU
-npm run check:registry      # registry invariants: "68 effects checked, 0 problems"
+npm run check:registry      # registry invariants: "69 effects checked, 0 problems"
 npm run check:wgsl          # every .wgsl file: "27 shaders checked, 0 failing"
 ```
 

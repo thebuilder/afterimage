@@ -1841,6 +1841,25 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./railway/scene").then((m) => m.default), threeBlit, [0.42, 0.55, 0.64]),
   },
+  {
+    id: "kaleido",
+    touch: "drag",
+    sound: true,
+    name: "Three Mirrors",
+    published: "2026-12-26",
+    category: "Kaleidoscope",
+    tagline: "A handful of cut glass that three mirrors turn into a globe.",
+    summary: "A handful of cut glass, made into a globe by three mirrors. Turn it and the pieces fall into a new pattern, or tap to make them jump.",
+    techniques: ["three.js", "mirror symmetry", "traced refraction", "instancing", "rigid body simulation", "sound synthesis"],
+    source: "src/effects/kaleido",
+    accent: "#ffb020",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("pace", "Pace", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./kaleido/scene").then((m) => m.default), threeBlit, [0.93, 0.68, 0.2]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
