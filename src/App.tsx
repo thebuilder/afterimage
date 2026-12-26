@@ -12,6 +12,7 @@ import type { HeroEffect } from "@/effects/types"
 import { acquireGpu, onGpuLost, type GpuStatus } from "@/lib/gpu"
 import { photograph, warmEffect } from "@/lib/stage"
 import { thumbUrl } from "@/lib/thumb"
+import { useFullscreen, useHeld } from "@/lib/use-fullscreen"
 import { useLanding } from "@/lib/use-landing"
 import { useMounted } from "@/lib/use-mounted"
 import { cn, prefersReducedMotion } from "@/lib/utils"
@@ -54,6 +55,9 @@ const isModifiedClick = (ev: React.MouseEvent) =>
 
 /** The name an Archive tile and its screen share across a view transition. */
 const CARD_TRANSITION = "archive-card"
+
+/** About how long the feed takes to scroll to a screen it was sent to. */
+const STEP_MS = 600
 
 /** Resolve once `done()` holds, checked every 16ms, or after `ms` regardless. */
 const until = (done: () => boolean, ms: number) =>
@@ -107,7 +111,12 @@ export default function App() {
   const [tweaks, setTweaks] = useState<Record<string, Record<string, number>>>({})
   const [muted, setMuted] = useState(false)
   const [running, setRunning] = useState(true)
-  const [chrome, setChrome] = useState(true)
+  // Fullscreen is the picture alone: no interface, and a feed that holds still,
+  // so that every touch is the effect's.
+  const [full, setFull] = useState(false)
+  const byKeyboard = useRef(false)
+  const fullButton = useRef<HTMLButtonElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   // The one small card over the picture. They share a corner, so one at a time.
   const [panel, setPanel] = useState<"tune" | "info" | null>(null)
   const togglePanel = useCallback((p: "tune" | "info") => setPanel((v) => (v === p ? null : p)), [])
@@ -138,6 +147,20 @@ export default function App() {
   const effect = FEED[active]
 
   useLanding(feedRef)
+
+  const enterFull = useCallback(() => {
+    byKeyboard.current = fullButton.current?.matches(":focus-visible") ?? false
+    setPanel(null)
+    setFull(true)
+  }, [])
+  const leaveFull = useCallback(() => setFull(false), [])
+  useFullscreen(full, leaveFull)
+  useHeld(full, feedRef)
+  // The button that opened it is out of reach meanwhile, so whoever pressed it
+  // by keyboard is taken to the one that closes it, and back.
+  useEffect(() => {
+    if (byKeyboard.current) (full ? closeButton : fullButton).current?.focus()
+  }, [full])
 
   // Building effects while someone is browsing is what made the Archive stutter,
   // so while it is open only the one they choose is built, by `mount`.
@@ -199,12 +222,21 @@ export default function App() {
     document.title = active === 0 ? BASE_TITLE : `${effect.name} | Afterimage`
   }, [active, effect.name])
 
+  // Where the feed was last sent, and when.
+  const sent = useRef({ to: initial, at: Number.NEGATIVE_INFINITY })
   const goTo = useCallback((index: number, smooth = true) => {
     const i = Math.max(0, Math.min(FEED.length - 1, index))
+    sent.current = { to: i, at: performance.now() }
     sections.current[i]?.scrollIntoView({
       behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant",
     })
   }, [])
+
+  /** One screen on or back. Pressed again on the way there, it counts from where the feed is going. */
+  const step = useCallback(
+    (by: 1 | -1) => goTo((performance.now() - sent.current.at < STEP_MS ? sent.current.to : active) + by),
+    [active, goTo]
+  )
 
   /** What lies over the picture on the current screen: its title and the controls. */
   const overlay = useCallback(
@@ -339,32 +371,34 @@ export default function App() {
       // Sliders keep their own keys.
       if (target?.closest("input, textarea, select")) return
       const key = ev.key.toLowerCase()
-      if (ev.key === "ArrowDown" || key === "j") {
+      const by = ev.key === "ArrowDown" || key === "j" ? 1 : ev.key === "ArrowUp" || key === "k" ? -1 : 0
+      if (by) {
         ev.preventDefault()
-        goTo(active + 1)
-      } else if (ev.key === "ArrowUp" || key === "k") {
-        ev.preventDefault()
-        goTo(active - 1)
+        // Held down, a key goes one screen at a time.
+        if (ev.repeat) goTo(active + by)
+        else step(by)
       } else if (ev.key === " " && !target?.closest("button, a")) {
         ev.preventDefault()
         setRunning((r) => !r)
-      } else if (key === "h") setChrome((v) => !v)
-      else if (key === "t") togglePanel("tune")
+      } else if (key === "m") setMuted((v) => !v)
+      else if (key === "f") {
+        if (full) leaveFull()
+        else if (!ev.repeat) enterFull()
+      } else if (full) {
+        // Only where the browser is not in fullscreen itself; there Escape is its own.
+        if (ev.key === "Escape") leaveFull()
+      } else if (key === "t") togglePanel("tune")
       else if (key === "i") togglePanel("info")
-      else if (key === "m") setMuted((v) => !v)
       else if (key === "a" || ev.key === "/") {
         ev.preventDefault()
         openArchive()
       }
       else if (ev.key === "?") setAboutOpen(true)
-      else if (ev.key === "Escape") {
-        setPanel(null)
-        setChrome(true)
-      }
+      else if (ev.key === "Escape") setPanel(null)
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [active, goTo, modalOpen, openArchive, togglePanel])
+  }, [active, enterFull, full, goTo, leaveFull, modalOpen, openArchive, step, togglePanel])
 
   if (status.state === "unsupported") return <Unsupported reason={status.reason} />
 
@@ -374,6 +408,7 @@ export default function App() {
         aria-label="Experiments, newest first"
         // A drag on the feed steers the effect; it should never select the title.
         className="feed select-none"
+        data-held={full ? "" : undefined}
         ref={feedRef}
       >
         {FEED.map((e, i) => (
@@ -393,7 +428,7 @@ export default function App() {
             }}
             // The Archive covers the whole screen, so the feed rests under it.
             running={running && !archiveOpen}
-            showCopy={chrome}
+            showCopy={!full}
             yieldCopy={panel !== null}
           />
         ))}
@@ -404,9 +439,9 @@ export default function App() {
         ref={chromeRef}
         className={cn(
           "pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-300",
-          chrome ? "opacity-100" : "opacity-0"
+          full ? "opacity-0" : "opacity-100"
         )}
-        inert={!chrome}
+        inert={full}
       >
         <header className="flex items-start justify-between gap-4 p-4 sm:p-6">
           <a
@@ -421,7 +456,7 @@ export default function App() {
             <Mark />
             <span className="font-medium text-sm tracking-tight">Afterimage</span>
           </a>
-          <nav className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
+          <nav className="pointer-events-auto flex items-center gap-1 max-[24rem]:gap-0 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
             <TextButton
               onClick={openArchive}
               onFocus={() => warmArchive(WALL_ITEMS, active)}
@@ -435,7 +470,7 @@ export default function App() {
 
         <Rail active={active} onGo={goTo} />
 
-        <div className="absolute right-4 bottom-4 flex flex-col items-end gap-2 sm:right-6 sm:bottom-6">
+        <div className="absolute inset-x-4 bottom-4 flex flex-col items-end gap-2 sm:inset-x-6 sm:bottom-6">
           {panel === "info" ? <InfoPanel effect={effect} /> : null}
           {panel === "tune" ? (
             <TunePanel
@@ -445,53 +480,57 @@ export default function App() {
               onReset={() => setTweaks((prev) => ({ ...prev, [effect.id]: {} }))}
             />
           ) : null}
-          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
-            <PillButton
-              aria-expanded={panel === "tune"}
-              onClick={() => togglePanel("tune")}
-              pressed={panel === "tune"}
-            >
-              Tune
-            </PillButton>
-            <PillButton
-              aria-expanded={panel === "info"}
-              onClick={() => togglePanel("info")}
-              pressed={panel === "info"}
-            >
-              Info
-            </PillButton>
-            {effect.sound ? (
+          {/* On a phone the two stand in the corners, the arrows by the left thumb. */}
+          <div className="flex w-full justify-between gap-2 sm:justify-end">
+            <Arrows active={active} nudge={!scrolled} onStep={step} />
+            <div className="pointer-events-auto flex items-center gap-1 max-[24rem]:gap-0 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
               <PillButton
-                aria-label={muted ? "Sound off" : "Sound on"}
-                aria-pressed={!muted}
-                onClick={() => setMuted((v) => !v)}
-                title={muted ? "Sound off (M)" : "Sound on (M)"}
+                aria-expanded={panel === "tune"}
+                onClick={() => togglePanel("tune")}
+                pressed={panel === "tune"}
               >
-                {muted ? <MutedIcon /> : <SoundIcon />}
+                Tune
               </PillButton>
-            ) : null}
-            <PillButton
-              aria-label={running ? "Pause" : "Play"}
-              onClick={() => setRunning((r) => !r)}
-            >
-              {running ? <PauseIcon /> : <PlayIcon />}
-            </PillButton>
-            <PillButton aria-label="Hide interface" onClick={() => setChrome(false)}>
-              <HideIcon />
-            </PillButton>
+              <PillButton
+                aria-expanded={panel === "info"}
+                onClick={() => togglePanel("info")}
+                pressed={panel === "info"}
+              >
+                Info
+              </PillButton>
+              {effect.sound ? (
+                <PillButton
+                  aria-label={muted ? "Sound off" : "Sound on"}
+                  aria-pressed={!muted}
+                  onClick={() => setMuted((v) => !v)}
+                  title={muted ? "Sound off (M)" : "Sound on (M)"}
+                >
+                  {muted ? <MutedIcon /> : <SoundIcon />}
+                </PillButton>
+              ) : null}
+              <PillButton
+                aria-label={running ? "Pause" : "Play"}
+                onClick={() => setRunning((r) => !r)}
+              >
+                {running ? <PauseIcon /> : <PlayIcon />}
+              </PillButton>
+              <PillButton aria-label="Fullscreen" onClick={enterFull} ref={fullButton} title="Fullscreen (F)">
+                <FullscreenIcon />
+              </PillButton>
+            </div>
           </div>
-        </div>
+        </div>      </div>
 
-        <ScrollHint onClick={() => goTo(1)} visible={!scrolled && FEED.length > 1} />
-      </div>
-
-      {!chrome ? (
+      {full ? (
         <button
-          className="meta fixed right-4 bottom-4 z-20 rounded-full border border-line bg-glass px-3 py-2 text-fg/80 backdrop-blur-md transition-colors hover:text-fg"
-          onClick={() => setChrome(true)}
+          aria-label="Close fullscreen"
+          className="settle fixed top-4 right-4 z-20 grid size-11 place-items-center rounded-full border border-line text-fg backdrop-blur-md sm:top-6 sm:right-6"
+          onClick={leaveFull}
+          ref={closeButton}
+          title="Close fullscreen (F)"
           type="button"
         >
-          Show UI · H
+          <CloseIcon />
         </button>
       ) : null}
 
@@ -673,22 +712,43 @@ function Rail({ active, onGo }: { active: number; onGo: (i: number) => void }) {
   )
 }
 
-function ScrollHint({ visible, onClick }: { visible: boolean; onClick: () => void }) {
+/**
+ * One screen up or down, for whoever has not found out that the feed scrolls.
+ * Until it has moved once, the way on dips now and then.
+ */
+function Arrows({ active, nudge, onStep }: { active: number; nudge: boolean; onStep: (by: 1 | -1) => void }) {
   return (
-    <button
-      className={cn(
-        "meta pointer-events-auto absolute bottom-6 left-1/2 hidden h-10 -translate-x-1/2 items-center gap-2 rounded-full border border-line bg-glass px-4 text-fg/80 backdrop-blur-md transition-opacity duration-500 hover:text-fg lg:flex",
-        visible ? "opacity-100" : "pointer-events-none opacity-0"
-      )}
-      onClick={onClick}
-      tabIndex={visible ? 0 : -1}
-      type="button"
+    <nav
+      aria-label="Previous and next"
+      className="pointer-events-auto flex items-center gap-1 max-[24rem]:gap-0 rounded-full border border-line bg-glass p-1 backdrop-blur-md"
     >
-      Scroll for older
-      <svg aria-hidden className="size-3 animate-bounce" fill="none" viewBox="0 0 12 12">
-        <path d="M6 1v10M2 7l4 4 4-4" stroke="currentColor" />
-      </svg>
-    </button>
+      {([-1, 1] as const).map((by) => {
+        const next = by === 1
+        // Not `disabled`, which would drop the keyboard's place on arriving at the end.
+        const end = active === (next ? FEED.length - 1 : 0)
+        return (
+          <PillButton
+            aria-disabled={end || undefined}
+            aria-label={next ? "Next" : "Previous"}
+            className={end ? "pointer-events-none opacity-35" : undefined}
+            key={by}
+            onClick={() => onStep(by)}
+            title={next ? "Next (↓)" : "Previous (↑)"}
+          >
+            <svg
+              aria-hidden
+              className={cn("size-3.5", next && nudge && "nudge")}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+              viewBox="0 0 14 14"
+            >
+              <path d={next ? "M7 1.5v11M2.5 8 7 12.5 11.5 8" : "M7 12.5v-11M2.5 6 7 1.5 11.5 6"} />
+            </svg>
+          </PillButton>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -776,7 +836,7 @@ function PillButton({
   return (
     <button
       className={cn(
-        "meta flex h-8 min-w-8 items-center justify-center rounded-full px-3 transition-colors",
+        "meta flex h-8 min-w-8 items-center justify-center rounded-full px-3 transition-colors max-[24rem]:px-2",
         pressed ? "bg-fg text-bg" : "text-fg/80 hover:bg-fg/10 hover:text-fg",
         className
       )}
@@ -789,7 +849,7 @@ function PillButton({
 function TextButton(props: React.ComponentProps<"button">) {
   return (
     <button
-      className="meta flex h-8 items-center gap-1.5 rounded-full px-3 text-fg/80 transition-colors hover:bg-fg/10 hover:text-fg"
+      className="meta flex h-8 items-center gap-1.5 rounded-full px-3 max-[24rem]:px-2 text-fg/80 transition-colors hover:bg-fg/10 hover:text-fg"
       type="button"
       {...props}
     />
@@ -1065,7 +1125,7 @@ const KEYS: ReadonlyArray<readonly [string, string]> = [
   ["Sound on / off", "M"],
   ["Archive and search", "A  or  /"],
   ["Pause", "Space"],
-  ["Hide interface", "H"],
+  ["Fullscreen", "F"],
   ["This page", "?"],
 ]
 
@@ -1086,7 +1146,8 @@ function About({ open, onClose }: { open: boolean; onClose: () => void }) {
         </p>
         {mouse ? null : (
           <p className="mt-4 max-w-2xl text-dim leading-relaxed">
-            A quick flick up or down moves to the next picture.
+            A quick flick up or down moves to the next picture. Fullscreen holds the page still, so
+            every touch goes to the picture.
           </p>
         )}
         <p className="mt-4 max-w-2xl text-dim leading-relaxed">
@@ -1154,9 +1215,15 @@ const MutedIcon = () => (
   </svg>
 )
 
-const HideIcon = () => (
+const FullscreenIcon = () => (
   <svg aria-hidden className="size-3.5" fill="none" stroke="currentColor" viewBox="0 0 14 14">
     <path d="M1 1h4M1 1v4M13 1H9M13 1v4M1 13h4M1 13V9M13 13H9M13 13V9" />
+  </svg>
+)
+
+const CloseIcon = () => (
+  <svg aria-hidden className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.25" viewBox="0 0 14 14">
+    <path d="M1.5 1.5l11 11M12.5 1.5l-11 11" />
   </svg>
 )
 

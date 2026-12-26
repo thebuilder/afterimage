@@ -15,9 +15,10 @@ ready before you swipe to it. A blur of the effect's picture stands in if it is
 not. Everything further away is a
 flat gradient in its accent colour, so the feed can grow to a year of daily
 effects without a year of GPU surfaces. The interface stays at the
-edges: a wordmark, Archive and About at the top, and a small pill at the bottom
-right with Tune (the controls, collapsed by default), Info, pause and
-hide.
+edges: a wordmark, Archive and About at the top, and at the bottom the arrows to
+the previous and next screen beside a small pill with Tune (the controls,
+collapsed by default), Info, pause and fullscreen. Fullscreen leaves the picture
+and a close button, and holds the feed still so that every touch is the effect's.
 
 The page is deliberately quiet about how any of it works. A visitor gets the
 image, its name, two short sentences behind Info and up to three controls. The

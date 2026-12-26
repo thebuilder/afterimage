@@ -68,6 +68,59 @@
   &[data-moving] canvas {
     touch-action: pan-y !important;
   }
+  /* In fullscreen it holds still, and every touch is the effect's. */
+  &[data-held] {
+    overflow: hidden;
+    & canvas {
+      touch-action: none !important;
+    }
+  }
+}
+
+/*
+ * The way out of fullscreen: plain to see at first, then its disc steps back
+ * from the picture. The cross stays, or it is lost on a pale one.
+ */
+@utility settle {
+  background: rgb(8 8 8 / 0.48);
+  transition: background 0.3s;
+  animation: settle 3s ease-in-out;
+  &:hover,
+  &:focus-visible {
+    background: rgb(8 8 8 / 0.8);
+    animation: none;
+  }
+}
+
+@keyframes settle {
+  0% {
+    opacity: 0;
+  }
+  10%,
+  75% {
+    opacity: 1;
+    background: rgb(8 8 8 / 0.8);
+  }
+}
+
+/* Two small dips, then a rest. */
+@utility nudge {
+  animation: nudge 4s 2s ease-in-out infinite;
+}
+
+@keyframes nudge {
+  0%,
+  24%,
+  100% {
+    transform: none;
+  }
+  6%,
+  18% {
+    transform: translateY(3px);
+  }
+  12% {
+    transform: none;
+  }
 }
 
 /*

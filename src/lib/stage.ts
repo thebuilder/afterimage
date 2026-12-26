@@ -319,18 +319,31 @@ export async function mountStage(
   // is painted or grabbed (`touch: "drag"`) needs drags in every direction, so
   // its canvas keeps them all, and the first moments of a touch decide what it
   // was: a quick vertical flick moves the feed a screen, anything else presses.
+  // In fullscreen (`data-held`) the feed holds still, so there is nothing to
+  // decide: every touch presses, at once.
   const applyTouchAction = () => {
-    canvas.style.touchAction = entry.effect.touch === "drag" ? "none" : "pan-y"
+    const isDrag = entry.effect.touch === "drag"
+    canvas.style.touchAction = isDrag ? "none" : "pan-y"
+    if (isDrag) canvas.addEventListener("touchmove", keepTouch, { passive: false })
+    else canvas.removeEventListener("touchmove", keepTouch)
   }
-  applyTouchAction()
 
   /** A flick has to cover this many CSS pixels, mostly vertically... */
   const FLICK_PX = 28
   /** ...within this long. Later than that, or sideways, the touch presses. */
   const DECIDE_MS = 100
   let tapping = false
+  // Chrome counts a quick drag as a flick even where nothing may scroll, and for
+  // seconds after one it swallows a tap on any button. Not for hover effects:
+  // there the browser scrolls, and must not wait for this page to be asked.
+  const keepTouch = (ev: TouchEvent) => {
+    if (touch && ev.cancelable) ev.preventDefault()
+  }
   let touch: { id: number; x0: number; y0: number; t0: number; mode: "pending" | "press" | "swipe"; timer: number } | null = null
 
+  applyTouchAction()
+
+  const isHeld = () => canvas.closest("[data-held]") !== null
   const updateFromEvent = (ev: PointerEvent) => {
     // A second finger on a drag effect would teleport the brush.
     if (touch && ev.pointerType === "touch" && ev.pointerId !== touch.id) return
@@ -349,7 +362,7 @@ export async function mountStage(
   // By the event's own clock: during a transition the page is busy, handlers run
   // late, and by the wall clock every flick would be too slow to be one.
   const isFlick = (ev: PointerEvent) => {
-    if (!touch || touch.mode === "swipe") return false
+    if (!touch || touch.mode === "swipe" || isHeld()) return false
     const dx = ev.clientX - touch.x0
     const dy = ev.clientY - touch.y0
     return ev.timeStamp - touch.t0 < DECIDE_MS && Math.abs(dy) > FLICK_PX && Math.abs(dy) > 1.5 * Math.abs(dx)
@@ -396,13 +409,15 @@ export async function mountStage(
   }
 
   const onPointerDown = (ev: PointerEvent) => {
-    if (ev.pointerType === "touch" && entry.effect.touch === "drag") {
+    const held = isHeld()
+    if (ev.pointerType === "touch" && (held || entry.effect.touch === "drag")) {
       // Between screens a touch belongs to the feed; see use-landing.ts.
-      if (touch || canvas.closest("[data-moving]")) return
+      if (touch || (!held && canvas.closest("[data-moving]"))) return
       canvas.setPointerCapture(ev.pointerId)
       entry.gesture++
       touch = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, t0: ev.timeStamp, mode: "pending", timer: 0 }
-      touch.timer = window.setTimeout(beginPress, DECIDE_MS)
+      if (held) beginPress()
+      else touch.timer = window.setTimeout(beginPress, DECIDE_MS)
       updateFromEvent(ev)
       return
     }
@@ -453,6 +468,7 @@ export async function mountStage(
   canvas.addEventListener("pointerleave", onPointerLeave, { passive: true })
   entry.detachPointer = () => {
     if (touch) window.clearTimeout(touch.timer)
+    canvas.removeEventListener("touchmove", keepTouch)
     canvas.removeEventListener("pointerleave", onPointerLeave)
     canvas.removeEventListener("pointerdown", onPointerDown)
     canvas.removeEventListener("pointermove", onPointerMove)

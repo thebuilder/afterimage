@@ -28,7 +28,8 @@ it cannot be made readable on every effect without darkening the picture.
 
 The interface is chrome over a picture. Anything added to the always-visible
 layer costs screen the effect could have had, so new controls go behind Tune,
-Info, Archive or About, not next to them.
+Info, Archive or About, not next to them. The arrows are the exception:
+Daniel asked for them, because nothing else says there is more below.
 
 Info is a small card with the `summary` and nothing else to read. It replaced a
 full page of explanation per effect, which Daniel found too verbose to add
@@ -200,6 +201,12 @@ the touches that would have moved it on. `src/lib/use-landing.ts` does the rest.
   canvas gives its touches back to the browser and drag effects ignore them.
 - Scroll to a screen, never by a distance. `scrollBy` one screen from an offset
   lands on the same offset, every time, in a browser that does not snap it.
+- `data-held` on the feed means fullscreen: it does not scroll, and every touch is
+  a press on the effect from the first moment, flicks included. Real fullscreen
+  is asked for except on iPhone and iPad (`src/lib/use-fullscreen.ts`).
+- A touch the page keeps needs its `touchmove` prevented as well as
+  `touch-action: none`. Otherwise Chrome takes a quick one for a flick and
+  swallows the next tap on any button.
 - Time gestures by `event.timeStamp`. Handlers run late during a transition.
 
 ## The Archive
