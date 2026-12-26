@@ -61,19 +61,24 @@ const NEVER = 1000
  * - `hand: vec4f`: hover 0..1, press 0..1, and the velocity in frames per second.
  * - `tap: vec4f`: where the last press landed, its age in seconds, and how many
  *   presses there have been.
+ * - `tapBefore: vec4f`: the same for the press before that one, so a wave that
+ *   is still running is not cut off by the next.
  */
 function follow(source: Wgsl) {
   const text = typeof source === "string" ? source : source.wgsl
   const wantsHand = /\bhand\s*:\s*vec4/.test(text)
   const wantsTap = /\btap\s*:\s*vec4/.test(text)
+  const wantsBefore = /\btapBefore\s*:\s*vec4/.test(text)
   let first = true
   let was = false
   let [x, y, vx, vy, hover, press, age, taps] = [0.5, 0.45, 0, 0, 0, 0, NEVER, 0]
   let at: readonly [number, number] = [0.5, 0.45]
+  let before = [0.5, 0.45, NEVER, 0]
 
   const initial = {
     ...(wantsHand ? { hand: [0, 0, 0, 0] } : {}),
     ...(wantsTap ? { tap: [0.5, 0.45, NEVER, 0] } : {}),
+    ...(wantsBefore ? { tapBefore: before } : {}),
   }
   const step = ({ mouse, dt, pointer, pressed = false }: FrameInputs) => {
     const ease = (rate: number) => 1 - Math.exp(-dt * rate)
@@ -88,7 +93,9 @@ function follow(source: Wgsl) {
     hover += ((pointer > 0 || pressed ? 1 : 0) - hover) * ease(pointer > 0 || pressed ? 7 : 1.6)
     press += ((pressed ? 1 : 0) - press) * ease(pressed ? 12 : 4)
     age = Math.min(NEVER, age + dt)
+    before = [before[0], before[1], Math.min(NEVER, before[2] + dt), before[3]]
     if (pressed && !was) {
+      before = [at[0], at[1], age, taps]
       age = 0
       taps++
       at = [mouse[0], mouse[1]]
@@ -99,6 +106,7 @@ function follow(source: Wgsl) {
       mouse: [x, y],
       ...(wantsHand ? { hand: [hover, press, vx, vy] } : {}),
       ...(wantsTap ? { tap: [at[0], at[1], age, taps] } : {}),
+      ...(wantsBefore ? { tapBefore: before } : {}),
     }
   }
   return { initial, step }

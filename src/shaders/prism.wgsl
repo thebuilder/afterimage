@@ -8,6 +8,7 @@ struct Params {
   time: f32,
   hand: vec4f,
   tap: vec4f,
+  tapBefore: vec4f,
   shards: f32,
   refraction: f32,
   chroma: f32,
@@ -33,31 +34,71 @@ struct Shard {
   out: vec2f,
   /// From the shard's middle to the point.
   arm: vec2f,
+  /// How much of it is there, 0 to 1.
+  there: f32,
 }
 
-/// The hand and the last press in shard units, so the pieces can be shoved.
-struct Shove { hand: vec2f, near: f32, tap: vec2f, age: f32 }
+/// The hand and the last two presses in shard units, so the pieces can be
+/// shoved. A new press takes over from the one before it, which eases
+/// out as the new one eases in.
+struct Shove { hand: vec2f, near: f32, tap: vec2f, age: f32, tap0: vec2f, age0: f32 }
 var<private> shove: Shove;
+
+/// A press at `b` away: a ring running out and the dent it leaves. Both start
+/// from nothing, or every piece would jump on the frame of the press.
+fn ring(b: vec2f, age: f32) -> vec2f {
+  if (age > 9.0) { return vec2f(0.0); }
+  let rb = length(b);
+  let front = (rb - age * 3.0) * 0.9;
+  let wave = exp(-front * front) * exp(-age * 0.9) + 0.75 * exp(-rb * rb * 0.5) * exp(-age * 0.55) * smoothstep(9.0, 6.0, age);
+  return b / (rb + 0.25) * wave * 0.50 * (1.0 - (1.0 + age * 26.0) * exp(-age * 26.0));
+}
 
 /// How hard a piece at `c` is being pushed, and which way.
 fn push(c: vec2f) -> vec2f {
   let a = c - shove.hand;
-  let b = c - shove.tap;
-  let rb = length(b);
-  let wave = exp(-pow((rb - shove.age * 3.0) * 0.9, 2.0)) * exp(-shove.age * 0.9) + 0.75 * exp(-rb * rb * 0.5) * exp(-shove.age * 0.55) * smoothstep(0.0, 0.18, shove.age);
-  return a * exp(-dot(a, a) * 0.55) * shove.near * 0.30 + b / max(rb, 0.05) * wave * 0.42;
+  return a * exp(-dot(a, a) * 0.55) * shove.near * 0.30 + ring(c - shove.tap, shove.age)
+    + ring(c - shove.tap0, shove.age0) * (1.0 - smoothstep(0.0, 0.2, shove.age));
+}
+
+/// Where a piece stands when nobody touches it.
+fn rest(cell: vec2f, t: f32) -> vec2f {
+  let h = hash22(cell);
+  return cell + 0.5 + 0.33 * sin(t * (0.10 + 0.08 * h.yx) + 6.2831853 * h);
 }
 
 fn seat(cell: vec2f, t: f32) -> vec2f {
-  let h = hash22(cell);
-  let c = cell + 0.5 + 0.33 * sin(t * (0.10 + 0.08 * h.yx) + 6.2831853 * h);
+  let c = rest(cell, t);
   return c + push(c);
 }
 
+/// How the table lies on the screen: the drift of the layout, its scale and
+/// the shape of the window.
+struct Lay { drift: vec2f, scale: f32, aspect: f32 }
+var<private> lay: Lay;
+
+/// Where the pieces thin out, so the title has bare table to sit on. The whole
+/// layout drifts through that place, so a piece on its edge is not there or
+/// gone: it is cut smaller, down to nothing, over some seconds. Only the drift
+/// counts here, a piece swaying in its place keeps its size.
+fn kept(id: vec2f) -> f32 {
+  let at = rot2(-0.22) * (id + 0.5 - lay.drift) / lay.scale;
+  let wide = smoothstep(0.7, 1.4, lay.aspect);
+  let c = mix(vec2f(-0.16, -0.40), vec2f(-0.80, -0.50), wide);
+  let quiet = smoothstep(0.95, 0.55, length((at - c) / mix(vec2f(0.46, 0.28), vec2f(1.10, 0.66), wide)));
+  let bar = mix(-0.34, 1.02, quiet);
+  return smoothstep(bar, bar + 0.34, hash21(id + 41.0));
+}
+
+/// Where the pieces round the last one found stand, for `build`.
+var<private> around: array<vec2f, 25>;
+
 /// Which shard a point is in and how far it is from the true border, which is
 /// the bisector between two middles and not just the difference of distances.
+/// A piece that is only partly there is its whole self at a smaller size.
 fn shard(p: vec2f, t: f32) -> Shard {
-  let base = floor(p);
+  // Shoved pieces have left their own square, so look where they came from.
+  let base = floor(p - push(p));
   var best = 1e9;
   var near = vec2f(0.0);
   var mid = vec2f(0.0);
@@ -71,17 +112,19 @@ fn shard(p: vec2f, t: f32) -> Shard {
   }
   var edge = 1e9;
   var out = vec2f(1.0, 0.0);
+  let there = kept(near);
   for (var j = -2; j <= 2; j++) {
     for (var i = -2; i <= 2; i++) {
       let c = near + vec2f(f32(i), f32(j));
-      if (i == 0 && j == 0) { continue; }
+      if ((i == 0 && j == 0) || abs(i * j) == 4) { continue; }
       let s = seat(c, t);
+      around[(j + 2) * 5 + i + 2] = s;
       let dir = normalize(s - mid);
-      let d = dot(0.5 * (mid + s) - p, dir);
+      let d = dot(0.5 * there * (s - mid) + mid - p, dir);
       if (d < edge) { edge = d; out = dir; }
     }
   }
-  return Shard(near, edge, out, p - mid);
+  return Shard(near, edge, out, p - mid, there);
 }
 
 /// A narrow slice of the spectrum. Six of them add up to white.
@@ -120,10 +163,10 @@ fn ground(p: vec2f, t: f32) -> vec3f {
   return c;
 }
 
-const SLOTS: i32 = 14;
+const SLOTS: i32 = 20;
 /// The piece being looked at, as a set of planes round its own middle: walls
 /// (direction, distance), one bevel above each wall, and three top facets.
-var<private> walls: array<vec3f, 14>;
+var<private> walls: array<vec3f, 20>;
 var<private> count: i32;
 var<private> crown: array<vec3f, 3>;
 /// The underside: four shallow facets that throw light back up.
@@ -132,16 +175,19 @@ var<private> tall: f32;
 var<private> wallTop: f32;
 var<private> steep: f32;
 
-fn build(near: vec2f, t: f32, gap: f32) {
-  let mid = seat(near, t);
+/// The piece at `mid`, from the neighbours `shard` just found.
+/// Far ones have next to no wall. Theirs is eased outward until it is dropped,
+/// so that none is seen to come or go.
+fn build(mid: vec2f, gap: f32, there: f32) {
   count = 0;
   for (var j = -2; j <= 2; j++) {
     for (var i = -2; i <= 2; i++) {
-      if ((i == 0 && j == 0) || count >= SLOTS) { continue; }
-      let a = seat(near + vec2f(f32(i), f32(j)), t) - mid;
+      if ((i == 0 && j == 0) || abs(i * j) == 4) { continue; }
+      let a = around[(j + 2) * 5 + i + 2] - mid;
       let l = length(a);
-      if (l > 1.9) { continue; }
-      walls[count] = vec3f(a / l, 0.5 * l - gap);
+      let wall = vec3f(a / l, 0.5 * l * there - gap + 5.0 * max(l - 1.85, 0.0) * max(l - 1.85, 0.0));
+      if (l > 2.15 || count >= SLOTS) { continue; }
+      walls[count] = wall;
       count += 1;
     }
   }
@@ -197,31 +243,29 @@ fn follow(start: vec3f, dir: vec3f, ior: f32, home: vec2f, scale: f32, t: f32) -
       let dc = dot(d, c);
       if (dc > 1e-4) {
         let h = (keel[k].z - dot(o, c)) / dc;
-        if (h > 1e-4 && h < best) { best = h; n = normalize(c); }
+        if (h > 1e-4 && h < best) { best = h; n = c; }
       }
     }
+    // A wall and the bevel over it share a direction, so one look serves both.
     for (var i = 0; i < count; i++) {
       let dw = dot(d.xy, walls[i].xy);
-      if (dw > 1e-4) {
-        let h = (walls[i].z - dot(o.xy, walls[i].xy)) / dw;
-        if (h > 1e-4 && h < best) { best = h; n = vec3f(walls[i].xy, 0.0); }
-      }
-      let c = vec3f(walls[i].xy * steep, 1.0);
-      let dc = dot(d, c);
-      if (dc > 1e-4) {
-        let h = (wallTop + walls[i].z * steep - dot(o, c)) / dc;
-        if (h > 1e-4 && h < best) { best = h; n = normalize(c); }
-      }
+      let room = walls[i].z - dot(o.xy, walls[i].xy);
+      let up = dw * steep + d.z;
+      let hw = room / dw;
+      let hb = (wallTop - o.z + room * steep) / up;
+      if (dw > 1e-4 && hw > 1e-4 && hw < best) { best = hw; n = vec3f(walls[i].xy, 0.0); }
+      if (up > 1e-4 && hb > 1e-4 && hb < best) { best = hb; n = vec3f(walls[i].xy * steep, 1.0); }
     }
     for (var k = 0; k < 3; k++) {
       let c = vec3f(crown[k].xy, 1.0);
       let dc = dot(d, c);
       if (dc > 1e-4) {
         let h = (tall + crown[k].z - dot(o, c)) / dc;
-        if (h > 1e-4 && h < best) { best = h; n = normalize(c); }
+        if (h > 1e-4 && h < best) { best = h; n = c; }
       }
     }
     if (best > 1e8) { break; }
+    n = normalize(n);
     o += d * best;
     path += best;
     let out = refract(d, -n, ior);
@@ -238,14 +282,6 @@ fn follow(start: vec3f, dir: vec3f, ior: f32, home: vec2f, scale: f32, t: f32) -
   return Exit(above(vec3f(rot2(-0.22) * d.xy, abs(d.z))) * 0.6, path, hops);
 }
 
-/// Where the pieces thin out, so the title has bare table to sit on.
-fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
-  let wide = smoothstep(0.7, 1.4, aspect);
-  let c = mix(vec2f(-0.16, -0.40), vec2f(-0.80, -0.50), wide);
-  let quiet = smoothstep(0.95, 0.55, length((at - c) / mix(vec2f(0.46, 0.28), vec2f(1.10, 0.66), wide)));
-  return step(0.02 + 1.05 * quiet, dice + 0.02);
-}
-
 @fragment fn fs_main(@location(0) uv: vec2f) -> @location(0) vec4f {
   let p = centered(uv, params.res);
   let t = params.time;
@@ -257,21 +293,24 @@ fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
   let px = scale / params.res.y;
   let mp = centered(params.mouse, params.res);
   let tapAt = centered(params.tap.xy, params.res);
-  shove = Shove(rot2(turn) * mp * scale + drift, params.hand.x * (1.0 - 0.6 * params.hand.y),
-    rot2(turn) * tapAt * scale + drift, params.tap.z);
+  shove = Shove(rot2(turn) * mp * scale + drift, params.hand.x,
+    rot2(turn) * tapAt * scale + drift, params.tap.z,
+    rot2(turn) * centered(params.tapBefore.xy, params.res) * scale + drift, params.tapBefore.z);
 
+  lay = Lay(drift, scale, aspect);
   let s = shard(q, t);
   let h = hash22(s.id + 3.3);
   let h2 = hash22(s.id + 41.0);
   let h3 = hash22(s.id + 77.0);
-  let mid = rot2(-turn) * (q - s.arm - drift) / scale;
-  let there = kept(mid, h2.x, aspect);
 
   // The hand lifts and tips the pieces round it; a press rocks them all.
   let to = shove.hand - (q - s.arm);
   let near = params.hand.x * exp(-dot(to, to) * 0.55);
   let kick = push(q - s.arm);
   let gap = 0.026 + 0.05 * length(kick);
+  let e = s.edge - gap;
+  // Before the second search, which finds other neighbours.
+  if (e > -px) { build(q - s.arm, gap, s.there); }
 
   // The table, its light, and what the glass throws on it: a coloured shade
   // that softens with distance from the piece, and the light the bevels gather
@@ -281,27 +320,24 @@ fn kept(at: vec2f, dice: f32, aspect: f32) -> f32 {
   let sun = vec2f(0.075, -0.095) * (1.0 + 0.7 * near);
   let sq = q - rot2(turn) * sun * 0.62 * scale;
   let sh = shard(sq, t);
-  let shMid = rot2(-turn) * (sq - sh.arm - drift) / scale;
-  let shThere = kept(shMid, hash22(sh.id + 41.0).x, aspect);
   let shHash = hash22(sh.id + 3.3);
   let shClear = smoothstep(0.42, 0.50, hash22(sh.id + 77.0).x);
   let thrown = mix(vec3f(0.80, 0.86, 0.90), dichroic(shHash.x * 0.9 + 0.1 + shHash.y * 0.3), shClear);
-  let shade = smoothstep(-0.02, 0.22, sh.edge) * shThere;
+  let shade = smoothstep(-0.02, 0.22 * mix(0.3, 1.0, sh.there), sh.edge) * smoothstep(0.0, 0.25, sh.there);
   col *= mix(vec3f(1.0), thrown * 0.84 + 0.02, shade * 0.80);
-  let focus = exp(-pow((sh.edge - 0.13) * 16.0, 2.0)) * shThere;
+  let focus = exp(-pow((sh.edge - 0.13) * 16.0, 2.0)) * sh.there;
   col += mix(vec3f(1.0), thrown, 0.70) * focus * (0.05 + 0.25 * shClear) * (0.4 + 1.1 * vnoise(sq * 3.7));
   // Contact: the table darkens right beside each piece.
-  let e = s.edge - gap;
-  col *= 1.0 - 0.30 * exp(-max(-e, 0.0) * 26.0) * there;
+  col *= 1.0 - 0.30 * exp(-max(-e, 0.0) * 26.0) * smoothstep(0.0, 0.2, s.there);
 
-  let inside = smoothstep(-px * 0.75, px * 0.75, e) * there;
+  let inside = smoothstep(-px * 0.75, px * 0.75, e);
   if (inside > 0.0) {
-    build(s.id, t, gap);
     let rock = sin(t * (0.30 + 0.30 * h.x) + h.y * 6.28);
     let tip = to * near * 0.55 + kick * 0.9 + 0.035 * rock * vec2f(h.y - 0.5, h.x - 0.5);
     let spin = h2.x * 6.2831853;
-    tall = 0.70 + 0.20 * h3.y + 0.10 * near;
-    wallTop = 0.40 + 0.12 * h2.y;
+    let grown = mix(0.2, 1.0, s.there);
+    tall = (0.70 + 0.20 * h3.y + 0.10 * near) * grown;
+    wallTop = (0.40 + 0.12 * h2.y) * grown;
     steep = 0.85 + 1.1 * h2.y;
     // Three polished facets meet somewhere off the middle, like a cut stone.
     let peak = 0.20 * vec2f(cos(spin * 1.7), sin(spin * 1.7));

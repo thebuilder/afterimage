@@ -13,5 +13,7 @@ Nothing inside a stone is painted. It is the table and the room, seen round four
 
 Each stone is a Voronoi cell, and its edge is the true bisector between two middles, found with a second search round the nearest one; the usual difference of distances gives edges that swell and pinch. That border gives each piece its walls; a bevel above each wall, three facets on top and four below close it into a convex solid. A ray refracts in at the top and is followed from plane to plane, reflecting wherever it meets the inside of a face too flatly to leave, once for each of six colours with its own refractive index. Where it comes out it finds the table or the studio above. Half the stones are clear, the rest carry a film whose colour depends on angle, and the shadow on the table takes the colour the film lets through.
 
+The layout drifts slowly past the bare corner, so stones there have to come and go. Each one is its whole self at a smaller size, down to nothing over some seconds. Nothing may switch on or off in a single frame: a press starts from zero, the press before it is eased out, and neighbours too far away to matter have their walls moved outward before they are dropped.
+
 - pass 1 · Voronoi stones as convex solids, six colours traced through up to five bounces, dichroic film, coloured shadows
 - pass 2 · edge filter
