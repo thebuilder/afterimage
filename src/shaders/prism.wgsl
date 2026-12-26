@@ -87,7 +87,9 @@ fn kept(id: vec2f) -> f32 {
   let c = mix(vec2f(-0.16, -0.40), vec2f(-0.80, -0.50), wide);
   let quiet = smoothstep(0.95, 0.55, length((at - c) / mix(vec2f(0.46, 0.28), vec2f(1.10, 0.66), wide)));
   let bar = mix(-0.34, 1.02, quiet);
-  return smoothstep(bar, bar + 0.34, hash21(id + 41.0));
+  // Slow to start and quick to end, so no crumbs are left lying about.
+  let left = 1.0 - clamp((hash21(id + 41.0) - bar) / 0.34, 0.0, 1.0);
+  return 1.0 - left * left;
 }
 
 /// Where the pieces round the last one found stand, for `build`.
@@ -323,12 +325,12 @@ fn follow(start: vec3f, dir: vec3f, ior: f32, home: vec2f, scale: f32, t: f32) -
   let shHash = hash22(sh.id + 3.3);
   let shClear = smoothstep(0.42, 0.50, hash22(sh.id + 77.0).x);
   let thrown = mix(vec3f(0.80, 0.86, 0.90), dichroic(shHash.x * 0.9 + 0.1 + shHash.y * 0.3), shClear);
-  let shade = smoothstep(-0.02, 0.22 * mix(0.3, 1.0, sh.there), sh.edge) * smoothstep(0.0, 0.25, sh.there);
+  let shade = smoothstep(-0.02, 0.22 * mix(0.3, 1.0, sh.there), sh.edge) * smoothstep(0.1, 0.5, sh.there);
   col *= mix(vec3f(1.0), thrown * 0.84 + 0.02, shade * 0.80);
-  let focus = exp(-pow((sh.edge - 0.13) * 16.0, 2.0)) * sh.there;
+  let focus = exp(-pow((sh.edge - 0.13) * 16.0, 2.0)) * smoothstep(0.1, 0.8, sh.there);
   col += mix(vec3f(1.0), thrown, 0.70) * focus * (0.05 + 0.25 * shClear) * (0.4 + 1.1 * vnoise(sq * 3.7));
   // Contact: the table darkens right beside each piece.
-  col *= 1.0 - 0.30 * exp(-max(-e, 0.0) * 26.0) * smoothstep(0.0, 0.2, s.there);
+  col *= 1.0 - 0.30 * exp(-max(-e, 0.0) * 26.0) * smoothstep(0.08, 0.3, s.there);
 
   let inside = smoothstep(-px * 0.75, px * 0.75, e);
   if (inside > 0.0) {
