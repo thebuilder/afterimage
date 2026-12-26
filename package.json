@@ -24,6 +24,7 @@
     "shot:three": "node scripts/three-shot.mjs"
   },
   "dependencies": {
+    "@pageflock/analytics": "^0.1.3",
     "@ui-sdk/core": "0.1.0-beta.17",
     "@ui-sdk/react": "0.1.0-beta.17",
     "@vgpu/wgsl": "^0.3.1",
