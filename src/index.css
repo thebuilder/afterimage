@@ -103,24 +103,25 @@
   }
 }
 
-/* Two small dips, then a rest. */
-@utility nudge {
-  animation: nudge 4s 2s ease-in-out infinite;
+/* The light that falls down the arrow of the scroll cue. */
+@utility scroll-light {
+  stroke-dasharray: 0.5 2;
+  animation: scroll-light 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
 }
 
-@keyframes nudge {
-  0%,
-  24%,
-  100% {
-    transform: none;
+@keyframes scroll-light {
+  from {
+    stroke-dashoffset: 0.5;
   }
-  6%,
-  18% {
-    transform: translateY(3px);
+  75%,
+  to {
+    stroke-dashoffset: -1;
   }
-  12% {
-    transform: none;
-  }
+}
+
+/* A label cut to its capitals, so that it centres on them in whatever font it gets. */
+@utility cap {
+  text-box: trim-both cap alphabetic;
 }
 
 /*

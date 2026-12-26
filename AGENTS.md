@@ -28,8 +28,10 @@ it cannot be made readable on every effect without darkening the picture.
 
 The interface is chrome over a picture. Anything added to the always-visible
 layer costs screen the effect could have had, so new controls go behind Tune,
-Info, Archive or About, not next to them. The arrows are the exception:
-Daniel asked for them, because nothing else says there is more below.
+Info, Archive or About, not next to them. The scroll cue is the
+exception, because nothing else says there is more below. It goes for good once
+the feed has moved. Daniel turned down a pair of previous and next arrows.
+Wrap a label that sits in a pill in `cap`, or it hangs off centre beside the icons.
 
 Info is a small card with the `summary` and nothing else to read. It replaced a
 full page of explanation per effect, which Daniel found too verbose to add

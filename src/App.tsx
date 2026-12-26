@@ -139,7 +139,7 @@ export default function App() {
   const copies = useRef<HTMLDivElement>(null)
   const chromeRef = useRef<HTMLDivElement>(null)
   const [aboutOpen, setAboutOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(initial !== 0)
+  const [scrolled, setScrolled] = useState(false)
 
   const feedRef = useRef<HTMLElement>(null)
   const sections = useRef<Array<HTMLElement | null>>([])
@@ -205,14 +205,14 @@ export default function App() {
           if (!entry.isIntersecting) continue
           const i = Number((entry.target as HTMLElement).dataset.index)
           setActive(i)
-          if (i !== 0) setScrolled(true)
+          if (i !== initial) setScrolled(true)
         }
       },
       { root, threshold: 0.6 }
     )
     for (const el of sections.current) if (el) io.observe(el)
     return () => io.disconnect()
-  }, [])
+  }, [initial])
 
   // The address bar follows the feed. Scrolling replaces rather than pushes:
   // twenty screens of scrolling should not be twenty presses of Back.
@@ -443,9 +443,9 @@ export default function App() {
         )}
         inert={full}
       >
-        <header className="flex items-start justify-between gap-4 p-4 sm:p-6">
+        <header className="flex items-start justify-between gap-2 p-4 sm:p-6">
           <a
-            className="pointer-events-auto flex h-10 items-center gap-2.5 rounded-full border border-line bg-glass pr-4 pl-3.5 backdrop-blur-md"
+            className="pointer-events-auto flex h-[42px] items-center gap-2.5 rounded-full border border-line bg-glass pr-4 pl-3.5 max-[24rem]:pr-3 max-[24rem]:pl-2.5 backdrop-blur-md"
             href="/"
             onClick={(ev) => {
               if (isModifiedClick(ev)) return
@@ -454,7 +454,7 @@ export default function App() {
             }}
           >
             <Mark />
-            <span className="font-medium text-sm tracking-tight">Afterimage</span>
+            <span className="cap font-medium text-sm tracking-tight">Afterimage</span>
           </a>
           <nav className="pointer-events-auto flex items-center gap-1 max-[24rem]:gap-0 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
             <TextButton
@@ -462,9 +462,13 @@ export default function App() {
               onFocus={() => warmArchive(WALL_ITEMS, active)}
               onPointerEnter={() => warmArchive(WALL_ITEMS, active)}
             >
-              Archive <span className="text-fg/45">{FEED.length}</span>
+              <span className="cap whitespace-nowrap">
+                Archive <span className="text-fg/45">{FEED.length}</span>
+              </span>
             </TextButton>
-            <TextButton onClick={() => setAboutOpen(true)}>About</TextButton>
+            <TextButton onClick={() => setAboutOpen(true)}>
+              <span className="cap">About</span>
+            </TextButton>
           </nav>
         </header>
 
@@ -480,9 +484,8 @@ export default function App() {
               onReset={() => setTweaks((prev) => ({ ...prev, [effect.id]: {} }))}
             />
           ) : null}
-          {/* On a phone the two stand in the corners, the arrows by the left thumb. */}
-          <div className="flex w-full justify-between gap-2 sm:justify-end">
-            <Arrows active={active} nudge={!scrolled} onStep={step} />
+          <div className="flex w-full items-center justify-between gap-2 sm:justify-end sm:gap-5">
+            <ScrollCue onClick={() => step(1)} visible={!scrolled && active < FEED.length - 1} />
             <div className="pointer-events-auto flex items-center gap-1 max-[24rem]:gap-0 rounded-full border border-line bg-glass p-1 backdrop-blur-md">
               <PillButton
                 aria-expanded={panel === "tune"}
@@ -712,43 +715,25 @@ function Rail({ active, onGo }: { active: number; onGo: (i: number) => void }) {
   )
 }
 
-/**
- * One screen up or down, for whoever has not found out that the feed scrolls.
- * Until it has moved once, the way on dips now and then.
- */
-function Arrows({ active, nudge, onStep }: { active: number; nudge: boolean; onStep: (by: 1 | -1) => void }) {
+/** Says that there is more below, until the feed has moved once. A light falls the way it goes. */
+function ScrollCue({ visible, onClick }: { visible: boolean; onClick: () => void }) {
   return (
-    <nav
-      aria-label="Previous and next"
-      className="pointer-events-auto flex items-center gap-1 max-[24rem]:gap-0 rounded-full border border-line bg-glass p-1 backdrop-blur-md"
+    <button
+      className={cn(
+        "meta flex h-[42px] items-center gap-3 rounded-full border border-line bg-glass px-4 text-fg backdrop-blur-md transition-opacity duration-500 max-[24rem]:gap-1.5 max-[24rem]:px-2.5",
+        visible ? "pointer-events-auto" : "opacity-0"
+      )}
+      inert={!visible}
+      onClick={onClick}
+      type="button"
     >
-      {([-1, 1] as const).map((by) => {
-        const next = by === 1
-        // Not `disabled`, which would drop the keyboard's place on arriving at the end.
-        const end = active === (next ? FEED.length - 1 : 0)
-        return (
-          <PillButton
-            aria-disabled={end || undefined}
-            aria-label={next ? "Next" : "Previous"}
-            className={end ? "pointer-events-none opacity-35" : undefined}
-            key={by}
-            onClick={() => onStep(by)}
-            title={next ? "Next (↓)" : "Previous (↑)"}
-          >
-            <svg
-              aria-hidden
-              className={cn("size-3.5", next && nudge && "nudge")}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.25"
-              viewBox="0 0 14 14"
-            >
-              <path d={next ? "M7 1.5v11M2.5 8 7 12.5 11.5 8" : "M7 12.5v-11M2.5 6 7 1.5 11.5 6"} />
-            </svg>
-          </PillButton>
-        )
-      })}
-    </nav>
+      <span className="cap">Scroll</span>
+      <svg aria-hidden className="h-[22px] w-[9px]" fill="none" stroke="currentColor" strokeWidth="1.25" viewBox="0 0 9 22">
+        <path d="M4.5 0v20.5" opacity="0.45" />
+        <path className="scroll-light" d="M4.5 0v20.5" pathLength="1" />
+        <path d="M.5 16.5l4 4 4-4" />
+      </svg>
+    </button>
   )
 }
 
@@ -831,6 +816,7 @@ function TunePanel({
 function PillButton({
   pressed,
   className,
+  children,
   ...props
 }: React.ComponentProps<"button"> & { pressed?: boolean }) {
   return (
@@ -842,7 +828,9 @@ function PillButton({
       )}
       type="button"
       {...props}
-    />
+    >
+      {typeof children === "string" ? <span className="cap">{children}</span> : children}
+    </button>
   )
 }
 
