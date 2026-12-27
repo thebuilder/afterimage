@@ -156,10 +156,6 @@ export function multipassSpecs(gpu, tgt) {
       const { createWhirl } = await import(path.join(root, "src/effects/whirl/pipeline.ts"))
       return createWhirl({ gpu, target: tgt, quality: 1 }, { scene: await load("src/effects/whirl/scene.wgsl") })
     },
-    koi: async () => {
-      const { createKoi } = await import(path.join(root, "src/effects/koi/pipeline.ts"))
-      return createKoi({ gpu, target: tgt, quality: 1 }, { water: await load("src/effects/koi/water.wgsl"), pond: await load("src/effects/koi/pond.wgsl") })
-    },
     focus: async () => {
       const { createFocus } = await import(path.join(root, "src/effects/focus/pipeline.ts"))
       return createFocus({ gpu, target: tgt, quality: 1 }, { still: await load("src/effects/focus/still.wgsl"), lens: await load("src/effects/focus/lens.wgsl"), glow: await load("src/effects/focus/glow.wgsl") })

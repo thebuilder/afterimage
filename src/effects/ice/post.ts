@@ -22,7 +22,7 @@ void main() {
   c += (texture2D(tSrc, vUv + uDir * 3.2308).rgb + texture2D(tSrc, vUv - uDir * 3.2308).rgb) * 0.0703;
   gl_FragColor = vec4(c, 1.0);
 }`
-const FINAL = /* glsl */ `${OPEN} uniform sampler2D tGlow; uniform vec2 uRes; uniform float uShown; uniform vec3 uBefore;
+const FINAL = /* glsl */ `${OPEN} uniform sampler2D tGlow; uniform vec2 uRes; uniform float uShown; uniform vec3 uBefore; uniform float uExpose;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 vec3 srgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 void main() {
@@ -31,12 +31,12 @@ void main() {
   c *= 1.0 - 0.28 * smoothstep(0.28, 0.66, length(q));
   // The tone curve bleaches; give some of the colour back first.
   c = max(mix(vec3(dot(c, vec3(0.3, 0.55, 0.15))), c, 1.18), 0.0);
-  c = srgb(aces(c * 0.74));
+  c = srgb(aces(c * uExpose));
   c += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.00584)))) - 0.5) / 160.0;
   gl_FragColor = vec4(mix(uBefore, c, uShown), 1.0);
 }`
 
-export function createFinish(renderer: THREE.WebGLRenderer, before: readonly [number, number, number]) {
+export function createFinish(renderer: THREE.WebGLRenderer, before: readonly [number, number, number], expose = 0.74) {
   const half = { type: THREE.HalfFloatType, depthBuffer: false } as const
   const hdr = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 })
   const [a, b] = [new THREE.WebGLRenderTarget(4, 4, half), new THREE.WebGLRenderTarget(4, 4, half)]
@@ -49,7 +49,7 @@ export function createFinish(renderer: THREE.WebGLRenderer, before: readonly [nu
   const make = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false })
   const bright = make(BRIGHT, { tSrc: { value: hdr.texture }, uPx: { value: new THREE.Vector2() } })
   const blur = make(BLUR, { tSrc: { value: a.texture }, uDir: { value: new THREE.Vector2() } })
-  const final = make(FINAL, { tSrc: { value: hdr.texture }, tGlow: { value: a.texture }, uRes: { value: new THREE.Vector2(1, 1) }, uShown: { value: 0 }, uBefore: { value: new THREE.Vector3(...before) } })
+  const final = make(FINAL, { tSrc: { value: hdr.texture }, tGlow: { value: a.texture }, uRes: { value: new THREE.Vector2(1, 1) }, uShown: { value: 0 }, uBefore: { value: new THREE.Vector3(...before) }, uExpose: { value: expose } })
   const pass = (m: THREE.Material, to: THREE.WebGLRenderTarget) => {
     quad.material = m
     renderer.setRenderTarget(to)

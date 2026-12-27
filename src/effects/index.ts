@@ -109,9 +109,6 @@ import { createFocus } from "./focus/pipeline"
 import focusGlow from "./focus/glow.wgsl"
 import focusLens from "./focus/lens.wgsl"
 import focusStill from "./focus/still.wgsl"
-import { createKoi } from "./koi/pipeline"
-import koiPond from "./koi/pond.wgsl"
-import koiWater from "./koi/water.wgsl"
 import { createVinyl } from "./vinyl/pipeline"
 import vinylDeck from "./vinyl/deck.wgsl"
 import { createSnow } from "./snow/pipeline"
@@ -1047,8 +1044,6 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
   },
   {
     id: "koi",
-    // A full pond picture with ten fish per pixel; capped so laptop GPUs stay calm.
-    maxDpr: 1.25,
     name: "Koi",
     published: "2026-11-24",
     category: "Pond",
@@ -1056,12 +1051,12 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     summary:
       "Koi glide over the stones of a sunlit pond. Hold still and they come to look, move fast and they scatter, press to feed them.",
     techniques: [
-      "follow-the-leader spines",
+      "three.js",
       "steering behaviours",
+      "bodies bent along a spine",
       "wave equation ripples",
+      "caustics from a refracted sheet of light",
       "refraction",
-      "caustics",
-      "fresnel reflection",
     ],
     source: "src/effects/koi",
     accent: "#e8552a",
@@ -1069,7 +1064,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
       ctl("light", "Sunlight", 0.3, 1.6, 0.01, 1),
       ctl("ripples", "Ripples", 0.3, 2, 0.01, 1),
     ],
-    create: (setup) => createKoi(setup, { water: koiWater, pond: koiPond }),
+    create: threeEffect(() => import("./koi/scene").then((m) => m.default), threeBlit, [0.05, 0.12, 0.1]),
   },
   {
     id: "vinyl",
