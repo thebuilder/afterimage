@@ -259,7 +259,7 @@ vec3 crossed(vec2 p) {
   return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y,
     du * (vec2(b - a, c - a) + (a - b - c + d) * u.yx));
 }
-vec4 sea(vec2 p, float t, float dist) {
+vec4 sea(vec2 p, float t, float dist, float foot) {
   vec2 g = vec2(0.0);
   float lost = 0.0, hh = 0.0;
   float wl = 13.0, st = 0.135;
@@ -271,7 +271,7 @@ vec4 sea(vec2 p, float t, float dist) {
     vec2 s = vec2(0.34 + 0.05 * fi, 1.0) / wl;
     vec2 q = (m * p) * s + vec2(fi * 17.0, -t * 0.55 / sqrt(wl));
     // What a pixel cannot hold turns into roughness.
-    float keep = 1.0 - smoothstep(wl * 9.0, wl * 42.0, dist);
+    float keep = (1.0 - smoothstep(wl * 9.0, wl * 42.0, dist)) * (1.0 - smoothstep(0.2, 0.6, foot / wl));
     vec3 n = crossed(q);
     g += (n.yz * s * wl * st) * m * keep;
     hh += (n.x - 0.5) * st * keep;
@@ -281,16 +281,30 @@ vec4 sea(vec2 p, float t, float dist) {
   }
   return vec4(g, lost, hh);
 }
+// Seen this flat, a pixel holds metres of water. Detail finer than that lands on
+// other pixels every frame and flickers, so the foam's patches grow with
+// distance: never much under three pixels tall, going over from one size to the next.
+float patches(vec2 p, float size) {
+  float l = max(log2(size / 0.34), 0.0);
+  float k = floor(l);
+  vec2 s = vec2(0.92, 0.5);
+  float n = kn(p * pow(s, vec2(k)) + k * 7.3);
+  if (l > 0.0) n = mix(n, kn(p * pow(s, vec2(k + 1.0)) + (k + 1.0) * 7.3), smoothstep(0.2, 0.8, l - k));
+  return n;
+}
+float held(float size) { return 1.0 - smoothstep(0.22, 0.65, size); }
 void main() {
   vec3 V = normalize(uCam - vW);
   float dist = length(uCam - vW);
+  vec2 foot = fwidth(vW.xz);
   float depth = -sandH(vW.xz);
   // Metres out from the waterline, and the swash running up and back.
   float sd = depth / 0.032;
+  float blur = 0.6 * foot.y;
   float run = 0.9 * sin(uTime * 0.62 + kn(vW.xz * vec2(0.10, 0.02)) * 5.0) + 1.3 * (kn(vec2(vW.x * 0.16, uTime * 0.12)) - 0.5);
   float inn = sd + 1.2 + run;
   if (inn < -0.4) discard;
-  vec4 w = sea(vW.xz, uTime, dist);
+  vec4 w = sea(vW.xz, uTime, dist, foot.y);
   float calm = smoothstep(-0.5, 5.0, sd);
   vec3 N = normalize(vec3(-w.x * calm, 1.0, -w.y * calm));
   // At a grazing look only the near faces of the waves show.
@@ -312,9 +326,13 @@ void main() {
   c += sunCol() * pow(max(dot(R, uSunW), 0.0), min(sp, 900.0)) * min(sp, 900.0) * 0.012;
   // Three breakers coming in: a bright torn crest, white water behind it that
   // thins to lace, green light through the face in front.
-  float lace = kfbm(vW.xz * vec2(1.1, 2.0) + vec2(uTime * 0.05, uTime * 0.22));
-  float cells = abs(kn(vW.xz * vec2(2.6, 4.2) + lace * 2.5 + vec2(0.0, uTime * 0.25)) - 0.5) * 2.0;
-  float foam = 0.0, face = 0.0;
+  vec2 lp = vW.xz * vec2(1.1, 2.0) + vec2(uTime * 0.05, uTime * 0.22);
+  float lace = 0.62 * patches(lp, foot.y * 2.0) + 0.38 * mix(0.5, kfbm(lp * 2.03 + 9.2), held(foot.y * 4.0));
+  vec2 cp = vW.xz * vec2(4.6, 4.2) + lace * 2.5 * held(foot.y * 3.0) + vec2(0.0, uTime * 0.25);
+  float torn = mix(0.5, patches(cp * vec2(1.9, 1.0) + 31.0, foot.y * 4.2), held(foot.x * 8.7));
+  // Slanted a little, and torn along the edges, or the holes show the grid they come from.
+  float cells = abs(0.68 * patches(cp + vec2(torn * 1.6, 0.0), foot.y * 4.2) + 0.32 * torn - 0.5) * 2.3;
+  float foam = 0.0, face = 0.0, lip = 0.0;
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
     float cyc = fract(uTime * 0.045 + fi * 0.25 + 0.1);
@@ -323,23 +341,28 @@ void main() {
     float along = smoothstep(0.32, 0.62, kn(vec2(vW.x * 0.05 + fi * 5.0, fi * 3.0 + uTime * 0.05)));
     float live = along * smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.86, cyc);
     float len = mix(2.0, 8.0, cyc);
-    foam = max(foam, live * smoothstep(-0.35, 0.1, o) * smoothstep(len, 0.2, o + (lace - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.0, 0.95, cells + 0.55 * exp(-o * 0.9)), smoothstep(0.2, 1.6, o)));
-    face += live * smoothstep(-1.5, -0.25, o) * smoothstep(0.05, -0.15, o);
+    foam = max(foam, live * smoothstep(-0.35 - blur, 0.1 + blur, o) * smoothstep(len + blur, 0.2 - blur, o + (lace - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.0, 0.95, cells + 0.55 * exp(-o * 0.9) - 0.5 * smoothstep(0.8, len * 0.7, o)), smoothstep(0.2, 1.6, o)));
+    lip = max(lip, live * smoothstep(-0.4 - blur, 0.0, o) * smoothstep(0.9 + blur, 0.1, o + (cells - 0.4) * 0.8));
+    face += live * smoothstep(-1.5 - blur, -0.25 + blur, o) * smoothstep(0.05 + blur, -0.15 - blur, o);
   }
+  // Behind the crest the last scraps thin out instead of drifting as lone dashes.
+  foam *= smoothstep(0.0, 0.6, foam);
   c = mix(c, vec3(0.10, 0.42, 0.40), min(face, 1.0) * 0.55);
   // The thin sheet on the sand ends in a line of froth.
-  float froth = smoothstep(0.55, 0.1, abs(inn - 0.25) + (lace - 0.5) * 0.7);
+  float froth = smoothstep(0.55 + blur, 0.1 - blur, abs(inn - 0.25) + (lace - 0.5) * 0.7);
   froth = max(froth, 0.6 * smoothstep(0.75, 0.15, cells + 0.10 * inn) * smoothstep(4.5, 0.5, inn));
   foam = clamp(max(foam, froth * 0.9), 0.0, 1.0);
   // Bubbles have thickness: the sunny side of each heap is bright, thin water
   // between them stays green.
   float heap = kn(vW.xz * vec2(5.0, 9.0) + vec2(0.0, uTime * 0.2)) - kn(vW.xz * vec2(5.0, 9.0) + vec2(0.45, -0.3 + uTime * 0.2));
-  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.66 + 0.30 * lace + 0.22 * cells + 0.5 * heap * smoothstep(60.0, 12.0, dist));
+  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.66 + 0.30 * lace + 0.22 * cells + 0.5 * heap * held(foot.y * 9.0));
+  // The front of the breaker faces away from the sun.
+  foamCol *= 1.0 - vec3(0.36, 0.27, 0.22) * lip;
   foamCol = mix(vec3(0.42, 0.66, 0.66), foamCol, smoothstep(0.15, 0.75, foam));
   c = mix(c, foamCol, foam * 0.92);
   float haze = 1.0 - exp(-dist * 0.0009);
   c = mix(c, skyBase(normalize(vec3(-V.x, 0.015, -V.z))), haze);
-  float sheet = smoothstep(-0.1, 0.5, inn) * mix(0.35, 1.0, smoothstep(-0.5, 7.0, sd));
+  float sheet = smoothstep(-0.1, 0.5 + blur, inn) * mix(0.35, 1.0, smoothstep(-0.5, 7.0, sd));
   gl_FragColor = vec4(c, clamp(max(sheet, foam), 0.0, 1.0));
 }
 `

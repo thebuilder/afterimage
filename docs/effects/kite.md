@@ -19,3 +19,5 @@ The camera picks its own pitch and yaw from the kite, then is pushed just enough
 - cpu · flight in the wind window (speed by window position, gravity on climbs and dives, turning by the line difference, edges and ground avoidance); a figure-of-eight autopilot when idle; verlet ribbon tails dragged into the air; bowed lines
 - three.js · a sky with sun and the cloud panorama, an analytic sea with swell, sky reflection, sun glitter and surf, sand with ripples, wet band and wrack line, grass that bends in the wind, a sail that glows with the sun behind it
 - post · bloom on the sun and glitter, ACES tone mapping, sRGB and dither
+
+The sea is seen almost edge on, so a pixel out by the breakers holds half a metre of water and more. Foam finer than that landed on other pixels every frame and flickered. `patches()` makes the foam's holes grow with distance so they never get much under three pixels tall, and every edge in the foam is widened by the pixel's own size (`blur`). Anything new drawn on the water needs the same, and shows only in consecutive frames, never in a still.
