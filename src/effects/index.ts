@@ -1868,7 +1868,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     published: "2026-12-27",
     category: "Frozen lake",
     tagline: "Lake ice so clear that every fracture hangs in it.",
-    summary: "A frozen lake as clear as glass, with the low sun behind a ridge of ice. Press to crack it, drag to lead the crack, and listen to it sing.",
+    summary: "A frozen lake as clear as glass, with the low sun behind a ridge of ice. Press to crack it, drag to lead the crack, and listen to it groan.",
     techniques: ["three.js", "solved refraction", "traced ice", "planar reflection", "crack growth", "sound synthesis"],
     source: "src/effects/ice",
     accent: "#35c9d2",

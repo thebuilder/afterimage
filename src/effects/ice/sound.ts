@@ -1,9 +1,9 @@
 import { breathe } from "@/lib/breathe"
-import { air, groan, RATE, snap, song, tick } from "./voices"
+import { air, groan, RATE, snap, tick } from "./voices"
 
 /**
  * Plays the breaking ice. Close by you hear the snap; from across the lake the
- * snap is lost and the song and the groan are left. Silent until a press, and
+ * snap is dull and the groan is most of it. Silent until a press, and
  * faded out when frames stop.
  */
 export async function createIceSound(random: () => number) {
@@ -15,7 +15,7 @@ export async function createIceSound(random: () => number) {
     }
     return all
   }
-  const raw = { snap: await make(4, snap), tick: await make(7, tick), song: await make(3, song), groan: await make(2, groan), air: await make(2, air) }
+  const raw = { snap: await make(4, snap), tick: await make(7, tick), groan: await make(3, groan), air: await make(2, air) }
   type Kind = keyof typeof raw
   let ctx: AudioContext | null = null
   let out: GainNode | null = null
@@ -58,7 +58,7 @@ export async function createIceSound(random: () => number) {
       far = c.createConvolver()
       far.buffer = wash
       const wet = c.createGain()
-      wet.gain.value = 0.5
+      wet.gain.value = 0.32
       far.connect(wet).connect(hold)
       dry = hold
     }
@@ -103,7 +103,8 @@ export async function createIceSound(random: () => number) {
       if (!ctx || !out) return
       const now = ctx.currentTime
       out.gain.cancelScheduledValues(now)
-      out.gain.setTargetAtTime(volume * volume, now, 0.03)
+      // Up at once, or the first press loses the very snap it asked for.
+      out.gain.setTargetAtTime(volume * volume, now, out.gain.value < volume * volume ? 0.002 : 0.03)
       if (volume > 0.001) out.gain.setTargetAtTime(0, now + 0.3, 0.1)
     },
     /** kind 0: a break that crosses the lake, 1: a splinter close by. `away`: 0 at your feet, 1 across the lake. */
@@ -114,9 +115,7 @@ export async function createIceSound(random: () => number) {
       }
       const near = 1 - away
       play("snap", loud * 1.35 * (0.15 + 0.85 * near * near), pan, { rate: 0.85 + Math.random() * 0.25, dull: 1800 + 9000 * near, wet: 0.45 + 0.4 * away })
-      play("groan", loud * 0.36, pan * 0.5, { rate: 0.85 + Math.random() * 0.3, wet: 0.3 })
-      // It comes back through the ice a moment later, from the side the crack ran to.
-      play("song", loud * (0.17 + 0.13 * away), -pan * 0.6, { rate: 0.8 + Math.random() * 0.35, delay: 0.05 + 0.08 * away + Math.random() * 0.04, dull: 2600, wet: 0.9 })
+      play("groan", loud * 0.5, pan * 0.5, { rate: 0.85 + Math.random() * 0.3, wet: 0.3 })
     },
     dispose() {
       dead = true

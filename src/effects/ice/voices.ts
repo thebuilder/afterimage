@@ -1,8 +1,7 @@
 /**
- * The sounds of a lake breaking, worked out as plain samples. Ice snaps before
- * it sings: a crack is a run of tiny blows, each one a click of noise with a
- * few short dead notes in it. The song is what is left of it after travelling
- * through the sheet, which carries high notes faster than low ones.
+ * The sounds of a lake breaking, worked out as plain samples: a crack is a run
+ * of tiny blows, each a click of noise with a knock in it. Nothing here glides.
+ * Real lake ice does send falling notes, but over speakers they are lasers.
  */
 export const RATE = 32000
 
@@ -21,7 +20,7 @@ const level = (out: Float32Array<ArrayBuffer>, peak: number) => {
 function blow(out: Float32Array, at: number, loud: number, size: number, random: Random) {
   const start = Math.floor(at * RATE)
   const hiss = 0.0006 + 0.0022 * size
-  const modes = Array.from({ length: 4 }, () => ({ w: (6.28318 * (700 + 900 * (1 - size) + random() ** 1.6 * 5200)) / RATE, p: random() * 6.28, d: 0.002 + random() * 0.007 * (0.4 + size), g: 0.15 + random() * 0.35 }))
+  const modes = Array.from({ length: 4 }, () => ({ w: (6.28318 * (380 + 700 * (1 - size) + random() ** 1.6 * 2600)) / RATE, p: random() * 6.28, d: 0.0012 + random() * 0.0035 * (0.4 + size), g: 0.05 + random() * 0.12 }))
   const n = Math.min(out.length - start, Math.floor(RATE * 0.07))
   let dull = 0
   for (let i = 0; i < n; i++) {
@@ -38,11 +37,10 @@ function blow(out: Float32Array, at: number, loud: number, size: number, random:
 export function snap(random: Random) {
   const out = new Float32Array(Math.floor(RATE * 0.5))
   blow(out, 0, 1, 1, random)
-  let t = 0.004 + random() * 0.006
-  for (let i = 0; i < 15 && t < 0.38; i++) {
-    blow(out, t, (0.12 + random() ** 2 * 0.6) * Math.exp(-t * 6), random() * 0.6, random)
-    t += 0.004 + random() ** 2 * 0.05 + t * 0.12
-  }
+  // What follows comes at loose, uneven times. Close together with the gaps
+  // widening, clicks fuse into a buzz that falls: that alone is a laser.
+  const after = 3 + Math.floor(random() * 3)
+  for (let i = 0; i < after; i++) blow(out, 0.028 + random() * 0.3, 0.10 + random() ** 2 * 0.32, random() * 0.6, random)
   let a = 0, b = 0
   for (let i = 0; i < out.length; i++) {
     const s = i / RATE
@@ -57,60 +55,43 @@ export function snap(random: Random) {
 export function tick(random: Random) {
   const out = new Float32Array(Math.floor(RATE * 0.16))
   let t = 0
-  for (let i = 0; i < 2 + Math.floor(random() * 4); i++) {
+  for (let i = 0; i < 1 + Math.floor(random() * 3); i++) {
     blow(out, t, i ? 0.2 + random() * 0.5 : 1, random() * 0.45, random)
-    t += 0.006 + random() * 0.026
+    t += 0.022 + random() * 0.04
   }
   return level(out, 0.9)
 }
 
-/** The same break heard through the lake: many small arrivals, each falling, none of them a clean note. */
-export function song(random: Random) {
-  const out = new Float32Array(Math.floor(RATE * 1.9))
-  for (let k = 0; k < 9; k++) {
-    const start = Math.floor(RATE * (k ? random() ** 1.4 * 0.34 : 0))
-    const quick = 0.045 + random() * 0.09
-    const top = 2600 + random() * 2200
-    const loud = (k ? 0.25 + random() * 0.45 : 0.8) * Math.exp((-start / RATE) * 2.5)
-    let phase = random() * 6.28, waver = 0
-    for (let i = 0; i + start < out.length; i++) {
-      const t = i / RATE
-      waver += ((random() * 2 - 1) - waver) * 0.006
-      const f = top / (1 + t / quick) ** 2 + 85
-      // Roughened by every flaw on the way: the pitch is never held.
-      phase += (6.28318 * f * (1 + waver * 1.6)) / RATE
-      out[start + i] += Math.sin(phase) * loud * Math.min(1, t / 0.006) * Math.exp(-t * 5.2) * (0.55 + 4.5 * Math.abs(waver))
-    }
-  }
-  return level(out, 0.8)
-}
-
-/** The whole sheet settling: a rumble, no note in it. */
+/** The whole sheet settling: a rumble, and the hollow of the water under it. Its pitch never moves. */
 export function groan(random: Random) {
-  const out = new Float32Array(Math.floor(RATE * 1.6))
-  let a = 0, b = 0, c = 0, slow = 0
+  const out = new Float32Array(Math.floor(RATE * 1.5))
+  // Broad resonances with noise in them, too wide to be heard as notes.
+  const hollows = [[72, 2.2, 1], [148, 3, 0.8], [263, 3.5, 0.55], [410, 3.5, 0.3]].map(([f, q, g]) => ({ w: 2 * Math.sin((3.14159 * f * (0.9 + random() * 0.2)) / RATE), q: 1 / q, g, low: 0, band: 0 }))
+  let slow = 0
   for (let i = 0; i < out.length; i++) {
     const t = i / RATE
-    a += (random() * 2 - 1 - a) * 0.030
-    b += (a - b) * 0.030
-    c += (b - c) * 0.0035
-    slow += ((random() * 2 - 1) - slow) * 0.0012
-    out[i] = (b - c) * (1 + 12 * Math.abs(slow)) * Math.min(1, t / 0.012) * (Math.exp(-t * 5) + 0.18 * Math.exp(-t * 1.8))
+    const white = random() * 2 - 1
+    slow += (white - slow) * 0.0012
+    let v = 0
+    for (const h of hollows) {
+      h.low += h.w * h.band
+      h.band += h.w * (white - h.low - h.q * h.band)
+      v += h.band * h.g
+    }
+    out[i] = v * (1 + 12 * Math.abs(slow)) * Math.min(1, t / 0.008) * (Math.exp(-t * 6) + 0.12 * Math.exp(-t * 2.2))
   }
   return level(out, 0.9)
 }
 
-/** Open air over ice and hills far off: a soft wash that darkens as it dies. */
+/** Open air over ice: a soft short wash. It keeps its colour as it dies, since one that darkens makes every click fall like a shot. */
 export function air(random: Random) {
-  const out = new Float32Array(Math.floor(RATE * 2.2))
+  const out = new Float32Array(Math.floor(RATE * 1.3))
   let a = 0, b = 0
   for (let i = 0; i < out.length; i++) {
     const t = i / RATE
-    const k = 0.05 + 0.40 * Math.exp(-t * 3.2)
-    a += (random() * 2 - 1 - a) * k
-    b += (a - b) * k
-    // The hills answer once, in a long breath, on top of the plain decay.
-    out[i] = b * (Math.min(1, t / 0.03) * Math.exp(-t * 3.4) + 0.5 * Math.exp(-(((t - 0.52) / 0.16) ** 2)) * 0.45)
+    a += (random() * 2 - 1 - a) * 0.16
+    b += (a - b) * 0.16
+    out[i] = b * Math.min(1, t / 0.012) * Math.exp(-t * 5.5)
   }
   return level(out, 0.5)
 }
