@@ -15,7 +15,7 @@ export interface Cut {
 /** As many planes as the shader has room for. */
 export const MOST_PLANES = 26
 
-function solid(planes: Plane[]): Cut {
+export function solid(planes: Plane[]): Cut {
   const n = (p: Plane) => new THREE.Vector3(p.x, p.y, p.z)
   const corners: { at: THREE.Vector3; on: Set<number> }[] = []
   const m = new THREE.Matrix3()

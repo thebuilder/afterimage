@@ -1860,6 +1860,25 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./kaleido/scene").then((m) => m.default), threeBlit, [0.93, 0.68, 0.2]),
   },
+  {
+    id: "ice",
+    touch: "drag",
+    sound: true,
+    name: "Singing Ice",
+    published: "2026-12-27",
+    category: "Frozen lake",
+    tagline: "Lake ice so clear that every fracture hangs in it.",
+    summary: "A frozen lake as clear as glass, with the low sun behind a ridge of ice. Press to crack it, drag to lead the crack, and listen to it sing.",
+    techniques: ["three.js", "solved refraction", "traced ice", "planar reflection", "crack growth", "sound synthesis"],
+    source: "src/effects/ice",
+    accent: "#35c9d2",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("wind", "Wind", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./ice/scene").then((m) => m.default), threeBlit, [0.05, 0.27, 0.36]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
