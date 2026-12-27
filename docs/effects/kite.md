@@ -21,3 +21,5 @@ The camera picks its own pitch and yaw from the kite, then is pushed just enough
 - post · bloom on the sun and glitter, ACES tone mapping, sRGB and dither
 
 The sea is seen almost edge on, so a pixel out by the breakers holds half a metre of water and more. Foam finer than that landed on other pixels every frame and flickered. `patches()` makes the foam's holes grow with distance so they never get much under three pixels tall, and every edge in the foam is widened by the pixel's own size (`blur`). Anything new drawn on the water needs the same, and shows only in consecutive frames, never in a still.
+
+The foam's pattern belongs to its breaker (`foamAt` in the breaker's own coordinates) and slips back from the crest at 0.2 m/s. It used to lie still on the water, so each crest ran over a new pattern several times a second and boiled, which looked like film played too fast. A breaker comes in at about 1.1 m/s, one every 8 seconds, and the wind control never touches the sea. Judge the pace with the camera held still, over several seconds.

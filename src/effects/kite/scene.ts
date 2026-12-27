@@ -269,7 +269,7 @@ vec4 sea(vec2 p, float t, float dist, float foot) {
     float ca = cos(ang), sa = sin(ang);
     mat2 m = mat2(ca, sa, -sa, ca);
     vec2 s = vec2(0.34 + 0.05 * fi, 1.0) / wl;
-    vec2 q = (m * p) * s + vec2(fi * 17.0, -t * 0.55 / sqrt(wl));
+    vec2 q = (m * p) * s + vec2(fi * 17.0, -t * 0.30 / pow(wl, 0.35));
     // What a pixel cannot hold turns into roughness.
     float keep = (1.0 - smoothstep(wl * 9.0, wl * 42.0, dist)) * (1.0 - smoothstep(0.2, 0.6, foot / wl));
     vec3 n = crossed(q);
@@ -293,6 +293,15 @@ float patches(vec2 p, float size) {
   return n;
 }
 float held(float size) { return 1.0 - smoothstep(0.22, 0.65, size); }
+// Foam at a place in metres: how ragged its edge is, and how closed its skin.
+vec2 foamAt(vec2 p, vec2 foot) {
+  vec2 lp = p * vec2(1.1, 2.0);
+  float lace = 0.62 * patches(lp, foot.y * 2.0) + 0.38 * mix(0.5, kfbm(lp * 2.03 + 9.2), held(foot.y * 4.0));
+  vec2 cp = p * vec2(4.6, 4.2) + lace * 2.5 * held(foot.y * 3.0);
+  float torn = mix(0.5, patches(cp * vec2(1.9, 1.0) + 31.0, foot.y * 4.2), held(foot.x * 8.7));
+  // Slanted a little, and torn along the edges, or the holes show the grid they come from.
+  return vec2(lace, abs(0.68 * patches(cp + vec2(torn * 1.6, 0.0), foot.y * 4.2) + 0.32 * torn - 0.5) * 2.3);
+}
 void main() {
   vec3 V = normalize(uCam - vW);
   float dist = length(uCam - vW);
@@ -326,36 +335,41 @@ void main() {
   c += sunCol() * pow(max(dot(R, uSunW), 0.0), min(sp, 900.0)) * min(sp, 900.0) * 0.012;
   // Three breakers coming in: a bright torn crest, white water behind it that
   // thins to lace, green light through the face in front.
-  vec2 lp = vW.xz * vec2(1.1, 2.0) + vec2(uTime * 0.05, uTime * 0.22);
-  float lace = 0.62 * patches(lp, foot.y * 2.0) + 0.38 * mix(0.5, kfbm(lp * 2.03 + 9.2), held(foot.y * 4.0));
-  vec2 cp = vW.xz * vec2(4.6, 4.2) + lace * 2.5 * held(foot.y * 3.0) + vec2(0.0, uTime * 0.25);
-  float torn = mix(0.5, patches(cp * vec2(1.9, 1.0) + 31.0, foot.y * 4.2), held(foot.x * 8.7));
-  // Slanted a little, and torn along the edges, or the holes show the grid they come from.
-  float cells = abs(0.68 * patches(cp + vec2(torn * 1.6, 0.0), foot.y * 4.2) + 0.32 * torn - 0.5) * 2.3;
+  // The foam rides in with its breaker and slips back from the crest slowly. Were
+  // it to lie still on the water, the crest would run over a new pattern several
+  // times a second and boil like film played too fast.
+  vec2 ride = vec2(vW.x, sd + run + uTime * 0.03), skin = foamAt(ride, foot), wash = skin;
   float foam = 0.0, face = 0.0, lip = 0.0;
   for (int i = 0; i < 4; i++) {
     float fi = float(i);
-    float cyc = fract(uTime * 0.045 + fi * 0.25 + 0.1);
-    float at = mix(38.0, 0.5, cyc) + (kn(vec2(vW.x * 0.035 + fi * 9.0, uTime * 0.03)) - 0.5) * 13.0 + (kn(vec2(vW.x * 0.4, fi)) - 0.5) * 1.1;
+    float cyc = fract(uTime * 0.030 + fi * 0.25 + 0.1);
+    float at = mix(38.0, 0.5, cyc) + (kn(vec2(vW.x * 0.035 + fi * 9.0, uTime * 0.012)) - 0.5) * 13.0 + (kn(vec2(vW.x * 0.4, fi)) - 0.5) * 1.1;
     float o = sd - at;
-    float along = smoothstep(0.32, 0.62, kn(vec2(vW.x * 0.05 + fi * 5.0, fi * 3.0 + uTime * 0.05)));
+    float along = smoothstep(0.32, 0.62, kn(vec2(vW.x * 0.05 + fi * 5.0, fi * 3.0 + uTime * 0.03)));
     float live = along * smoothstep(0.0, 0.18, cyc) * smoothstep(1.0, 0.86, cyc);
+    // Near the sand it is spent: the holes open until only scraps are left.
+    float spent = smoothstep(0.70, 0.98, cyc);
     float len = mix(2.0, 8.0, cyc);
-    foam = max(foam, live * smoothstep(-0.35 - blur, 0.1 + blur, o) * smoothstep(len + blur, 0.2 - blur, o + (lace - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.0, 0.95, cells + 0.55 * exp(-o * 0.9) - 0.5 * smoothstep(0.8, len * 0.7, o)), smoothstep(0.2, 1.6, o)));
-    lip = max(lip, live * smoothstep(-0.4 - blur, 0.0, o) * smoothstep(0.9 + blur, 0.1, o + (cells - 0.4) * 0.8));
+    if (live > 0.0 && o > -0.5 - 2.0 * blur && o < len * 1.8 + 2.0 * blur) {
+      vec2 q = vec2(vW.x + fi * 37.0, o - uTime * 0.22);
+      vec2 k = foamAt(q, foot);
+      float f = smoothstep(-0.35 - blur, 0.1 + blur, o) * smoothstep(len + blur, 0.2 - blur, o + (k.x - 0.5) * len * 1.5) * mix(1.0, smoothstep(0.0, 0.95, k.y + 0.55 * exp(-o * 0.9) - 0.5 * smoothstep(0.8, len * 0.7, o) - 0.55 * spent), max(smoothstep(0.2, 1.6, o), spent));
+      // Behind the crest the last scraps thin out instead of drifting as lone dashes.
+      f *= smoothstep(0.0, 0.6, f) * live;
+      if (f > foam) { foam = f; skin = k; ride = q; }
+      lip = max(lip, live * smoothstep(-0.4 - blur, 0.0, o) * smoothstep(0.9 + blur, 0.1, o + (k.y - 0.4) * 0.8));
+    }
     face += live * smoothstep(-1.5 - blur, -0.25 + blur, o) * smoothstep(0.05 + blur, -0.15 - blur, o);
   }
-  // Behind the crest the last scraps thin out instead of drifting as lone dashes.
-  foam *= smoothstep(0.0, 0.6, foam);
   c = mix(c, vec3(0.10, 0.42, 0.40), min(face, 1.0) * 0.55);
   // The thin sheet on the sand ends in a line of froth.
-  float froth = smoothstep(0.55 + blur, 0.1 - blur, abs(inn - 0.25) + (lace - 0.5) * 0.7);
-  froth = max(froth, 0.6 * smoothstep(0.75, 0.15, cells + 0.10 * inn) * smoothstep(4.5, 0.5, inn));
+  float froth = smoothstep(0.55 + blur, 0.1 - blur, abs(inn - 0.25) + (wash.x - 0.5) * 0.7);
+  froth = max(froth, 0.6 * smoothstep(0.75, 0.15, wash.y + 0.10 * inn) * smoothstep(4.5, 0.5, inn));
   foam = clamp(max(foam, froth * 0.9), 0.0, 1.0);
   // Bubbles have thickness: the sunny side of each heap is bright, thin water
   // between them stays green.
-  float heap = kn(vW.xz * vec2(5.0, 9.0) + vec2(0.0, uTime * 0.2)) - kn(vW.xz * vec2(5.0, 9.0) + vec2(0.45, -0.3 + uTime * 0.2));
-  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.66 + 0.30 * lace + 0.22 * cells + 0.5 * heap * held(foot.y * 9.0));
+  float heap = kn(ride * vec2(5.0, 9.0)) - kn(ride * vec2(5.0, 9.0) + vec2(0.45, 0.3));
+  vec3 foamCol = vec3(0.98, 0.97, 0.95) * (0.66 + 0.30 * skin.x + 0.22 * skin.y + 0.5 * heap * held(foot.y * 9.0));
   // The front of the breaker faces away from the sun.
   foamCol *= 1.0 - vec3(0.36, 0.27, 0.22) * lip;
   foamCol = mix(vec3(0.42, 0.66, 0.66), foamCol, smoothstep(0.15, 0.75, foam));
@@ -1246,7 +1260,7 @@ void main() {
       // The beach never leaves the picture, however high it climbs.
       const pitchK = Math.min(Math.max(pitch, elev - vh * 0.62), vh * (0.70 + 0.1 * tall))
       look.set(Math.sin(yaw) * Math.cos(pitchK), Math.sin(pitchK), -Math.cos(yaw) * Math.cos(pitchK)).multiplyScalar(30).add(camera.position)
-      lookS.lerp(look, 1 - Math.exp(-dt * 4))
+      lookS.lerp(look, 1 - Math.exp(-dt * 2.6))
       // The camera trails a fast kite, but never so far that a wing is cut off.
       tmp.subVectors(lookS, camera.position)
       const lookAz = az - trail(az - Math.atan2(tmp.x, -tmp.z), Math.max(0.05, hh - 0.19))
