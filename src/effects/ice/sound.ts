@@ -1,60 +1,101 @@
-/**
- * What a frozen lake sings. A sheet of ice carries high notes faster than low
- * ones, so a crack far off arrives as a note falling through seven octaves in
- * half a second. Made here, silent until a press, and faded out when frames
- * stop.
- */
-function falling(ctx: AudioContext, seconds: number, top: number, quick: number) {
-  const rate = ctx.sampleRate
-  const buffer = ctx.createBuffer(1, Math.floor(seconds * rate), rate)
-  const out = buffer.getChannelData(0)
-  let phase = 0
-  let low = 0
-  for (let i = 0; i < out.length; i++) {
-    const t = i / rate
-    // Arrival time goes with one over the root of the pitch.
-    const f = top / (1 + t / quick) ** 2 + 46
-    phase += (6.28318 * f) / rate
-    const body = Math.sin(phase) + 0.35 * Math.sin(phase * 2.01 + 0.4) + 0.12 * Math.sin(phase * 3.02)
-    low += ((Math.random() * 2 - 1) - low) * Math.min(1, f / 9000)
-    const env = Math.min(1, t / 0.0015) * (Math.exp(-t * 6.5) + 0.25 * Math.exp(-t * 2.4)) * Math.min(1, (seconds - t) / 0.1)
-    out[i] = (body * 0.5 + low * 1.1 * Math.exp(-t * 26)) * env * 0.5
-  }
-  return buffer
-}
+import { breathe } from "@/lib/breathe"
+import { air, groan, RATE, snap, song, tick } from "./voices"
 
-export function createIceSound() {
+/**
+ * Plays the breaking ice. Close by you hear the snap; from across the lake the
+ * snap is lost and the song and the groan are left. Silent until a press, and
+ * faded out when frames stop.
+ */
+export async function createIceSound(random: () => number) {
+  const make = async (n: number, voice: (r: () => number) => Float32Array<ArrayBuffer>) => {
+    const all: Float32Array<ArrayBuffer>[] = []
+    for (let i = 0; i < n; i++) {
+      all.push(voice(random))
+      await breathe()
+    }
+    return all
+  }
+  const raw = { snap: await make(4, snap), tick: await make(7, tick), song: await make(3, song), groan: await make(2, groan), air: await make(2, air) }
+  type Kind = keyof typeof raw
   let ctx: AudioContext | null = null
   let out: GainNode | null = null
-  let far: AudioNode | null = null
-  let notes: AudioBuffer[] = []
+  let far: ConvolverNode | null = null
+  const ready = {} as Record<Kind, AudioBuffer[]>
+  const last: Partial<Record<Kind, number>> = {}
   let dead = false
   const wake = () => {
     if (dead || typeof AudioContext === "undefined") return
     if (!ctx) {
-      ctx = new AudioContext({ latencyHint: "interactive" })
-      out = ctx.createGain()
-      out.gain.value = 0
-      out.connect(ctx.destination)
-      // The hills send it back, duller each time. All of it goes through the volume.
-      const send = ctx.createGain()
-      for (const [time, gain] of [[0.137, 0.42], [0.231, 0.34], [0.389, 0.36]]) {
-        const d = ctx.createDelay(1)
-        d.delayTime.value = time
-        const g = ctx.createGain()
-        g.gain.value = gain
-        const f = ctx.createBiquadFilter()
-        f.type = "lowpass"
-        f.frequency.value = 1900
-        send.connect(d).connect(f).connect(g)
-        g.connect(d)
-        g.connect(out)
+      const c = new AudioContext({ latencyHint: "interactive" })
+      ctx = c
+      for (const k of Object.keys(raw) as Kind[]) {
+        ready[k] = raw[k].map((samples) => {
+          const b = c.createBuffer(1, samples.length, RATE)
+          b.copyToChannel(samples, 0)
+          return b
+        })
       }
-      far = send
-      notes = [falling(ctx, 1.5, 9000, 0.042), falling(ctx, 1.3, 7200, 0.06), falling(ctx, 0.35, 11000, 0.012)]
+      out = c.createGain()
+      out.gain.value = 0
+      // Many breaks at once must not clip.
+      const hold = c.createDynamicsCompressor()
+      hold.threshold.value = -12
+      hold.ratio.value = 6
+      hold.attack.value = 0.002
+      hold.release.value = 0.18
+      hold.connect(out).connect(c.destination)
+      // The open air, a little different in each ear. It goes through the volume too.
+      // A convolver only takes the context's own rate, whatever that is here.
+      const step = RATE / c.sampleRate
+      const wash = c.createBuffer(2, Math.floor((raw.air[0].length - 1) / step), c.sampleRate)
+      raw.air.forEach((samples, ear) => {
+        const to = wash.getChannelData(ear)
+        for (let i = 0; i < to.length; i++) {
+          const at = i * step, j = Math.floor(at)
+          to[i] = samples[j] + (samples[j + 1] - samples[j]) * (at - j)
+        }
+      })
+      far = c.createConvolver()
+      far.buffer = wash
+      const wet = c.createGain()
+      wet.gain.value = 0.5
+      far.connect(wet).connect(hold)
+      dry = hold
     }
     if (ctx.state === "suspended") void ctx.resume()
   }
+  let dry: AudioNode | null = null
+
+  /** One voice, never the same take twice running. */
+  const play = (kind: Kind, loud: number, pan: number, o: { rate?: number; delay?: number; dull?: number; wet?: number } = {}) => {
+    if (!ctx || !dry || !far || loud <= 0.001) return
+    const takes = ready[kind]
+    let i = Math.floor(Math.random() * takes.length)
+    if (i === last[kind]) i = (i + 1) % takes.length
+    last[kind] = i
+    const s = ctx.createBufferSource()
+    s.buffer = takes[i]
+    s.playbackRate.value = o.rate ?? 1
+    const soft = ctx.createBiquadFilter()
+    soft.type = "lowpass"
+    soft.Q.value = 0.3
+    soft.frequency.value = o.dull ?? 14000
+    const g = ctx.createGain()
+    g.gain.value = loud
+    const place = ctx.createStereoPanner()
+    place.pan.value = Math.max(-0.7, Math.min(0.7, pan))
+    const send = ctx.createGain()
+    send.gain.value = o.wet ?? 0.5
+    s.connect(soft).connect(g).connect(place)
+    place.connect(dry)
+    place.connect(send).connect(far)
+    s.start(ctx.currentTime + (o.delay ?? 0))
+    s.onended = () => {
+      place.disconnect()
+      send.disconnect()
+    }
+  }
+
   return {
     wake,
     update(volume: number) {
@@ -65,33 +106,17 @@ export function createIceSound() {
       out.gain.setTargetAtTime(volume * volume, now, 0.03)
       if (volume > 0.001) out.gain.setTargetAtTime(0, now + 0.3, 0.1)
     },
-    /** kind 0: the long note, 1: a small crack close by. `away`: 0 at your feet, 1 across the lake. */
+    /** kind 0: a break that crosses the lake, 1: a splinter close by. `away`: 0 at your feet, 1 across the lake. */
     crack(kind: 0 | 1, loud: number, away: number, pan: number) {
-      if (!ctx || !out || !far) return
-      const s = ctx.createBufferSource()
-      s.buffer = kind ? notes[2] : notes[Math.random() < 0.5 ? 0 : 1]
-      s.playbackRate.value = (kind ? 0.8 + Math.random() * 0.9 : 0.72 + Math.random() * 0.5) * (1 - 0.15 * away)
-      const g = ctx.createGain()
-      g.gain.value = loud * (kind ? 0.3 : 0.75) * (1 - 0.55 * away)
-      const place = ctx.createStereoPanner()
-      place.pan.value = Math.max(-0.8, Math.min(0.8, pan))
-      s.connect(g).connect(place)
-      place.connect(out)
-      place.connect(far)
-      s.start()
-      if (kind) return
-      // The whole sheet giving under it.
-      const o = ctx.createOscillator()
-      const b = ctx.createGain()
-      const now = ctx.currentTime
-      o.frequency.setValueAtTime(74, now)
-      o.frequency.exponentialRampToValueAtTime(38, now + 0.7)
-      b.gain.setValueAtTime(0, now)
-      b.gain.linearRampToValueAtTime(0.5 * loud * (1 - 0.7 * away), now + 0.012)
-      b.gain.exponentialRampToValueAtTime(1e-4, now + 0.9)
-      o.connect(b).connect(out)
-      o.start(now)
-      o.stop(now + 0.95)
+      if (kind) {
+        play("tick", loud * 0.5, pan, { rate: 0.75 + Math.random() * 0.6, dull: 9000, wet: 0.35 })
+        return
+      }
+      const near = 1 - away
+      play("snap", loud * 1.35 * (0.15 + 0.85 * near * near), pan, { rate: 0.85 + Math.random() * 0.25, dull: 1800 + 9000 * near, wet: 0.45 + 0.4 * away })
+      play("groan", loud * 0.36, pan * 0.5, { rate: 0.85 + Math.random() * 0.3, wet: 0.3 })
+      // It comes back through the ice a moment later, from the side the crack ran to.
+      play("song", loud * (0.17 + 0.13 * away), -pan * 0.6, { rate: 0.8 + Math.random() * 0.35, delay: 0.05 + 0.08 * away + Math.random() * 0.04, dull: 2600, wet: 0.9 })
     },
     dispose() {
       dead = true

@@ -68,7 +68,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   await breathe()
   const lake = createLake(shared)
   await breathe()
-  const sound = createIceSound()
+  const sound = await createIceSound(seeded(7))
 
   const quad = new THREE.PlaneGeometry(2, 2)
   const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
