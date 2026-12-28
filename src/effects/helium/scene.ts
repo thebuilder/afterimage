@@ -130,12 +130,17 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
     mirror.setSize(rw >> 1, rh >> 1)
     shared.uRes.value.set(rw, rh)
     camera.aspect = w / h
+    const before = tall
     tall = camera.aspect < 0.95 ? 1 : 0
     camera.fov = tall ? 58 : 34
     camera.updateProjectionMatrix()
-    bodies.arrange(tall, !placed)
+    // The canvas has some other shape before the page has laid it out, and a phone gets turned over. Set
+    // them out afresh then: pulled across the room by their ribbons, they are thrown about.
+    const afresh = !placed || tall !== before
+    bodies.arrange(tall, afresh)
+    if (afresh) props.settle()
     // Let them find their places before anyone looks.
-    if (!placed) for (let i = 0; i < 720; i++) bodies.step(1 / 120, i / 120 - 6, 1, camera.position, ray)
+    if (afresh) for (let i = 0; i < 720; i++) bodies.step(1 / 120, i / 120 - 6, 1, camera.position, ray)
     placed = true
     props.weights.forEach((g, i) => {
       const b = bodies.bodies[i]

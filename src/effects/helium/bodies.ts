@@ -31,9 +31,12 @@ const e = new THREE.Euler(), q = new THREE.Quaternion(), one = new THREE.Vector3
 /** How far up the gas has not reached. */
 export const limpFrom = (fill: number) => THREE.MathUtils.lerp(0.25, -0.75, THREE.MathUtils.smoothstep(fill, 0.2, 0.9))
 
+/** How each is turned when nothing touches it. */
+const REST = [0.22, -0.12, 0.1, -0.34]
+
 export function createBodies(shapes: { digit: Digit; shape: Shape }[]) {
   const bodies: Body[] = shapes.map(({ digit, shape }, i) => ({
-    digit, shape, p: new THREE.Vector3(), v: new THREE.Vector3(), a: new THREE.Vector3(0, [0.22, -0.12, 0.1, -0.34][i], 0), w: new THREE.Vector3(),
+    digit, shape, p: new THREE.Vector3(), v: new THREE.Vector3(), a: new THREE.Vector3(0, REST[i], 0), w: new THREE.Vector3(),
     fill: [1, 0.97, 0.91, 0.34][i], goal: 0, since: i * 3, hiss: 0, home: new THREE.Vector2(), length: 1, m: new THREE.Matrix4(), back: new THREE.Matrix4(), hang: new THREE.Vector2(), swing: new THREE.Vector2(), bump: 0, quiet: 0,
   }))
   let held: { b: Body; at: THREE.Vector3 } | null = null
@@ -67,11 +70,17 @@ export function createBodies(shapes: { digit: Digit; shape: Shape }[]) {
     tie,
     /** Set them out in a row, or two rows on a tall screen. */
     arrange(tall: number, first: boolean) {
+      if (first) held = null
       bodies.forEach((b, i) => {
         const wide = [(i - 1.5) * 1.13 + [0, 0, 0, 0.03][i], 0.04 * ((i % 2) * 2 - 1)], up = [((i % 2) - 0.5) * 1.12 - (i === 3 ? 0.08 : 0.02), i < 2 ? -0.62 : 0.42]
         b.home.set(THREE.MathUtils.lerp(wide[0], up[0], tall), THREE.MathUtils.lerp(wide[1], up[1], tall))
         b.length = THREE.MathUtils.lerp([0.86, 0.97, 0.82, 0.93][i], i < 2 ? 2.2 : 0.40, tall)
         if (!first) return
+        b.v.set(0, 0, 0)
+        b.w.set(0, 0, 0)
+        b.hang.set(0, 0)
+        b.swing.set(0, 0)
+        b.a.set(0, REST[i], 0)
         b.p.set(b.home.x, b.fill > 0.6 ? b.length - lowest(b) : -lowest(b) * 0.56, b.home.y)
         place(b)
       })
@@ -138,7 +147,7 @@ export function createBodies(shapes: { digit: Digit; shape: Shape }[]) {
         const under = 0.02 - (b.p.y + along(b.shape.low, s) * (0.54 + 0.46 * tight))
         if (under > 0) f.y += under * 60 - b.v.y * 6
         const rest = [0, 0, 0, 0.10][i] * tight + 0.06 * (1 - tight) + 0.025 * Math.sin(time * 0.5 + n)
-        const turn = new THREE.Vector3((rest - b.a.x) * 11, ([0.22, -0.12, 0.1, -0.34][i] + wind * 0.13 * Math.sin(time * 0.29 + n) - b.a.y) * 3.2, (-0.16 * (1 - tight) - b.a.z) * 9)
+        const turn = new THREE.Vector3((rest - b.a.x) * 11, (REST[i] + wind * 0.13 * Math.sin(time * 0.29 + n) - b.a.y) * 3.2, (-0.16 * (1 - tight) - b.a.z) * 9)
         turn.x -= b.v.x * 1.5
         turn.y += b.v.x * 0.9
         turn.z += b.v.z * 1.2

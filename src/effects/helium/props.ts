@@ -247,6 +247,11 @@ export function createProps(shared: Record<string, THREE.IUniform>, random: () =
     weights,
     bottle,
     confetti,
+    /** The numerals have been set out anew: ribbons and hose start over from where they are. */
+    settle() {
+      for (const r of ribbons) r.ready = false
+      hose.ready = false
+    },
     burst(n: number, wide: number) {
       for (let i = 0; i < n; i++) {
         const b = bits[next]
