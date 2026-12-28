@@ -4,6 +4,8 @@
 // here, in node, and puts what it returns into the bundle, packed. The module
 // itself never ships. Shared by the site's build and the headless scene
 // bundles, so both show the same picture. `src/lib/baked.ts` unpacks it.
+import { createHash } from "node:crypto"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { gzipSync } from "node:zlib"
 import { runnerImport } from "vite"
@@ -58,7 +60,18 @@ export function bakePlugin() {
         resolve: { alias: { "@": path.join(root, "src") } },
       })
       for (const d of dependencies) this.addWatchFile(path.resolve(root, d))
-      const arrays = Object.entries(module.default()).map(([name, a]) => [name, pack(a)])
+      // Some take many seconds, so an answer is kept for as long as nothing it was worked out from changes.
+      const hash = createHash("sha256").update(readFileSync(import.meta.filename))
+      for (const d of [file, ...dependencies].map((d) => path.resolve(root, d.split("?")[0])).sort()) hash.update(readFileSync(d))
+      const kept = path.join(root, "node_modules/.cache/bake", `${hash.digest("hex")}.json`)
+      let arrays
+      try {
+        arrays = JSON.parse(readFileSync(kept, "utf8"))
+      } catch {
+        arrays = Object.entries(module.default()).map(([name, a]) => [name, pack(a)])
+        mkdirSync(path.dirname(kept), { recursive: true })
+        writeFileSync(kept, JSON.stringify(arrays))
+      }
       return `import { unpack } from "@/lib/baked"
 export default () => unpack(${JSON.stringify(Object.fromEntries(arrays))})`
     },

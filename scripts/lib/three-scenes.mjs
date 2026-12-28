@@ -29,6 +29,7 @@ export const THREE_SCENES = {
   railway: "src/effects/railway/scene.ts",
   kaleido: "src/effects/kaleido/scene.ts",
   ice: "src/effects/ice/scene.ts",
+  helium: "src/effects/helium/scene.ts",
 }
 
 async function bundle(id) {

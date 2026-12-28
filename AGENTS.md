@@ -233,7 +233,7 @@ native scroller that holds the real links. Three things break quietly:
 
 ```bash
 npm run check:wgsl        # 27 shaders checked, 0 failing
-npm run check:registry    # 70 effects checked, 0 problems
+npm run check:registry    # 71 effects checked, 0 problems
 npm run typecheck
 npm run lint
 npm run build

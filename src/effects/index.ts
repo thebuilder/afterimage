@@ -1874,6 +1874,25 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./ice/scene").then((m) => m.default), threeBlit, [0.05, 0.27, 0.36]),
   },
+  {
+    id: "helium",
+    touch: "drag",
+    sound: true,
+    name: "Helium",
+    published: "2026-12-28",
+    category: "Foil balloons",
+    tagline: "Four gold numerals on ribbons, one of them still waiting for its gas.",
+    summary: "Foil balloons in a sunlit room, one still limp on the floor. Hold a numeral to fill it with gas, or pull it about on its ribbon.",
+    techniques: ["three.js", "inflated foil simulation", "traced reflections", "sun thrown off foil", "soft body physics", "sound synthesis"],
+    source: "src/effects/helium",
+    accent: "#e2b04a",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("draught", "Draught", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./helium/scene").then((m) => m.default), threeBlit, [0.1, 0.16, 0.12]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
