@@ -144,7 +144,7 @@ void main() {
 
 const STAR_VERT = /* glsl */ `attribute vec4 aStar; varying vec3 vC; uniform float uDot;
 void main() { vC = mix(vec3(1.0, 0.80, 0.62), vec3(0.70, 0.82, 1.0), aStar.y) * aStar.x; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position * 50.0, 1.0); gl_PointSize = uDot * aStar.z; }`
-const STAR = /* glsl */ `varying vec3 vC; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC * exp(-d * d * 3.6) * 1.1, 0.0); }`
+const STAR = /* glsl */ `varying vec3 vC; void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vC * max(0.0, exp(-d * d * 4.5) - 0.011) * 1.25, 0.0); }`
 
 export function createBodies(shared: Record<string, THREE.IUniform>, rand: () => number) {
   const group = new THREE.Group()
@@ -172,7 +172,7 @@ export function createBodies(shared: Record<string, THREE.IUniform>, rand: () =>
     if (i % 2) p.addScaledVector(new THREE.Vector3(0.35, 0.8, 0.48).normalize(), -p.dot(new THREE.Vector3(0.35, 0.8, 0.48).normalize()) * 0.8).normalize()
     p.toArray(at, i * 3)
     const m = Math.pow(rand(), 7)
-    star.set([0.40 + 0.7 * m, rand(), 3.2 + 2.2 * m, 0], i * 4)
+    star.set([0.40 + 0.7 * m, rand(), 4.2 + 2.6 * m, 0], i * 4)
   }
   const dots = new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(at, 3)).setAttribute("aStar", new THREE.BufferAttribute(star, 4))
   const stars = new THREE.Points(dots, new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR, uniforms: { uDot: shared.uDot }, ...add, depthTest: true }))

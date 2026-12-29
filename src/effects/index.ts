@@ -1900,7 +1900,7 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     published: "2026-12-29",
     category: "Planet rings",
     tagline: "A small moon that keeps its own lane clear.",
-    summary: "A small moon that keeps a gap open in the rings of a giant planet. Drag it across the ice, and the wake rises, rolls and drifts away.",
+    summary: "A small moon that keeps a gap open in the rings of a giant planet. Drag it into the ice, and the pieces scatter, tumble and drift away.",
     techniques: ["three.js", "orbital shear simulation", "displaced ring sheet", "ray traced shadows", "cellular ice", "domain warped weather"],
     source: "src/effects/shepherd",
     accent: "#e39a86",

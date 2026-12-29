@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { PACK } from "../ice/sky"
-import { FLOW, drift } from "./ice"
+import { FLOW, GAP, drift } from "./ice"
 import { LIT } from "./ring"
 
 /** Loose blocks of ice: thousands riding in the near lanes, and a spray of them thrown up by the moon. */
@@ -20,11 +20,11 @@ void main() {
   size *= smoothstep(0.7, 1.5, size / apart * uPix);
   vL = position; mat3 m = spin(normalize(aOwn.xyz), aOwn.w * 6.283 + uClock * (0.10 + 0.5 * uFree) * (aOwn.w - 0.5) * 4.0);
   vN = m * normal; vP = c + m * (position * (0.75 + 0.5 * abs(aOwn.xyz))) * size;
-  vTone = (0.74 + 1.0 * pow(fract(aOwn.w * 17.0), 3.0)) * mix(textureLod(tLanes, vec2((aAt.x - 1.2) / 1.6, 0.5), 5.0).rgb * 1.25 + 0.06, vec3(0.72, 0.78, 0.84), uFree);
+  vTone = (0.74 + 1.0 * pow(fract(aOwn.w * 17.0), 3.0)) * mix(textureLod(tLanes, vec2((aAt.x - 1.2) / 1.6, 0.5), 5.0).rgb * 1.25 + 0.06, vec3(0.80, 0.80, 0.80), uFree * 0.30);
   gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0);
 }`
 const FRAG = /* glsl */ `${PACK} ${LIT}
-uniform sampler2D tN;
+uniform sampler2D tN; uniform float uFree;
 varying vec3 vN, vP, vTone, vL;
 void main() {
   vec3 n = normalize(vN), e = normalize(cameraPosition - vP);
@@ -37,7 +37,7 @@ void main() {
   vec3 c = vTone * (0.72 + 0.56 * b.w) * (0.80 + 0.30 * smoothstep(-0.7, 0.4, vL.y));
   vec3 col = c * vec3(1.0, 0.965, 0.91) * (0.98 * day + 0.14 * through) * sun;
   col += vec3(3.5) * pow(max(dot(n, normalize(SUN + e)), 0.0), 60.0) * sun;
-  col += c * (vec3(0.34, 0.39, 0.45) * smoothstep(0.9, -0.6, n.y) + vec3(0.05, 0.052, 0.06));
+  col += c * (mix(vec3(0.34, 0.39, 0.45), vec3(0.22, 0.225, 0.24), uFree) * smoothstep(0.9, -0.6, n.y) + vec3(0.05, 0.052, 0.06));
   gl_FragColor = pack(col);
 }`
 
@@ -49,7 +49,9 @@ void main() {
   float r = aAt.x + s.x, size = aAt.w;
   vec3 c = vec3(r * sin(aAt.y), s.z + 0.0004, r * cos(aAt.y));
   vec2 to = -normalize(SUN.xz), side = vec2(-to.y, to.x);
-  vOn = smoothstep(0.75, 0.97, l.x) * smoothstep(1.0, 2.5, size / length(c - cameraPosition) * uPix);
+  vOn = smoothstep(0.75, 0.97, l.x) * (1.0 - smoothstep(0.015, 0.045, aAt.z)) * smoothstep(1.0, 2.5, size / length(c - cameraPosition) * uPix);
+  // Thrown up, its shadow runs out ahead of it.
+  c.xz += to * max(aAt.z - 0.001, 0.0) * 5.8;
   c.xz += (to * position.x * 4.0 + side * position.y * 0.85) * size;
   vAt = position.xy;
   gl_Position = projectionMatrix * viewMatrix * vec4(c, 1.0);
@@ -61,7 +63,9 @@ void main() { float a = (1.0 - smoothstep(0.55, 1.0, abs(vAt.y) + vAt.x * 0.25))
 const MANY = 1500
 /** And close by, where the ring comes apart into them. */
 const NEAR = 11000
-const SPRAY = 900
+/** Knocked loose by the moon: a few big ones, and all the small stuff that goes with them. */
+const BIG_ONES = 700
+const SMALL_ONES = 6500
 
 export function createBlocks(shared: Record<string, THREE.IUniform>, rand: () => number) {
   const lump = new THREE.IcosahedronGeometry(1, 1)
@@ -103,10 +107,10 @@ export function createBlocks(shared: Record<string, THREE.IUniform>, rand: () =>
     corner.setXYZ(i, p.x, p.y * 0.8, p.z)
   }
   chip.computeVertexNormals()
-  const field = make(MANY, 0), crowd = make(NEAR, 0, chip), spray = make(SPRAY, 1)
+  const field = make(MANY, 0), crowd = make(NEAR, 0, chip), loose = [make(BIG_ONES, 1), make(SMALL_ONES, 1, chip)]
   // The shadow each one drags over the ice.
   const under = new THREE.ShaderMaterial({ vertexShader: CAST_VERT, fragmentShader: CAST, uniforms: shared, transparent: true, depthWrite: false, side: THREE.DoubleSide })
-  const casts = [field, crowd].map(({ at }) => {
+  const casts = [field, crowd, ...loose].map(({ at }) => {
     const strip = new THREE.InstancedBufferGeometry()
     strip.setAttribute("position", new THREE.BufferAttribute(new Float32Array([0, -1, 0, 0, 1, 0, 1, 1, 0, 0, -1, 0, 1, 1, 0, 1, -1, 0]), 3))
     strip.setAttribute("aAt", at)
@@ -129,21 +133,35 @@ export function createBlocks(shared: Record<string, THREE.IUniform>, rand: () =>
     const lane = rand() < 0.6 ? groups[Math.floor(rand() * groups.length)] + (rand() + rand() - 1) * 0.011 : 1.98 + 0.68 * Math.pow(rand(), 0.7)
     crowd.data.set([lane, (rand() * 2 - 1) * CLOSE, size * 0.25, size], i * 4)
   }
-  const vel = new Float32Array(SPRAY * 3), life = new Float32Array(SPRAY)
-  let next = 0
+  const sets = loose.map((x, big) => {
+    const n = x.at.count
+    return { ...x, n, cast: casts[2 + big], big: big === 0, vel: new Float32Array(n * 3), life: new Float32Array(n), full: new Float32Array(n), grip: Float32Array.from({ length: n }, () => 3.5 + 5 * rand()), next: 0 }
+  })
   return {
-    meshes: [...casts, field.mesh, crowd.mesh, spray.mesh],
-    /** Thrown up around a place, with a push. */
-    throwUp(n: number, r: number, a: number, across: number, along: number, up: number) {
-      for (let k = 0; k < n; k++) {
-        const i = (next = (next + 1) % SPRAY), g = rand() * 6.283, far = 0.022 + 0.014 * rand()
-        spray.data.set([r + Math.cos(g) * far, a + (Math.sin(g) * far) / r, 0.001, 0.0005 + 0.0022 * Math.pow(rand(), 5)], i * 4)
-        const s = 0.35 + 0.65 * rand()
-        vel.set([across * 0.55 * s + Math.cos(g) * 0.06 * s, along * 0.55 * s + Math.sin(g) * 0.06 * s, up * (0.15 + rand())], i * 3)
-        life[i] = 2.2 + rand() * 2.5
+    meshes: [...casts, field.mesh, crowd.mesh, ...loose.map((x) => x.mesh)],
+    /** Broken off at the front of a moon at (r, a) that is going (across, along), a body `wide` in radius. Nothing comes out of the lane at `clear`, that one is empty. */
+    knock(count: number, r: number, a: number, across: number, along: number, wide: number, clear: number) {
+      const go = Math.hypot(across, along), to = Math.atan2(along, across)
+      for (const set of sets) {
+        const n = Math.round(count * (set.big ? 0.09 : 0.91) + rand() - 0.5)
+        for (let k = 0; k < n; k++) {
+          const i = (set.next = (set.next + 1) % set.n)
+          const g = to + (rand() + rand() - 1) * 1.9, x = Math.cos(g), y = Math.sin(g), far = wide * (0.95 + 0.35 * rand())
+          if (Math.abs(r + x * far - clear) < GAP * 0.85) {
+            set.life[i] = set.data[i * 4 + 3] = 0
+            continue
+          }
+          set.full[i] = set.big ? 0.0022 + 0.0042 * Math.pow(rand(), 3) : 0.0007 + 0.0017 * Math.pow(rand(), 2.5)
+          set.data.set([r + x * far, a + (y * far) / r, 0.004 * (rand() - 0.4), set.full[i]], i * 4)
+          // Hit square on it flies ahead, caught by the side it only rolls away.
+          const hit = go * Math.max(0.15, Math.cos(g - to)) * (0.5 + 0.9 * rand())
+          const hop = rand() < 0.3 ? 0.05 + 0.20 * rand() : 0.03 * rand()
+          set.vel.set([x * hit + (rand() - 0.5) * 0.12 * go, y * hit + (rand() - 0.5) * 0.12 * go, hop * Math.min(1, 0.25 + go)], i * 3)
+          set.life[i] = 9 + rand() * 9
+        }
       }
     },
-    step(dt: number, mid: number) {
+    step(dt: number, mid: number, r: number, a: number, z: number, across: number, along: number, wide: number) {
       for (const [set, far] of [[field, WIDE], [crowd, CLOSE]] as const) {
         const d = set.data
         for (let i = 0; i < d.length; i += 4) {
@@ -154,30 +172,51 @@ export function createBlocks(shared: Record<string, THREE.IUniform>, rand: () =>
         }
         set.at.needsUpdate = true
       }
-      const s = spray.data
-      for (let i = 0; i < SPRAY; i++) {
-        if (life[i] <= 0) continue
-        life[i] -= dt
-        const j = i * 4, v = i * 3
-        // Its own orbit, tilted: it comes back down through the ring and goes on.
-        vel[v + 2] -= s[j + 2] * 2.4 * dt
-        const slow = Math.exp(-dt * 0.55)
-        vel[v] *= slow
-        vel[v + 1] *= slow
-        s[j] += vel[v] * dt
-        s[j + 1] += ((vel[v + 1] + drift(s[j] - mid)) / s[j]) * dt
-        s[j + 2] += vel[v + 2] * dt
-        if (life[i] < 0.8) s[j + 3] *= Math.exp(-dt * 4)
-        if (life[i] <= 0) s[j + 3] = 0
+      for (const set of sets) {
+        const s = set.data, { vel, life } = set
+        let any = false
+        for (let i = 0; i < set.n; i++) {
+          if (life[i] <= 0) continue
+          any = true
+          life[i] -= dt
+          const j = i * 4, v = i * 3
+          // It bumps into the rest of the ice: soon at rest when it stays low, further on when it is thrown clear.
+          const low = Math.max(0, 1 - Math.abs(s[j + 2]) / 0.008), slow = Math.exp(-dt * (0.5 + set.grip[i] * low))
+          vel[v] *= slow
+          vel[v + 1] *= slow
+          vel[v + 2] = (vel[v + 2] - s[j + 2] * 16 * dt) * Math.exp(-dt * (1 + 2.5 * low))
+          // No two lie in quite the same orbit, so a heap spreads out in time.
+          s[j] += (vel[v] + (set.grip[i] - 6) * 0.0016) * dt
+          s[j + 1] += ((vel[v + 1] + drift(s[j] - mid)) / s[j]) * dt
+          s[j + 2] += vel[v + 2] * dt
+          // And the moon is solid: whatever it catches up with is pushed along in front.
+          const x = s[j] - r, y = (s[j + 1] - a) * r, h = s[j + 2] - z, d = Math.hypot(x, y, h)
+          if (d < wide && d > 1e-5) {
+            const nx = x / d, ny = y / d, nz = h / d
+            s[j] += nx * (wide - d)
+            s[j + 1] += (ny * (wide - d)) / r
+            s[j + 2] += nz * (wide - d)
+            const into = (vel[v] - across) * nx + (vel[v + 1] - along) * ny + vel[v + 2] * nz
+            if (into < 0) {
+              vel[v] -= nx * into * 1.15
+              vel[v + 1] -= ny * into * 1.15
+              vel[v + 2] -= nz * into * 0.5
+            }
+          }
+          // The oldest make room before their place is needed.
+          if ((i - set.next + set.n) % set.n < set.n * 0.08) life[i] = Math.min(life[i], 0.9)
+          s[j + 3] = set.full[i] * THREE.MathUtils.smoothstep(life[i], 0, 1.4)
+        }
+        set.mesh.visible = set.cast.visible = any
+        if (any) set.at.needsUpdate = true
       }
-      spray.at.needsUpdate = true
     },
     dispose() {
       lump.dispose()
       chip.dispose()
       for (const c of casts) c.geometry.dispose()
       under.dispose()
-      for (const x of [field, crowd, spray]) {
+      for (const x of [field, crowd, ...loose]) {
         x.g.dispose()
         x.mat.dispose()
       }

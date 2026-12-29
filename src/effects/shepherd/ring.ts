@@ -107,16 +107,19 @@ vec2 h22(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q
 // How far a lane has slid by now.
 float gone(float r) { float x = clamp((r - ${LANES.r0.toFixed(2)}) / ${(LANES.r1 - LANES.r0).toFixed(3)}, 0.0, 1.0) * 1023.0; int i = int(min(x, 1022.0)); return mix(texelFetch(tGone, ivec2(i, 0), 0).x, texelFetch(tGone, ivec2(i + 1, 0), 0).x, x - float(i)); }
 // Broken ice, each row of pieces sliding with its lane: which way a piece faces, how high it stands, and
-// in 'on' how much of this pixel it fills. 'full' is how many places have a piece in them.
-vec4 pieces(vec2 at, float s, float w, float full, out float on) {
-  float row = floor(at.x / s); vec4 best = vec4(0.0, 0.0, 0.0, 0.5); on = 0.0;
+// in 'on' how much of this pixel it fills. 'full' is how many places have a piece in them. Seen this low
+// a flat piece is a dash, so 'tall' draws it out away from the eye, as if it stood up: how much, and how
+// far that leans along the lane.
+vec4 pieces(vec2 at, float s, float w, float full, vec2 tall, out float on) {
+  float deep = s * tall.x, row = floor(at.x / deep); w /= tall.x; vec4 best = vec4(0.0, 0.0, 0.0, 0.5); on = 0.0;
   for (int j = -1; j <= 1; j++) {
-    float R = row + float(j), lane = (R + 0.5) * s, y = (at.y - gone(lane) * at.x / lane) / s, c0 = floor(y);
+    float R = row + float(j), lane = (R + 0.5) * deep, y = (at.y * lane / at.x - gone(lane)) / s, c0 = floor(y);
     for (int i = -1; i <= 1; i++) {
       vec2 id = vec2(R, c0 + float(i)), h = h22(id + s * 7919.0), h2 = h22(id.yx + 41.7 + s * 311.0);
       if (h2.x > full) continue;
-      vec2 v = vec2(at.x / s - R, y - id.y) - 0.12 - 0.76 * h;
-      float big = 0.26 + 0.50 * h2.y * h2.y, turn = h.x * 37.0, k = 1.2566, len = length(v);
+      vec2 v = vec2(at.x / deep - R, y - id.y) - 0.12 - 0.76 * h;
+      v.y -= v.x * tall.y;
+      float big = (0.26 + 0.50 * h2.y * h2.y) * min(1.0, 0.25 + (full - h2.x) * 9.0), turn = h.x * 37.0, k = 1.2566, len = length(v);
       if (len > big * 1.3) continue;
       // Five or so flat sides, no two the same, round a flat top.
       float g = atan(v.y, v.x) + turn, side = floor(g / k), mid = (side + 0.5) * k, own = fract(sin(side * 12.9 + h2.y * 78.2) * 43758.5);
@@ -168,7 +171,7 @@ void main() {
   // Close to, the finest lanes blur into each other: the pieces are bigger than they are.
   vec4 what = lanesAt(r0, max(w * 1.4, 0.005 * (1.0 - smoothstep(0.10, 0.30, wide / 0.0062))));
   float crumb = 1.0 - smoothstep(0.10, 0.30, wide / 0.0062); // near enough to see the edge fall to pieces
-  float some = load.x;
+  float some = load.x, broke = load.z;
   if (close > 0.0) {
     vec2 o = vec2(0.0046, 0.0060) * (2.2 - 1.2 * crumb);
     some = 0.25 * (texture2D(tLoad, q + o).x + texture2D(tLoad, q - o).x + texture2D(tLoad, q + o * vec2(1.0, -1.0)).x + texture2D(tLoad, q + o * vec2(-1.0, 1.0)).x);
@@ -177,14 +180,21 @@ void main() {
   // Pulled apart, it is only so many pieces: it lets go rather than stretch.
   some -= 0.62 * smoothstep(0.5, 2.2, rx.x + abs(ry.x)) * in1;
   // Ice thins out in clumps, never along a line.
-  float clump = 0.5;
-  if (some < 0.995) { clump = 0.0; for (int i = 0; i < 2; i++) {
+  float clump = 0.5, bunch = 0.5, bite = 0.5;
+  if (some < 0.995) { clump = bunch = bite = 0.0; for (int i = 0; i < 2; i++) {
     float ph = fract(uClock / 9.0 + float(i) * 0.5);
     vec2 u = vec2(r0, arc - go * (ph - 0.5) * 9.0 + float(i) * 0.37);
+    // Bites keep to rows of lanes that go at one speed, or the shear would comb them all one way.
+    vec2 b = vec2(r0, arc - drift((floor(r0 / 0.013) + 0.5) * 0.013) * (ph - 0.5) * 9.0 + float(i) * 0.37 + floor(r0 / 0.013) * 0.618);
+    bite += (1.0 - abs(ph * 2.0 - 1.0)) * (textureGrad(tN, b * vec2(7.0, 21.0) + 0.2, gx * vec2(7.0, 21.0), gy * vec2(7.0, 21.0)).x * 0.6 + textureGrad(tN, b * vec2(17.0, 47.0) + 0.6, gx * vec2(17.0, 47.0), gy * vec2(17.0, 47.0)).x * 0.4);
+    bunch += (1.0 - abs(ph * 2.0 - 1.0)) * textureLod(tN, u * vec2(9.0, 5.0) + 0.8, 2.5).x;
     clump += (1.0 - abs(ph * 2.0 - 1.0)) * (textureGrad(tN, u * vec2(19.0, 3.0) + 0.17, gx * vec2(19.0, 3.0), gy * vec2(19.0, 3.0)).w * 0.30 + textureGrad(tN, u * vec2(11.0, 4.0) + 0.5, gx * vec2(11.0, 4.0), gy * vec2(11.0, 4.0)).x * 0.30 + textureGrad(tN, u * vec2(43.0, 29.0) + 0.7, gx * vec2(43.0, 29.0), gy * vec2(43.0, 29.0)).w * 0.40);
   }}
   float thin = some + (clump - 0.5) * 2.1 * (1.0 - smoothstep(0.88, 1.0, some)) * smoothstep(0.0, 0.12, some);
   float keep = mix(smoothstep(0.22, 0.86, thin), smoothstep(0.12, 0.62, thin), crumb);
+  // Nearer than the horizon the sheet ends short and hard, and loose pieces take over from there.
+  float loose = close * (1.0 - smoothstep(0.93, 0.99, some)) * step(0.02, some), whole = smoothstep(0.54, 0.62, some + (mix(clump, bite, 0.2 + 0.6 * smoothstep(0.02, 0.3, broke)) - 0.5) * 1.5);
+  keep = mix(keep, whole, loose);
   float tau = what.a * crowd * keep * (1.0 + (grain * 0.9 + blot * 0.5) * close);
   tau = max(tau, 0.0) + load.y * 0.35 * keep;
   float look = max(-d.y, 0.05);
@@ -201,8 +211,8 @@ void main() {
     vec2 me = vec2(r0, arc);
     float a2 = 1.0, a3 = 1.0;
     vec4 p2 = vec4(0.0, 0.0, 0.3, 0.5), p3 = p2;
-    if (near2 > 0.0) p2 = pieces(me + 0.013, 0.0030, w, 0.74 * thick, a2);
-    if (near3 > 0.0) p3 = pieces(me + 0.029, 0.0014, w, 0.74 * thick, a3);
+    if (near2 > 0.0) p2 = pieces(me + 0.013, 0.0030, w, 0.74 * thick, vec2(1.0, 0.0), a2);
+    if (near3 > 0.0) p3 = pieces(me + 0.029, 0.0014, w, 0.74 * thick, vec2(1.0, 0.0), a3);
     float rest = smoothstep(0.35, 0.75, thick);
     a2 = mix(rest, a2, near2); a3 = mix(rest, a3, near3);
     // From the bottom up: the fine stuff in half shade, then the middling. The big ones are real, see blocks.ts.
@@ -212,6 +222,17 @@ void main() {
     lean *= near1; deep = mix(1.0, deep, near1); shade = mix(1.0, shade, near1);
     solid *= mix(1.0, max(a2, a3), near1);
     n = normalize(n + vec3(lean.x * out2.x + lean.y * side.x, 0.0, lean.x * out2.y + lean.y * side.y) * 0.62);
+  }
+  if (loose > 0.0 && whole < 1.0) {
+    vec2 me = vec2(r0, arc), up = vec2(2.4, clamp(2.4 * dot(d.xz, side) / min(dot(d.xz, out2), -0.05), -1.3, 1.3)); float a1, a2, full = min(what.a * 1.3, 1.0) * smoothstep(0.02, 0.75, some) * mix(0.25 + 1.5 * smoothstep(0.42, 0.62, bunch), 1.0, smoothstep(0.4, 0.7, some));
+    // Big ones only where it has just been broken. An old edge is ground down to small stuff.
+    float fresh = smoothstep(0.05, 0.4, broke);
+    vec4 p1 = pieces(me + 0.05, 0.0090, w, 0.66 * full * fresh + 0.0001, up, a1), p2 = pieces(me + 0.09, 0.0046, w, 0.62 * full, up, a2);
+    if (a1 < 0.02 || (a2 > 0.9 && p1.z * 1.9 < p2.z)) { p1 = p2; a1 = a2; }
+    if (a1 < 0.02) { p1 = pieces(me + 0.03, 0.0024, w, 0.70 * full, up, a1); a1 *= 1.0 - smoothstep(0.2, 0.6, wide / 0.0024); }
+    a1 *= loose * (1.0 - whole);
+    n = normalize(mix(n, vec3(p1.x * out2.x + p1.y * side.x, 1.55, p1.x * out2.y + p1.y * side.y), a1));
+    shade = mix(shade, 0.62 + 0.45 * p1.w, a1); deep = mix(deep, 1.0, a1); solid = max(solid, a1 * 0.97);
   }
   float face = max(dot(n, SUN), 0.0) / SUN.y;
   face = face / (1.0 + 0.26 * face) * 1.26 * deep * (1.0 + 0.36 * near1);

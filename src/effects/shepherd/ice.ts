@@ -50,15 +50,17 @@ void main() {
 
   vec2 d = vec2(r + s.x - uMoon.x, (a - uMoon.y) * uMoon.x);
   float dd = dot(d, d), near = dd + 0.00075;
-  float pull = uPull * 6.6e-5 / (near * sqrt(near));
+  // Its pull only shows once it has kept to a lane for a while.
+  float pull = uPull * uSettle * uSettle * 2.0e-5 / (near * sqrt(near));
   float go = length(uGo);
-  // Ploughed aside when the moon comes across.
   float shove = min(go, 0.9) * exp(-dd / 0.0021) * 1.15;
-  vec2 away = d / sqrt(dd + 1e-6);
-  float fx = -pull * d.x + shove * away.x;
-  float fz = pull * (uMoon.z - s.z) * 4.6 + shove * 0.5;
+  float fx = -pull * d.x;
+  float fz = pull * (uMoon.z - s.z) * 4.6;
   s.y += (-2.9 * s.x - 0.05 * s.y + fx) * uDt;
   s.w += (-3.6 * s.z - 0.055 * s.w + fz) * uDt;
+  // Loose ice has no spring in it. Where the moon has been through, or is on its way, nothing rings on.
+  s.yw *= exp(-uDt * 9.0 * max(1.0 - uSettle, l.z));
+  s.xz *= exp(-uDt * 2.0 * max(1.0 - uSettle, l.z));
   s.yw = clamp(s.yw, -0.10, 0.10);
   s.x = clamp(s.x + s.y * uDt, -0.05, 0.05);
   s.z = clamp(s.z + s.w * uDt, -0.05, 0.05);
@@ -67,8 +69,10 @@ void main() {
   // Ragged, since what it meets is lumpy.
   float lumpy = texture(tN, vec2(r * 7.0, a * 9.0)).x * 0.6 + texture(tN, vec2(r * 19.0, a * 27.0) + 0.4).y * 0.4;
   dd *= 1.0 + 2.6 * (lumpy - 0.5);
-  float bite = exp(-pow(max(dd, 0.0) / ${f(GAP * GAP * 0.70)}, 2.0));
-  float cut = l.x * (1.0 - exp(-uDt * 15.0 * bite));
+  // On the move it only takes what it runs into.
+  float reach = mix(0.029, ${f(GAP * 0.84)}, uSettle);
+  float bite = exp(-pow(max(dd, 0.0) / (reach * reach), 3.0));
+  float cut = l.x * (1.0 - exp(-uDt * 40.0 * bite));
   l.x -= cut;
   float band = 1.0 - smoothstep(${f(GAP * 0.76)}, ${f(GAP * 1.22)}, abs(r - uMoon.x));
   // It closes from its edges inward.
@@ -77,6 +81,8 @@ void main() {
   l.x *= exp(-uDt * band * uSettle * (1.0 * exp(-abs(d.y) * 0.5) + 3.5 * exp(-abs(d.y) * 5.0)));
   // Freshly broken ice is brighter.
   l.y = min(l.y * exp(-uDt * 0.22) + cut * 0.5 + shove * uDt * 5.0, 1.0);
+  // And this is how broken up it is, chunks and all.
+  l.z = min(l.z * exp(-uDt * 0.10) + min(go, 0.5) * uDt * 34.0 * exp(-pow(max(dd, 0.0) / 0.0030, 2.0)), 1.0);
   oIce = s;
   oLoad = l;
 }`

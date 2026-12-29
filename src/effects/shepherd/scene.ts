@@ -86,6 +86,8 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   let held = false
   let settle = 1
   let owed = 0
+  /** The lane it has swept, and keeps swept. */
+  let clear = HOME
   const lean = new THREE.Vector2()
   const ray = new THREE.Vector3()
   const look = new THREE.Vector3()
@@ -225,15 +227,16 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
       at.z = 0.006 + 0.009 * Math.sin(clock)
       const go = Math.hypot(at.vr, at.va * at.r)
       settle += ((go < 0.03 ? 1 : 0) - settle) * (1 - Math.exp(-dt * (go < 0.03 ? 0.7 : 8)))
+      if (settle > 0.8) clear = at.r
       const time = dt * pace
       flow(time)
-      owed += Math.min(go, 1.6) * dt * 420 * (inputs.controls.spray ?? 1)
+      // So much ice for every bit of way it makes.
+      if (go > 0.05) owed += Math.min(go, 1.8) * dt * 6500 * (inputs.controls.spray ?? 1)
       if (owed >= 1) {
-        const n = Math.floor(owed)
-        owed -= n
-        if (go > 0.06) blocks.throwUp(n, at.r, at.a, at.vr, at.va * at.r, 0.03 + Math.min(go, 1.2) * 0.075)
+        blocks.knock(Math.floor(owed), at.r, at.a, at.vr, at.va * at.r, BIG, clear)
+        owed %= 1
       }
-      blocks.step(time, ice.uniforms.uMid.value)
+      blocks.step(time, ice.uniforms.uMid.value, at.r, at.a, at.z, at.vr, at.va * at.r, BIG * (1.02 + 0.30 * settle))
       draw()
     },
     dispose() {
