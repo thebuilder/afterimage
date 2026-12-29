@@ -1893,6 +1893,24 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./helium/scene").then((m) => m.default), threeBlit, [0.1, 0.16, 0.12]),
   },
+  {
+    id: "shepherd",
+    touch: "drag",
+    name: "Shepherd",
+    published: "2026-12-29",
+    category: "Planet rings",
+    tagline: "A small moon that keeps its own lane clear.",
+    summary: "A small moon that keeps a gap open in the rings of a giant planet. Drag it across the ice, and the wake rises, rolls and drifts away.",
+    techniques: ["three.js", "orbital shear simulation", "displaced ring sheet", "ray traced shadows", "cellular ice", "domain warped weather"],
+    source: "src/effects/shepherd",
+    accent: "#e39a86",
+    maxDpr: 1.25,
+    controls: [
+      ctl("pace", "Pace", 0, 2, 0.01, 1),
+      ctl("spray", "Spray", 0, 2, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./shepherd/scene").then((m) => m.default), threeBlit, [0.42, 0.36, 0.34]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
