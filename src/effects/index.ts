@@ -1911,6 +1911,25 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./shepherd/scene").then((m) => m.default), threeBlit, [0.42, 0.36, 0.34]),
   },
+  {
+    id: "tilt",
+    touch: "drag",
+    sound: true,
+    name: "Tilt",
+    published: "2026-12-30",
+    category: "Pinball",
+    tagline: "A pinball machine painted in fruit, and it is your ball.",
+    summary: "A pinball machine from a sunny milk bar. Press left or right for that flipper, pull to shoot, and shove it, but not too hard.",
+    techniques: ["three.js", "steel ball physics", "lamps under lacquer", "planar reflection", "printed artwork in code", "sound synthesis"],
+    source: "src/effects/tilt",
+    accent: "#ee6f8e",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("pace", "Pace", 0.3, 1.3, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./tilt/scene").then((m) => m.default), threeBlit, [0.86, 0.42, 0.48]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
