@@ -46,7 +46,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   await breathe()
 
   // Chosen for its opening: a long ball that finds the bumpers and the ramp.
-  const random = seeded(220)
+  const random = seeded(97)
   const play = createPlay(random)
   const u = shared()
   const finish = createFinish(renderer, BEFORE, 0.78)

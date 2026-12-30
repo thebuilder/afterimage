@@ -120,10 +120,11 @@ export function createPlay(random: () => number) {
     const w = -f.side * f.spin, hx = ex * t + nx * r, hy = ey * t + ny * r
     const hard = bounce(nx, ny, r + BALL - d, 0.52 - 0.22 * Math.min(1, Math.abs(f.spin) / 40), -w * hy, w * hx)
     if (hard > 0) {
-      // Rubber drags the ball along a little.
+      // Rubber drags the ball along a little, by how hard they meet: one that only lies on it rolls.
       const tx = -ny, ty = nx, slip = (ball.vx + w * hy) * tx + (ball.vy - w * hx) * ty
-      ball.vx -= tx * slip * 0.05
-      ball.vy -= ty * slip * 0.05
+      const grip = Math.max(-0.06 * hard, Math.min(0.06 * hard, slip * 0.05))
+      ball.vx -= tx * grip
+      ball.vy -= ty * grip
       knock("rubber", hard)
     }
   }

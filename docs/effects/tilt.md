@@ -16,3 +16,4 @@
 - A game is played for a few seconds while the scene is built, so the first frame has a score and a ball in motion.
 - A tap goes from touch-down straight to the flipper through `inputs.fingers`, not `pressed`: that one waits a tenth of a second for a possible swipe and knows one finger only. However short the tap, the flipper makes its whole stroke (`STROKE`) and the plunger a whole shot (`SHOT`).
 - `TEMPO` in `scene.ts` slows the game evenly, so every path and every shot stays as it was tested. Change that for a calmer or faster ball, not gravity or the kicks.
+- The rails end level with the top of the flippers' round ends (`INLANE` works it out from `FLIP`), and rubber holds a ball only as hard as the ball presses on it. After touching either, let a ball go at rest along both rails: it has to reach the flipper's tip in under two seconds.

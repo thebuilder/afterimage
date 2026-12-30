@@ -155,8 +155,8 @@ export async function buildTable(u: Shared, play: Play) {
   for (const w of layout().walls) if (w.stuff === "steel" && w.part !== "gate" && !(w.a[1] === LANES.y0) && Math.abs(w.a[0]) !== INLANE.x) strip(w.a, w.b, 2.7, w.r)
   for (const s of [-1, 1]) {
     const e = INLANE.end
-    for (const h of [0.9, 1.9]) steel.add(wire([V(s * INLANE.x, INLANE.top, h), V(s * INLANE.x, INLANE.y + 1.2, h), V(s * (INLANE.x - 0.35), INLANE.y + 0.1, h), V(s * (INLANE.x - 1.6), INLANE.y - 1.0, h), V(s * (e[0] + 0.4), e[1] + 0.25, h), V(s * e[0], e[1], h)], 0.16, 40))
-    for (const [x, y] of [[INLANE.x, INLANE.top], [INLANE.x, INLANE.y + 0.8], [16.2, 18.86], [e[0] + 0.2, e[1] + 0.1]]) steel.add(rod(V(s * x, y, 0), V(s * x, y, 1.95), 0.16, 8))
+    for (const h of [0.9, 1.9]) steel.add(wire([V(s * INLANE.x, INLANE.top, h), V(s * INLANE.x, INLANE.y + 1.2, h), V(s * (INLANE.x - 0.35), INLANE.y + 0.1, h), V(s * (INLANE.x - 1.6), INLANE.y - 1.6 * INLANE.slope, h), V(s * (e[0] + 3), e[1] + 3 * INLANE.slope, h), V(s * e[0], e[1], h)], 0.16, 40))
+    for (const [x, y] of [[INLANE.x, INLANE.top], [INLANE.x, INLANE.y + 0.8], [16.2, INLANE.y - (INLANE.x - 16.2) * INLANE.slope], [e[0] + 0.5, e[1] + 0.5 * INLANE.slope]]) steel.add(rod(V(s * x, y, 0), V(s * x, y, 1.95), 0.16, 8))
   }
   // The arch, with a lip.
   {

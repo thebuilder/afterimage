@@ -34,8 +34,8 @@ export interface Post {
 export const FLIP = { x: 9.65, y: 15.5, len: 8.0, r0: 1.35, r1: 0.8, down: -0.50, up: 0.52 } as const
 
 export const SLINGS = [
-  [[-16.6, 32.5], [-16.6, 23.6], [-11.6, 21.6]],
-  [[16.6, 32.5], [16.6, 23.6], [11.6, 21.6]],
+  [[-16.6, 32.5], [-16.6, 23.6], [-11.6, 21.9]],
+  [[16.6, 32.5], [16.6, 23.6], [11.6, 21.9]],
 ] as const satisfies readonly (readonly [Vec, Vec, Vec])[]
 
 /** A slice of orange, one of lime and one of lemon, or whatever they paint on them. */
@@ -60,8 +60,19 @@ export const CHERRIES = [
 export const LANES = { y0: 86.5, y1: 92.5, x: [-8.6, -4.0, 0.6, 5.2, 9.8] } as const
 export const LETTERS = [-6.3, -1.7, 2.9, 7.5].map((x) => ({ x, y: 89.5 }))
 
-/** Rails from the outlanes to the flippers, one each side. */
-export const INLANE = { x: 21.0, top: 31.0, y: 20.5, end: [11.2, 17.1] as Vec } as const
+/**
+ * Rails from the outlanes to the flippers, one each side. They run out level
+ * with the top of the flipper's round end and almost touching it, so a ball
+ * rolls from one to the other. A hair lower and it stops against the rubber.
+ */
+export const INLANE = (() => {
+  const x = 21.0, y = 20.5, r = 0.16
+  const over = FLIP.r0 - r + 0.04, clear = FLIP.r0 + r + 0.06
+  const dx = x - FLIP.x, dy = y - FLIP.y, far = Math.hypot(dx, dy)
+  const turn = Math.atan2(dy, dx) - Math.asin(over / far)
+  const along = Math.sqrt(far * far - over * over) - Math.sqrt(clear * clear - over * over)
+  return { x, top: 31.0, y, r, end: [x - Math.cos(turn) * along, y - Math.sin(turn) * along] as Vec, slope: Math.tan(turn) }
+})()
 
 const mirror = (p: Vec): Vec => [-p[0], p[1]]
 
@@ -78,8 +89,8 @@ export function layout() {
   wall([FIELD.right, 16], [7.5, 5.5], 0.3, "wood")
   for (const s of [-1, 1]) {
     const m = (p: Vec): Vec => (s < 0 ? mirror(p) : p)
-    wall(m([INLANE.x, INLANE.top]), m([INLANE.x, INLANE.y]), 0.16, "steel")
-    wall(m([INLANE.x, INLANE.y]), m(INLANE.end), 0.16, "steel")
+    wall(m([INLANE.x, INLANE.top]), m([INLANE.x, INLANE.y]), INLANE.r, "steel")
+    wall(m([INLANE.x, INLANE.y]), m(INLANE.end), INLANE.r, "steel")
     posts.push({ at: m([INLANE.x, INLANE.top + 0.3]), r: 0.5, stuff: "rubber" })
   }
   SLINGS.forEach((t, k) => {
