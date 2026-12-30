@@ -1,7 +1,7 @@
 import { ARCH, BALL, BUMPERS, FIELD, FLIP, layout, LETTERS, LOLLIES, LOLLY_TURN, PULL, RAMP, REST, SLINGS, type Stuff } from "./table"
 
 /**
- * One steel ball on a slope. Real sizes and real speeds: a flipper's tip moves
+ * One steel ball on a slope. Real sizes and real speeds (scene.ts slows the whole of it down): a flipper's tip moves
  * at more than three metres a second and a ball at four, so a step is a
  * fraction of a millisecond and nothing gets past anything.
  */
@@ -99,8 +99,8 @@ export function createPlay(random: () => number) {
 
   function flipper(f: (typeof flippers)[number], dt: number) {
     const goal = f.want && shove.dead <= 0 ? FLIP.up : FLIP.down, before = f.angle
-    // Up in about 25 ms, down on a spring.
-    f.spin += Math.sign(goal - f.angle) * (goal > f.angle ? 3600 : 1500) * dt
+    // Up in about 30 ms, and well on its way after the first few. Down on a spring.
+    f.spin += Math.sign(goal - f.angle) * (goal > f.angle ? 9000 : 2200) * dt
     f.spin = Math.max(-26, Math.min(42, f.spin))
     f.angle += f.spin * dt
     if ((goal === FLIP.up && f.angle >= goal) || (goal === FLIP.down && f.angle <= goal)) f.angle = goal
@@ -237,10 +237,11 @@ export function createPlay(random: () => number) {
         if (ball.vy < -40) knock("steel", -ball.vy)
         ball.vy = Math.max(0, -ball.vy * 0.2)
       }
-      ball.lane = ball.y < REST + 1.5 && Math.abs(ball.vy) < 30
+      // It may trail a plunger that is pulled away under it.
+      ball.lane = ball.y < REST + 1.5 && ball.vy < 30 && ball.vy > -70
     } else ball.lane = false
     if (ball.y < 2 && ball.x < FIELD.right) {
-      ball.gone = 1.0
+      ball.gone = 0.7
       say({ kind: "drain", x: ball.x, hard: 1 })
     }
   }
@@ -345,7 +346,7 @@ export function createPlay(random: () => number) {
           roll(dt)
         }
       }
-      plunger.pull += plunger.held ? (1 - plunger.pull) * (1 - Math.exp(-time * 3.2)) : -plunger.pull * (1 - Math.exp(-time * 60))
+      plunger.pull += plunger.held ? (1 - plunger.pull) * (1 - Math.exp(-time * 5)) : -plunger.pull * (1 - Math.exp(-time * 60))
       // They come up again once the ball is out of their way.
       if (bankAt && clock > bankAt && !(ball.x < -16.5 && ball.y > 38 && ball.y < 64 && ball.rail < 0)) {
         bankAt = 0

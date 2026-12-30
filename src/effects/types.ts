@@ -1,5 +1,13 @@
 import type { Frame, Gpu, ShaderSource, Target, TargetSignature } from "vgpu"
 
+/** One pointer that is down. Same space as `mouse`. */
+export interface Finger {
+  /** Never used twice. */
+  readonly id: number
+  readonly x: number
+  readonly y: number
+}
+
 /** Everything a hero effect is given on each frame. */
 export interface FrameInputs {
   /** Seconds since the effect started. */
@@ -24,6 +32,14 @@ export interface FrameInputs {
    * harnesses have no pointer.
    */
   readonly pressed?: boolean
+  /**
+   * Every finger, pen or mouse button on this canvas, from the very frame after
+   * it came down. `pressed` waits to see whether a touch is a swipe through the
+   * feed, and knows one pointer only; an effect that is tapped like a key cannot
+   * afford either. A tap shorter than a frame is still in here for one frame. A
+   * touch that turns out to be a swipe simply goes away.
+   */
+  readonly fingers?: readonly Finger[]
   /**
    * Current value of every control the effect declared, keyed by `Control.key`.
    * For a single-pass effect the key is also the WGSL `Params` member name.

@@ -212,6 +212,8 @@ the touches that would have moved it on. `src/lib/use-landing.ts` does the rest.
 - A touch the page keeps needs its `touchmove` prevented as well as
   `touch-action: none`. Otherwise Chrome takes a quick one for a flick and
   swallows the next tap on any button.
+- On a drag effect `pressed` comes up to 100ms late, for the feed may want the
+  touch, and knows one finger. Anything tapped like a key reads `fingers`.
 - Time gestures by `event.timeStamp`. Handlers run late during a transition.
 
 ## The Archive

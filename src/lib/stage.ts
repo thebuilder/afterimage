@@ -37,6 +37,18 @@ export interface StageHandle {
   dispose(): void
 }
 
+/** A pointer that is down. One that lifts before a frame has shown it stays for that frame. */
+interface Touching {
+  id: number
+  pointer: number
+  x: number
+  y: number
+  up: boolean
+  seen: boolean
+}
+
+let fingerCount = 0
+
 interface Entry {
   gpu: Gpu
   canvas: HTMLCanvasElement
@@ -53,6 +65,8 @@ interface Entry {
   pointer: number
   gesture: number
   pressed: boolean
+  /** Everything that is down, plus what came and went since the last frame. */
+  fingers: Touching[]
   mouse: [number, number]
   /** When the frame cap last let a frame through. Moves in whole steps. */
   lastDraw: number
@@ -86,6 +100,7 @@ function draw(e: Entry, dt: number): boolean {
     pointer: e.pointer,
     gesture: e.gesture,
     pressed: e.pressed,
+    fingers: e.fingers,
     // Not `muted`: an effect takes that being lifted for a hand on the sound toggle.
     controls: e.effect.sound && !e.audible ? { ...e.controls, volume: 0 } : e.controls,
   }
@@ -99,6 +114,8 @@ function draw(e: Entry, dt: number): boolean {
     e.opts.onFail?.()
     return false
   }
+  for (const f of e.fingers) f.seen = true
+  if (e.fingers.some((f) => f.up)) e.fingers = e.fingers.filter((f) => !f.up)
 
   return true
 }
@@ -302,6 +319,7 @@ export async function mountStage(
     pointer: 0,
     gesture: 0,
     pressed: false,
+    fingers: [],
     mouse: [0.5, 0.45],
     // Stagger the first draw across the cap window so 20 tiles capped at the
     // same fps do not all land on the same rAF tick and arrive as a burst.
@@ -353,6 +371,20 @@ export async function mountStage(
     entry.mouse = [(ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height]
     entry.pointer = 1
   }
+  /** Where a pointer is, down or not, before anything is decided about it. */
+  const track = (ev: PointerEvent, down = false) => {
+    const r = canvas.getBoundingClientRect()
+    if (r.width === 0 || r.height === 0) return
+    const at = { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }
+    const known = entry.fingers.find((f) => f.pointer === ev.pointerId && !f.up)
+    if (known) Object.assign(known, at)
+    else if (down) entry.fingers.push({ id: ++fingerCount, pointer: ev.pointerId, ...at, up: false, seen: false })
+  }
+  const lift = (pointer: number) => {
+    for (const f of entry.fingers) if (f.pointer === pointer) f.up = true
+    // Off screen no frame comes to clear them away.
+    entry.fingers = entry.fingers.filter((f) => !(f.up && (f.seen || !entry.active)))
+  }
   const beginPress = () => {
     if (!touch || touch.mode !== "pending") return
     window.clearTimeout(touch.timer)
@@ -378,6 +410,7 @@ export async function mountStage(
     if (!touch) return
     window.clearTimeout(touch.timer)
     touch.mode = "swipe"
+    lift(touch.id)
     entry.pressed = false
     entry.gesture++
     const s = scroller()
@@ -410,6 +443,7 @@ export async function mountStage(
 
   const onPointerDown = (ev: PointerEvent) => {
     const held = isHeld()
+    if (held || ev.pointerType !== "touch" || !canvas.closest("[data-moving]")) track(ev, true)
     if (ev.pointerType === "touch" && (held || entry.effect.touch === "drag")) {
       // Between screens a touch belongs to the feed; see use-landing.ts.
       if (touch || (!held && canvas.closest("[data-moving]"))) return
@@ -429,6 +463,7 @@ export async function mountStage(
     updateFromEvent(ev)
   }
   const onPointerMove = (ev: PointerEvent) => {
+    track(ev)
     if (touch && ev.pointerId === touch.id && isFlick(ev)) {
       swipe(ev.clientY - touch.y0)
     } else if (touch && ev.pointerId === touch.id && touch.mode === "pending") {
@@ -444,6 +479,7 @@ export async function mountStage(
     updateFromEvent(ev)
   }
   const onPointerUp = (ev: PointerEvent) => {
+    lift(ev.pointerId)
     if (touch && ev.pointerId === touch.id) endTouch(ev.type === "pointerup")
     else if (!touch) entry.pressed = false
     if (canvas.hasPointerCapture(ev.pointerId)) canvas.releasePointerCapture(ev.pointerId)
@@ -454,6 +490,7 @@ export async function mountStage(
   canvas.addEventListener("pointercancel", onPointerUp, { passive: true })
   // A capture lost any other way (the window losing focus mid-drag) is a release too.
   const onLostCapture = (ev: PointerEvent) => {
+    lift(ev.pointerId)
     if (touch) {
       if (ev.pointerId === touch.id) endTouch(false)
       return

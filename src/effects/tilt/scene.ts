@@ -24,6 +24,14 @@ const seeded = (seed: number) => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296
 }
+/**
+ * Seconds in the game for one outside. At 1 the ball does what steel does on a
+ * full-size table, which is more than an eye can follow on a phone.
+ */
+const TEMPO = 0.62
+/** The least time a flipper stays up, and the least the plunger is pulled, in seconds. */
+const STROKE = 0.11
+const SHOT = 0.28
 const C = (globalThis as unknown as { CAM?: number[] }).CAM ?? [-37, 57, 46, -10.5, 4.5, -44, 38]
 
 export default async function create(canvas: HTMLCanvasElement): Promise<ThreeScene> {
@@ -38,7 +46,7 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   await breathe()
 
   // Chosen for its opening: a long ball that finds the bumpers and the ramp.
-  const random = seeded(325)
+  const random = seeded(220)
   const play = createPlay(random)
   const u = shared()
   const finish = createFinish(renderer, BEFORE, 0.78)
@@ -116,10 +124,10 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
   let shown = 0
   let touched = -99
   let wait = 0
-  let swipe = 0
-  let lastX = 0
-  let held: "" | "flip" | "pull" = ""
-  let side = 0
+  let pullTill = -1
+  const upTill = [-1, -1]
+  /** What each finger that is down took hold of when it came down. */
+  const hands = new Map<number, { side: number; pulls: boolean; x: number; swipe: number }>()
   let party = 0
   let loud = false
   let wasMuted: boolean | null = null
@@ -253,38 +261,42 @@ export default async function create(canvas: HTMLCanvasElement): Promise<ThreeSc
       }
       stand()
 
-      if (pressed && !held) {
-        loud = true
-        sound.wake()
-        if (play.ball.lane) held = "pull"
-        else {
-          held = "flip"
-          // Between the two, both.
-          side = mx < 0.42 ? 0 : mx > 0.58 ? 1 : 2
+      // Harnesses only have the one press.
+      const fingers = inputs.fingers ?? (pressed ? [{ id: 0, x: mx, y: my }] : [])
+      for (const f of fingers) {
+        let hand = hands.get(f.id)
+        if (!hand) {
+          hands.set(f.id, (hand = { side: f.x < 0.5 ? 0 : 1, pulls: play.ball.lane, x: f.x, swipe: 0 }))
+          loud = true
+          sound.wake()
+          // However short the tap, it is a whole stroke, and a whole shot.
+          upTill[hand.side] = clock + STROKE
+          if (hand.pulls) pullTill = clock + SHOT
         }
-        swipe = 0
-      }
-      if (pressed) {
-        touched = clock
         // A quick push sideways is a shoulder against the cabinet.
-        swipe = swipe * Math.exp(-dt * 9) + (mx - lastX) * (held ? 1 : 0)
-        if (Math.abs(swipe) > 0.13) {
-          play.push(Math.sign(swipe) * Math.min(1, Math.abs(swipe) * 5))
-          swipe = -Math.sign(swipe) * 0.05
+        hand.swipe = hand.swipe * Math.exp(-dt * 9) + f.x - hand.x
+        hand.x = f.x
+        if (Math.abs(hand.swipe) > 0.16) {
+          play.push(Math.sign(hand.swipe) * Math.min(1, Math.abs(hand.swipe) * 5))
+          hand.swipe = -Math.sign(hand.swipe) * 0.05
         }
-      } else held = ""
-      lastX = mx
+        touched = clock
+      }
+      for (const id of hands.keys()) if (!fingers.some((f) => f.id === id)) hands.delete(id)
+      const down = [...hands.values()]
 
-      const mine = clock - touched < 6
-      const wants = mine ? [held === "flip" && side !== 1, held === "flip" && side !== 0] : play.think(dt)
+      // While somebody plays, nobody else touches the flippers.
+      const pace = TEMPO * (inputs.controls.pace ?? 1), mine = clock - touched < 12
+      const wants = mine ? [0, 1].map((k) => clock < upTill[k] || down.some((d) => d.side === k)) : play.think(dt * pace)
       play.flip(0, wants[0])
       play.flip(1, wants[1])
-      wait = play.ball.lane && held !== "pull" ? wait + dt : 0
-      const auto = wait > (mine ? 2.4 : 0.5)
-      play.pull(held === "pull" || (auto && wait < (mine ? 2.4 : 0.5) + 0.85))
-      if (wait > (mine ? 2.4 : 0.5) + 0.9) wait = 0
+      const pulls = clock < pullTill || down.some((d) => d.pulls)
+      wait = play.ball.lane && !pulls ? wait + dt : 0
+      const after = mine ? 2.4 : 0.5
+      play.pull(pulls || (wait > after && wait < after + 0.85))
+      if (wait > after + 0.9) wait = 0
 
-      play.step(dt * (inputs.controls.pace ?? 1))
+      play.step(dt * pace)
       for (const e of play.take()) {
         const n = INSERTS.length, pan = "x" in e ? e.x / 60 : e.side * 0.2
         if (e.kind === "flip") sound.play("flip", 0.62, pan)
