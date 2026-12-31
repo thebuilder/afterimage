@@ -32,6 +32,7 @@ export const THREE_SCENES = {
   helium: "src/effects/helium/scene.ts",
   shepherd: "src/effects/shepherd/scene.ts",
   tilt: "src/effects/tilt/scene.ts",
+  salute: "src/effects/salute/scene.ts",
 }
 
 async function bundle(id) {

@@ -121,6 +121,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 71 | **Helium** | three.js foil balloons: flat sheets cut, welded and blown up in a baked simulation, reflections of a panelled room and of each other, sun thrown off the foil onto wall and floor, planar mirror in the oak, ribbons and hose, foil confetti, synthesized gas and crackle | volume, draught |
 | 72 | **Shepherd** | three.js moon in the rings of a giant planet: every lane of ice simulated on the GPU with its own swing and orbital shear, drawn as one displaced sheet that shades and shadows itself, near ice broken into pieces lane by lane, instanced blocks and spray, warped cloud bands | pace, spray |
 | 73 | **Tilt** | three.js pinball machine painted in fruit: steel ball stepped 1500 times a second against the same layout the table is built from, artwork, plastics and lamps drawn in code, planar mirror in the lacquer, chrome that traces the playfield, a game that plays itself until pressed, synthesized chimes and coils | volume, pace |
+| 74 | **Salute** | three.js New Year's fireworks over a whitewashed harbour town: some eight hundred houses built in code and lit once into buffers, every shell a real light with its own shadows walked over a height map of the roofs, stars and glitter worked out on the GPU from their moment of birth, lit smoke, the whole of it mirrored in the harbour, synthesized booms and crackle | volume, pace |
 
 ## Copy
 

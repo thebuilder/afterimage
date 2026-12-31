@@ -1930,6 +1930,25 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./tilt/scene").then((m) => m.default), threeBlit, [0.86, 0.42, 0.48]),
   },
+  {
+    id: "salute",
+    touch: "drag",
+    sound: true,
+    name: "Salute",
+    published: "2026-12-31",
+    category: "Fireworks",
+    tagline: "New Year's Eve over a white harbour town, and you hold the rockets.",
+    summary: "New Year's Eve over a white harbour town. Tap the sky to send up a rocket, or hold and steer it, and let go to set it off.",
+    techniques: ["three.js", "deferred lighting", "light and shadow from every shell", "planar reflection", "procedural town", "analytic particles", "sound synthesis"],
+    source: "src/effects/salute",
+    accent: "#ff9a5c",
+    maxDpr: 1.25,
+    controls: [
+      ctl("volume", "Volume", 0, 1, 0.01, 0.6),
+      ctl("pace", "Pace", 0.3, 1.3, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./salute/scene").then((m) => m.default), threeBlit, [0.05, 0.10, 0.17]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
