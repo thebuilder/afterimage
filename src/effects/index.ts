@@ -1949,6 +1949,23 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./salute/scene").then((m) => m.default), threeBlit, [0.05, 0.10, 0.17]),
   },
+  {
+    id: "glory",
+    touch: "drag",
+    name: "Morning Glory",
+    published: "2027-01-01",
+    category: "Climber",
+    tagline: "A climbing plant in a sunlit courtyard, and it grows wherever you draw.",
+    summary: "A climbing plant on a sunlit courtyard wall. Draw on the wall and it grows after your finger, then opens into flower.",
+    techniques: ["three.js", "procedural growth", "instancing", "light through leaves", "traced sky and bounce light", "shadow mapping"],
+    source: "src/effects/glory",
+    accent: "#5b7cff",
+    maxDpr: 1.25,
+    controls: [
+      ctl("vigour", "Vigour", 0, 3, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./glory/scene").then((m) => m.default), threeBlit, [0.56, 0.30, 0.18]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>

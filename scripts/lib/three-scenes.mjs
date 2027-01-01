@@ -33,6 +33,7 @@ export const THREE_SCENES = {
   shepherd: "src/effects/shepherd/scene.ts",
   tilt: "src/effects/tilt/scene.ts",
   salute: "src/effects/salute/scene.ts",
+  glory: "src/effects/glory/scene.ts",
 }
 
 async function bundle(id) {
