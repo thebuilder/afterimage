@@ -123,6 +123,7 @@ with `strictPort`, so a busy port fails loudly instead of moving; `shots.sh` and
 | 73 | **Tilt** | three.js pinball machine painted in fruit: steel ball stepped 1500 times a second against the same layout the table is built from, artwork, plastics and lamps drawn in code, planar mirror in the lacquer, chrome that traces the playfield, a game that plays itself until pressed, synthesized chimes and coils | volume, pace |
 | 74 | **Salute** | three.js New Year's fireworks over a whitewashed harbour town: some eight hundred houses built in code and lit once into buffers, every shell a real light with its own shadows walked over a height map of the roofs, stars and glitter worked out on the GPU from their moment of birth, lit smoke, the whole of it mirrored in the harbour, synthesized booms and crackle | volume, pace |
 | 75 | **Morning Glory** | three.js climbing plant in a sunlit courtyard: shoots that crawl over a distance field of the walls after your finger, every leaf and flower opened in the vertex shader from its moment of birth, light through leaves, sky and bounce light traced once into buffers | vigour |
+| 76 | **Cloudburst** | three.js square seen from above, where your hand is the rain: 216 walkers with goals, elbow room and umbrellas, posed in the vertex shader, a ground that remembers where it is wet, paving drawn once and relit, puddles that mirror the crowd | bustle |
 
 ## Copy
 

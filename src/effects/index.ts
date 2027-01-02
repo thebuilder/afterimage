@@ -1966,6 +1966,23 @@ createFlux(setup, { trace: fluxTrace, thread: fluxThread, present: fluxPresent }
     ],
     create: threeEffect(() => import("./glory/scene").then((m) => m.default), threeBlit, [0.56, 0.30, 0.18]),
   },
+  {
+    id: "cloudburst",
+    touch: "drag",
+    name: "Cloudburst",
+    published: "2027-01-02",
+    category: "City rain",
+    tagline: "A busy square from above, and umbrellas burst open wherever you bring the rain.",
+    summary: "A busy square seen from above. You bring the rain: umbrellas open wherever your shower goes, and it pours when you press.",
+    techniques: ["three.js", "crowd simulation", "instancing", "procedural walking", "planar reflections", "wet stone"],
+    source: "src/effects/cloudburst",
+    accent: "#e5342b",
+    maxDpr: 1.25,
+    controls: [
+      ctl("bustle", "Bustle", 0.2, 1.6, 0.01, 1),
+    ],
+    create: threeEffect(() => import("./cloudburst/scene").then((m) => m.default), threeBlit, [0.52, 0.49, 0.45]),
+  },
 ]
 
 export const EFFECTS: readonly HeroEffect[] = ENTRIES.map((e) =>
